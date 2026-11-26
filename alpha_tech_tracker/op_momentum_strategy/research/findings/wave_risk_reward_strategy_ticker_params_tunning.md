@@ -138,6 +138,16 @@ earlier findings: [`WAVE_RISK_REWARD_FINDINGS.md`](WAVE_RISK_REWARD_FINDINGS.md)
   the worst (Aug 28, 2020) bottoms at $10,871 (−46%) nine months later, and at +5 bps 2019–2021 lose. The live stock
   engine's limit fills cost ~4.5 bps a round trip, supporting 5 bps; the wave plan's 09:35 entries and stop-outs should
   cost more.
+- **Re-entries in the prod plan (Finding 48):** over 2018–2026 dropping the drive short's re-entry makes +$1,097 more
+  at 1× (+$35,350 vs +$34,253; +$3.3k at 3×/2×) with a smaller drawdown in 6 of 9 years; a drive long re-entry after a
+  stop-out nets −$76 with the monitor's `--drive-reentry` stop (worse drawdown in 7 of 9, 2021 negative) and −$2,679
+  without a stop. Re-entries don't pay on either side.
+- **Filling the free slots with the opening drives (Finding 49):** doubling every opening drive makes +$50.4k over
+  2018–2026 against +$35.4k, but it is leverage on the drive leg (2019–2021 below the current plan, worst drawdown
+  −$5.3k). Doubling only the drive long while this month's picks' drive long made money over the last 21 sessions
+  makes +$42.7k (24% a year on $20k against 20%), every year positive, 2020–2021 above the current plan, worst
+  drawdown −$3.7k; lookbacks of 15–42 all beat the current plan. It adds size, not edge: 43% a year on the capital
+  at work against 45%.
 - **A ticker's intraday vs overnight split doesn't pick its setup (Finding 36):** within a window it always matches the
   better family, but measured on the previous 63 or 126 sessions it chose next month's winner 52–53% of the time
   (16 tickers, Jul 2025 – Oct 2026). Overnight holds won in H2 2025 and drive long in 2026 across the board; running
@@ -2653,6 +2663,186 @@ overnight is the most stock margin allows and roughly 2.5× the nine-year P&L, b
 46% down for nine months and 5 bps of extra cost turns three of nine years negative. Measure the wave plan's own
 fills first, and keep 1–2× until they confirm ~5 bps.
 
+## Finding 48 — Re-entries in the prod plan (2018–2026): dropping the drive short's re-entry, adding one to drive long
+
+**Question.** The drive short + re-entry took a big loss on Nov 25, 2026 (the re-entry has no stop). Over the nine
+years, does the prod plan do better without the drive short's re-entry, and would a re-entry after a drive long
+stop-out (the monitor's opt-in `--drive-reentry`, off in prod) help?
+
+**What was run.** The prod plan as in Findings 46–47 (switched ranking, top 5, fixed setups, gated drive short,
+$2,000 a trade, capped at 10 open, 5 bps), 2018–2025 to Dec 31 and 2026 to Nov 25. The same picks and days in every
+variant; only the re-entry trades change, before the cap (so they also take or free slots for other trades).
+
+- **No short re-entry:** keep each ticker-day's first drive short (the 09:35 close, stop at the first bar's high) and
+  drop the re-entry (the first close back below that high before 15:00, no stop, held to the close).
+- **Long re-entry:** after a drive long stop-out, one $2,000 re-buy on the first 5-min close back above the stop
+  level (the first bar's low) before 15:00, held to the close; **monitor rule** = stop at the low since the stop-out
+  (`reenter-stoplevel`, what `--drive-reentry` does), **no stop** = `reenter-stoplevel-nostop`. Added only on the
+  ticker-days the plan's drive long was stopped out (all 2,704 matched the setup report's stop-outs).
+
+3×/2× = intraday P&L × 3 plus overnight P&L × 2 on a $20,000 account, not compounded (Finding 47). Drawdown = the
+largest peak-to-trough fall of the year's cumulative daily P&L.
+
+### Dropping the drive short's re-entry
+
+| Year | 1× with re-entry | 1× without | Change | Drawdown with → without | 3×/2× with → without | 3×/2× drawdown with → without |
+|---|---|---|---|---|---|---|
+| 2018 | +$1,988 | +$1,926 | −$62 | −$1,316 → −$1,001 | +$6,108 → +$5,920 | −$3,738 → −$2,795 |
+| 2019 | +$1,271 | +$1,323 | +$52 | −$854 → −$832 | +$2,358 → +$2,513 | −$2,723 → −$2,612 |
+| 2020 | +$800 | +$1,003 | +$203 | −$3,144 → −$2,807 | −$864 → −$257 | −$8,443 → −$7,433 |
+| 2021 | +$1,642 | +$1,568 | −$74 | −$2,654 → −$3,127 | +$4,406 → +$4,186 | −$6,958 → −$8,376 |
+| 2022 | +$7,200 | +$6,913 | −$287 | −$2,161 → −$2,126 | +$21,867 → +$21,006 | −$6,483 → −$6,378 |
+| 2023 | +$1,757 | +$2,477 | +$720 | −$1,949 → −$1,566 | +$6,093 → +$8,254 | −$4,692 → −$3,883 |
+| 2024 | +$8,322 | +$8,237 | −$85 | −$1,251 → −$1,890 | +$17,295 → +$17,041 | −$3,217 → −$5,051 |
+| 2025 | +$4,870 | +$5,220 | +$350 | −$2,123 → −$1,446 | +$10,467 → +$11,517 | −$5,605 → −$3,672 |
+| 2026 (to Nov 25) | +$6,403 | +$6,683 | +$280 | −$2,529 → −$2,690 | +$19,806 → +$20,646 | −$5,590 → −$6,056 |
+| **2018–2026** | **+$34,253** | **+$35,350** | **+$1,097** | | **+$87,536 → +$90,826** | |
+
+- **The 605 short re-entries lost about $1,100 net** (the drive short legs made +$7,314 with them, +$8,272 without;
+  the rest is slots freed for other trades), about −$1.80 a trade. Without them the plan made more in 5 of 9 years,
+  and the 1× drawdown was smaller in 6 of 9 (2023 and 2025 most: at 3×/2× −$4,692 → −$3,883 and −$5,605 → −$3,672).
+- **2022 is the year the re-entry paid** (−$287 without it): in a falling market the second short often caught the
+  rest of the drop. 2023 lost the most to it (+$720 without).
+- **This reverses Finding 37's choice** (re-entry with no stop, 7 of 9 windows, +318 vs +186 with a stop), which used
+  fixed down-market tickers and the `qqq-ma50` gate. On the monthly top-5 picks behind `qqq-ma50-down10` the re-entry
+  does not pay; the gain from dropping it is small (about $120 a year at 1×), so it is mainly a risk cut: no
+  stopless second short on whipsaw days like Nov 25, 2026.
+
+### Adding a drive long re-entry
+
+| Year | Current plan 1× | Monitor rule | No stop | Drawdown current / monitor rule / no stop | 3×/2× current → monitor rule (no stop) |
+|---|---|---|---|---|---|
+| 2018 | +$1,988 | +$2,369 | +$1,962 | −$1,316 / −$1,056 / −$974 | +$6,108 → +$7,249 (+$6,031) |
+| 2019 | +$1,271 | +$1,394 | +$1,442 | −$854 / −$950 / −$891 | +$2,358 → +$2,727 (+$2,870) |
+| 2020 | +$800 | +$1,886 | +$1,630 | −$3,144 / −$2,919 / −$2,850 | −$864 → +$2,391 (+$1,626) |
+| 2021 | +$1,642 | **−$69** | **−$775** | −$2,654 / −$3,749 / −$4,821 | +$4,406 → −$724 (−$2,843) |
+| 2022 | +$7,200 | +$6,792 | +$6,830 | −$2,161 / −$2,841 / −$2,621 | +$21,867 → +$20,643 (+$20,759) |
+| 2023 | +$1,757 | +$593 | +$265 | −$1,949 / −$2,733 / −$3,114 | +$6,093 → +$2,601 (+$1,619) |
+| 2024 | +$8,322 | +$10,200 | +$8,700 | −$1,251 / −$1,449 / −$2,061 | +$17,295 → +$22,931 (+$18,429) |
+| 2025 | +$4,870 | +$5,649 | +$6,348 | −$2,123 / −$2,518 / −$2,075 | +$10,467 → +$12,802 (+$14,901) |
+| 2026 (to Nov 25) | +$6,403 | +$5,363 | +$5,172 | −$2,529 / −$3,243 / −$2,930 | +$19,806 → +$16,689 (+$16,114) |
+| **2018–2026** | **+$34,253** | **+$34,177 (−$76)** | **+$31,574 (−$2,679)** | | **+$87,536 → +$87,309 (+$79,506)** |
+
+- **2,704 long re-entries netted −$34 with the monitor's stop and −$2,636 without one.** The monitor rule helped in 5
+  years and hurt in 4, with large swings (2021 −$1,701, 2024 +$1,879); it deepened the 1× drawdown in 7 of 9 years
+  and turned 2021 negative (3×/2× drawdown −$6,958 → −$10,909).
+- Consistent with Finding 28 (every re-entry rule lost on 2020–22; not adopted) and the mixed single-ticker results
+  of Findings 35–36: retaking the stop level often tops out again.
+
+**Takeaway.** Re-entries after a stop-out don't pay in the prod plan on either side. Drop the drive short's re-entry
+(+$1.1k over nine years, smaller drawdown in 6 of 9, no stopless second short) and keep `--drive-reentry` off.
+
+## Finding 49 — Filling the free slots with the opening drives (2018–2026): 2× drive long behind a picks-21 gate
+
+**Question.** On most mornings fewer than 10 trades are open, so part of the $20k sits idle. Does putting the free
+slots into that morning's opening drives raise the P&L, and can a gate known before the open keep the extra size
+out of the years the drives lose (2019–2021)?
+
+**What was run.** The prod plan without the drive short's re-entry (Finding 48, recommendation 42): switched ranking,
+top 5, fixed setups, gated drive short, $2,000 a slot, 10 slots, 5 bps, 2018–2025 to Dec 31 and 2026 to Nov 25, the
+same picks and trades in every variant. A sized-up trade holds 2 or 3 slots and its dollars (and its 5 bps) scale
+with them; trades enter in entry-time order with whatever slots are free up to their size and are skipped below one
+slot (with every trade at one slot this keeps exactly the plan's own cap). Drawdown = the year's largest
+peak-to-trough fall of cumulative daily P&L; 3×/2× as in Finding 47; % = of $20,000, not compounded.
+
+### Every opening drive into the free slots
+
+The drive long and the gated drive short at the open split the free slots, at most 2× / 3× each or with no limit:
+
+| 1× | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **Total** | Worst drawdown |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Current plan | +1,926 | +1,323 | +1,003 | +1,568 | +6,913 | +2,477 | +8,237 | +5,220 | +6,683 | **+35,350** | −3,127 |
+| Up to 2× | +3,928 | +1,131 | −331 | +370 | +11,887 | +4,955 | +8,949 | +6,951 | +12,532 | **+50,372** | −5,335 |
+| Up to 3× | +4,555 | +483 | −800 | +110 | +10,799 | +5,611 | +8,605 | +6,431 | +14,434 | +50,228 | −6,429 |
+| No limit | +5,164 | −1,913 | −2,861 | −3,901 | +11,058 | +6,768 | +8,591 | +841 | +15,148 | +38,895 | −10,064 |
+
+- **"Up to 2×" is simply every drive at 2×:** there are never more than 5 opening drives, so the slots always fit
+  them (average size exactly 2.00). The drives' P&L doubles (+$17.2k → about +$34.4k) and the gain is that less the
+  later trades they crowd out. It is leverage on the drive leg: the drives lost in 2019, 2020 and 2021, so those
+  years fall below the current plan (2020 negative), and P&L per $ of worst drawdown drops from 11.3 to 9.4.
+- 3× adds nothing over 2× and no limit loses four years: one or two names take the whole account.
+- A first run with the short re-entry still in overstated the gain (+$57.0k): `short_times` stamps the re-entry at
+  09:30 too, so it was counted as an opening drive and sized up.
+
+### Only the drive long, and only behind a gate
+
+The drive short stays at one slot; a drive long takes 2 slots on day d only when its gate is on (all counts over
+the sessions before d):
+
+| Gate | Doubles the drive long when… |
+|---|---|
+| picks N | this month's 5 picks' drive long net % (setup report trades, exit at the close) summed over the last N sessions > 0 |
+| ticker N | the ticker's own drive long net % over the last N sessions > 0 |
+| plan N | the plan's realized opening-drive dollars (1×) over the last N sessions > 0 |
+| qqq trend | the overnight trend filter's flag (QQQ above its 200-day MA and up over 10 sessions) |
+
+| 1× | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **Total** | Worst drawdown | P&L / worst DD | Years below current |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Current plan | +1,926 | +1,323 | +1,003 | +1,568 | +6,913 | +2,477 | +8,237 | +5,220 | +6,683 | **+35,350** | −3,127 | 11.3 | – |
+| 2× drive long, always | +2,156 | +765 | +570 | +304 | +7,608 | +4,401 | +10,024 | +5,711 | +11,462 | +43,001 | −5,088 | 8.5 | 3 |
+| picks 5 | +1,293 | +936 | +1,603 | +1,308 | +7,392 | +2,872 | +7,272 | +3,669 | +8,613 | +34,958 | −3,774 | 9.3 | 5 |
+| picks 10 | +1,424 | +638 | +1,087 | +812 | +5,949 | +3,467 | +7,885 | +4,218 | +8,438 | +33,918 | −3,742 | 9.1 | 6 |
+| picks 15 | +1,536 | +591 | +1,390 | +1,090 | +7,694 | +3,965 | +8,537 | +4,511 | +10,733 | +40,047 | −3,625 | 11.0 | 4 |
+| **picks 21** | +2,716 | +650 | **+1,452** | **+1,830** | +7,237 | +3,700 | +8,959 | +4,907 | +11,259 | **+42,710** | **−3,727** | **11.5** | **2** |
+| picks 30 | +2,334 | +1,048 | +1,879 | −18 | +6,632 | +3,747 | +9,173 | +4,133 | +11,485 | +40,413 | −4,205 | 9.6 | 4 |
+| picks 42 | +2,219 | +562 | +1,356 | +383 | +6,721 | +3,727 | +9,132 | +4,312 | +11,864 | +40,276 | −4,486 | 9.0 | 4 |
+| picks 63 | +1,592 | +1,038 | +932 | +362 | +7,034 | +3,730 | +10,024 | +4,679 | +11,462 | +40,853 | −5,030 | 8.1 | 5 |
+| ticker 21 | +1,789 | +985 | +686 | +61 | +7,647 | +3,035 | +8,848 | +4,673 | +10,073 | +37,797 | −4,007 | 9.4 | 5 |
+| ticker 63 | +2,096 | +990 | +833 | +645 | +7,324 | +4,062 | +9,989 | +5,528 | +11,231 | +42,698 | −4,660 | 9.2 | 3 |
+| plan 21 | +2,166 | +1,169 | +1,790 | +1,789 | +7,354 | +3,411 | +7,683 | +3,953 | +9,439 | +38,754 | −3,745 | 10.3 | 3 |
+| plan 63 | +2,231 | +980 | +1,350 | +549 | +8,128 | +3,978 | +9,016 | +4,808 | +11,527 | +42,567 | −4,195 | 10.1 | 3 |
+| qqq trend | +1,363 | +1,166 | +1,887 | −19 | +6,414 | +4,951 | +9,170 | +6,441 | +9,190 | +40,563 | −3,884 | 10.4 | 4 |
+
+- **Doubling only the drive long is safer than doubling every drive** (2026: +$11,462 with a −$2,570 drawdown, less
+  than the current plan's −$2,690, against −$3,228 with the shorts doubled too), but ungated it still loses to the
+  current plan in 2019–2021 (worst drawdown −$5,088).
+- **The picks-21 gate keeps almost all of the doubling and takes out most of its risk:** +$42,710 against +$43,001
+  ungated, but the worst drawdown is −$3,727 instead of −$5,088, and 2020 and 2021 come out above the current plan
+  (+$1,452 and +$1,830). It doubled 47–58% of the drive longs in the weak years (2018, 2019, 2021) and 68–92% in the
+  good ones. Below the current plan only in 2019 (−$673) and 2025 (−$313).
+- **Lookback check:** 15–42 sessions all beat the current plan (+$4.7k to +$7.4k); 21 is the top of a ridge, 15
+  nearly as good (worst drawdown −$3,625). 5–10 switch too often and lose to the current plan; 30–63 react too slowly
+  and stayed on through the 2021 slump. Because 21 was picked as the best of 13 gates on these same years, expect
+  about +$5–7k over nine years, not +$7.4k.
+- Market-level gates (qqq trend, plan N) protect 2020 best (+$1.8–1.9k) but give back too much in 2024–2026, and
+  qqq trend was almost always off in 2022, the drives' second-best year.
+
+### The picks-21 gate, year by year
+
+| Year | Current plan 1× | **Picks 21, 1×** | % of $20k | 1× drawdown | Avg deployed (current → picks 21) | Return on deployed (current → picks 21) | 3×/2× current → picks 21 | 3×/2× drawdown |
+|---|---|---|---|---|---|---|---|---|
+| 2018 | +$1,926 | +$2,716 | +13.6% | −$1,210 | $6,247 → $7,885 | 30.8% → 34.4% | +$5,920 → +$8,290 | −$3,421 |
+| 2019 | +$1,323 | +$650 | +3.3% | −$1,265 | $6,847 → $8,061 | 19.3% → 8.1% | +$2,513 → +$494 | −$3,898 |
+| 2020 | +$1,003 | +$1,452 | +7.3% | −$3,727 | $8,838 → $10,838 | 11.3% → 13.4% | −$257 → +$1,091 | −$10,186 |
+| 2021 | +$1,568 | +$1,830 | +9.2% | −$3,632 | $9,492 → $11,421 | 16.5% → 16.0% | +$4,186 → +$4,972 | −$10,646 |
+| 2022 | +$6,913 | +$7,237 | +36.2% | −$2,902 | $9,558 → $12,783 | 72.3% → 56.6% | +$21,006 → +$21,980 | −$8,705 |
+| 2023 | +$2,477 | +$3,700 | +18.5% | −$2,066 | $9,540 → $11,847 | 26.0% → 31.2% | +$8,254 → +$11,923 | −$5,259 |
+| 2024 | +$8,237 | +$8,959 | +44.8% | −$1,937 | $9,512 → $11,696 | 86.6% → 76.6% | +$17,041 → +$19,207 | −$5,341 |
+| 2025 | +$5,220 | +$4,907 | +24.5% | −$2,048 | $9,373 → $11,920 | 55.7% → 41.2% | +$11,517 → +$10,579 | −$6,170 |
+| 2026 (to Nov 25) | +$6,683 | +$11,259 | +56.3% | −$2,389 | $10,133 → $13,195 | 66.0% → 85.3% | +$20,646 → +$34,375 | −$6,071 |
+| **2018–2026** | **+$35,350 (19.9%/yr)** | **+$42,710 (24.0%/yr)** | **+213.6%** | worst −$3,727 | **$8,848 → $11,080** | **400% → 386% (44.9 → 43.3%/yr)** | **+$90,826 → +$112,911** | worst −$10,646 |
+
+- **Every year positive at 1×,** +3.3% to +56.3% of $20k; worst drawdown −18.6% of the account (2020) against −15.6%
+  for the current plan (2021). 2026 carries $4,576 of the $7,360 gain; 2018–2025 add +$2.8k.
+- **It adds size, not edge:** the return on deployed capital is about the same (43% a year against 45%), up in 4
+  years and down in 5. The gain comes from ~$2.2k more of the account at work on an average day (still only ~$11k of
+  the $20k). Sizing every trade 1.19× gives about the same P&L and drawdown.
+- **Not with full margin:** at 3×/2× the worst years fall 51–53% of the account (2020, 2021).
+
+**Checks.** The current-plan rows equal the plan's own `variants(...)["capped + costs"]`; the sizing with every trade
+at one slot keeps exactly `cap_positions`' trades. An independent recompute of 2020 (own sizing and gate code)
+matched to the dollar: current plan +$1,003, picks 21 +$1,452, 465 of 542 drive longs doubled. The gate sums only
+sessions before d over QQQ's session calendar; the setup report starts in late September before each year (2017-09-25
+for 2018), enough for N ≤ 63; each drive long is checked against its own month's picks; pullbacks (10:10 or later)
+and overnights (15:55) are never doubled; `first_short_only` keeps the original short (replays write it before the
+re-entry). Not modelled: margin interest, extra slippage on the $4,000 drives (still 5 bps), and ties at the open go
+to tickers in alphabetical order (as in the plan's cap).
+
+**Takeaway.** Free slots are worth filling only with the drive long, at 2×, and only while this month's picks'
+drive long has made money over the last 15–21 sessions: about +20% P&L from cash that sits idle today, with no
+margin, every year positive, but no better return per dollar at work. If the account is on margin anyway, sizing up
+the whole plan is simpler and does as well.
+
 ## Recommendations
 
 1. **Choose tickers before tuning settings.** The same configuration ranges from +156.66% (SNDK)
@@ -2805,6 +2995,17 @@ fills first, and keep 1–2× until they confirm ~5 bps.
     it with the monitor's alerts daily for about a week, then Alpaca paper, then live, and judge the edge on the paper
     fills (recommendation 38). See `guides/WAVE_STRATEGY_ENGINE_GUIDE.md`.
 
+42. **No re-entries (Finding 48, Nov 26 2026):** run the drive short without its re-entry (the first short at the
+    09:35 close, stop at the first bar's high, nothing after a stop-out): +$1.1k over nine years, smaller drawdowns in
+    6 of 9, and no stopless second short. Keep `--drive-reentry` off for drive long. Needs a monitor / engine change
+    on EC2; not applied yet.
+
+43. **Fill idle slots only with a gated 2× drive long (Finding 49, Nov 26 2026):** in a cash account, size the opening
+    drive long at $4,000 (two slots) when this month's picks' drive long net % over the last 21 sessions (15 is about
+    as good) is above zero; keep the drive short and every other trade at $2,000. Expect about +$5–7k over nine years
+    at a slightly deeper drawdown, not a better return per dollar at work; don't stack it on full 3×/2× margin. Not
+    applied; the monitor and the wave strategy engine would need the gate and two-slot sizing.
+
 ## Reproduction
 
 ```bash
@@ -2938,6 +3139,18 @@ exactly (110 trades, +0.80%), but other settings may differ slightly.
    long P&L, every session tried as a start. Fill cost: Alpaca `/v2/account/activities/FILL` of the stock engine's
    account (via `fetch_broker_pnl._fetch_alpaca_activities`, run on EC2), matched by order id to the `STOCK FILL_ESC`
    quote lines in `logs/op_momentum_<date>.log`.
+   Finding 48: one-off scripts over the same plan (`load_data`, `run_plan("fixed", True, False, ...)`,
+   `variants(...)["capped + costs"]`), 2018–2025 to Dec 31 and 2026 to Nov 25. No short re-entry: keep the first
+   `drive short + re-entry` row per ticker-day of `data["short_legs"]`. Long re-entry: `ride("reenter-stoplevel" |
+   "reenter-stoplevel-nostop", ...)` on `_event_bars(load_rider_bars(ticker, ...))` for the setup report's stopped
+   drive long rows, the second trade added to `data["fixed_exit"]` as a drive long (entry stamped at the bar's close,
+   −5 bps).
+   Finding 49: one-off scripts over the same plan with `first_short_only` applied to `data["short_legs"]`: the
+   plan's trades re-capped in entry order with a per-trade slot count (a trade takes min(size, free slots), skipped
+   below one; dollars = pct × $2,000 × slots), the opening drives = `drive long` / `drive short + re-entry` rows
+   entered at 09:30; gates from `data["trades"]` drive long rows with exit `eod` (net % per ticker-day, summed over
+   the N sessions of `data["sessions"]` before the day), the 1× plan's opening-drive dollars, and `data["gates"][2]`.
+   Deployed capital = each trading day's most slots open × $2,000, averaged over the year.
    The confirmation-lag table, the reversal-entry diagnostics, the drive long decomposition and the 11-case
    re-entry table were one-off scripts on `wave_events` / `ride` / `load_rider_bars` from `wave_rider.py`;
    intraday vs overnight from `fetch_daily_bars` (log open / previous close vs close / open).
