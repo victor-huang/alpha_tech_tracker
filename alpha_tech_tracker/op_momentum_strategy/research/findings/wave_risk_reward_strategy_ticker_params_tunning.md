@@ -148,6 +148,13 @@ earlier findings: [`WAVE_RISK_REWARD_FINDINGS.md`](WAVE_RISK_REWARD_FINDINGS.md)
   makes +$42.7k (24% a year on $20k against 20%), every year positive, 2020–2021 above the current plan, worst
   drawdown −$3.7k; lookbacks of 15–42 all beat the current plan. It adds size, not edge: 43% a year on the capital
   at work against 45%.
+- **Idle cash in QQQ (Finding 50):** a trend-filtered QQQ sleeve (held while QQQ is above its 200-day MA and up over
+  10 sessions) adds about +$7–8k over 2018–2026, held at $8k or overnight with free cash, at almost no extra
+  drawdown, and pays most in 2019–2021 when the drives lost. Stacked on the picks-21 gated 2× drive long, with the
+  sleeve sold down whenever the plan needs the cash: +$49.4k against +$35.4k, every year positive, worst drawdown
+  −$3.7k, never past $20k. Intraday dip-buys of QQQ don't pay. On margin, 2× intraday / 2× overnight with a $16k
+  sleeve makes +$96.5k (worst drawdown −$7.7k). Compounded at 1× it is +743% (27.1% a year) against QQQ held
+  +307% (17.1%) and the Mag 7 held +988% (30.7%, with a −57% drawdown and hindsight in the pick).
 - **A ticker's intraday vs overnight split doesn't pick its setup (Finding 36):** within a window it always matches the
   better family, but measured on the previous 63 or 126 sessions it chose next month's winner 52–53% of the time
   (16 tickers, Jul 2025 – Oct 2026). Overnight holds won in H2 2025 and drive long in 2026 across the board; running
@@ -2843,6 +2850,172 @@ drive long has made money over the last 15–21 sessions: about +20% P&L from ca
 margin, every year positive, but no better return per dollar at work. If the account is on margin anyway, sizing up
 the whole plan is simpler and does as well.
 
+## Finding 50 — Idle cash in QQQ beside the plan (2018–2026): a trend-filtered sleeve, stacking it on the gated 2× drive long, on margin, and against holding QQQ or the Mag 7
+
+**Question.** The plan uses ~$9–11k of the $20k on an average day (Finding 49). Can the idle cash earn more in QQQ:
+overnight, held while the trend is up, or bought on intraday dips; and does that stack with Finding 49's
+picks-21 gated 2× drive long, with margin, and against simply holding QQQ or the Mag 7?
+
+**What was run.** The prod plan without the drive short's re-entry (Finding 48), 2018–2025 to Dec 31 and 2026 to
+Nov 25, plus QQQ trades from its 5-min SIP bars and daily closes. Free cash at a moment = $20,000 less $2,000 per
+plan slot open then (entry ≤ t < exit). QQQ costs 1 bp a round trip. QQQ P&L is booked on the entry day (like the
+plan's overnight long); drawdown = the year's largest fall of cumulative daily plan + QQQ P&L. For reference, cash in
+T-bills at ~2% (2018–19), ~0% (2020–21) and ~4–5% (2023–26) on ~$9–11k idle earns roughly $2–2.5k over the nine
+years.
+
+### Three ways to use the idle cash (filter at the previous close)
+
+| Idea | Rule |
+|---|---|
+| overnight | buy the 15:55 bar's close with all cash free then, sell the next 09:30 open |
+| hold $8k | $8,000 held close to close (day and night) while the filter is on |
+| dip x% | trend filter on, first 5-min close 09:40–14:00 at least x% below the 09:30 open: buy with free cash (up to $10,000), sell at the 15:55 close or the next open |
+
+Filters: **trend** = the overnight trend filter (QQQ above its 200-day MA and up over 10 sessions), **ma50** = QQQ
+above its 50-day MA, **always** = no filter.
+
+| QQQ idea | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **QQQ total** | Plan + QQQ | Worst combined DD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| *Plan alone* | | | | | | | | | | – | **+$35,350** | **−$3,127** |
+| hold $8k, trend | +248 | +1,666 | +2,624 | +924 | −1,048 | +2,148 | +248 | +548 | +225 | **+7,583** | +42,933 | −3,373 |
+| hold $8k, ma50 | +597 | +999 | +2,264 | +665 | −820 | +2,543 | +1,131 | +1,358 | +208 | +8,945 | +44,295 | −4,036 |
+| hold $8k, always | +131 | +2,672 | +3,627 | +2,033 | −2,800 | +3,572 | +1,904 | +1,686 | +461 | +13,286 | +48,636 | −4,323 |
+| overnight, trend | +63 | +1,540 | +1,743 | +599 | −222 | +513 | +1,819 | +1,356 | −459 | **+6,952** | +42,302 | −3,717 |
+| overnight, ma50 | −230 | +262 | +3,997 | −40 | −1,472 | −143 | +2,154 | +1,077 | +500 | +6,105 | +41,455 | −3,897 |
+| overnight, always | +2,636 | +1,882 | +2,086 | +2,034 | **−5,082** | +872 | +3,461 | +1,045 | +2,530 | +11,464 | +46,814 | **−7,788** |
+| dip 1.5%, to close | −14 | +120 | +283 | +308 | −22 | −237 | −34 | +71 | +247 | +722 | +36,072 | −3,093 |
+| dip 0.5% / 1%, either exit | | | | | | | | | | −234 to −1,709 | | |
+
+- **The trend filter makes QQQ a good use of idle cash:** held at $8k it adds +$7.6k (positive in 8 of 9 years,
+  ~10.6% a year on the $8k against ~2–3% in T-bills) at almost no extra drawdown, and it pays in 2019–2021, the
+  years the drives lost (Finding 49). The fixed $8k pushed plan + QQQ past $20k on 19 days.
+- **Overnight QQQ with the trend filter** adds nearly as much (+$7.0k) and never overlaps the plan: it uses only
+  cash free at 15:55, ~$11.2k on average. Unfiltered it lost −$5.1k in 2022 (combined drawdown −$7.8k).
+- **Unfiltered holding** makes the most (+$13.3k) but deepens the drawdown and goes past $20k on 90 days.
+- **Intraday dip-buys have no edge:** only the 1.5% dip to the close is barely positive (68 trades, +$722); the
+  rest lose. Index dips inside a trend didn't revert by the close or the next open often enough.
+
+### Combined with the picks-21 gated 2× drive long
+
+The filter now decides at 15:55 from the 15:55 price (above the 200-day MA of the 199 previous closes plus that
+price, and above the close 10 sessions earlier), removing the previous-close look-ahead of the hold test; QQQ trades
+at 15:55 or intraday 5-min closes, 0.5 bp a side. **Sell-down:** when a plan entry would lift plan + QQQ above
+$20,000, sell just enough QQQ at that bar's close; buy back to $8,000 at 15:55 if the filter is still on. "Gate" =
+Finding 49's picks-21 gate (a drive long at 2 slots when this month's picks' drive long made money over the last 21
+sessions).
+
+| Variant | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **Total** | QQQ part | Worst DD | P&L / worst DD | Days past $20k |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Current plan | 1,926 | 1,323 | 1,003 | 1,568 | 6,913 | 2,477 | 8,237 | 5,220 | 6,683 | **35,350** | – | −3,127 | 11.3 | 0 |
+| Gate | 2,716 | 650 | 1,452 | 1,830 | 7,237 | 3,700 | 8,959 | 4,907 | 11,259 | 42,710 | – | −3,727 | 11.5 | 0 |
+| Plan + hold $8k | 2,177 | 3,059 | 3,487 | 2,596 | 5,786 | 4,605 | 8,561 | 5,776 | 6,941 | 42,988 | +7,641 | −3,374 | 12.7 | 19 |
+| Plan + hold $8k, sell-down | 2,177 | 3,059 | 3,579 | 2,610 | 5,786 | 4,614 | 8,592 | 5,768 | 6,934 | 43,119 | +7,773 | −3,343 | 12.9 | 0 |
+| Gate + hold $8k | 2,967 | 2,387 | 3,937 | 2,858 | 6,111 | 5,828 | 9,283 | 5,463 | 11,517 | **50,351** | +7,641 | −3,732 | **13.5** | 234 |
+| **Gate + hold $8k, sell-down** | 2,957 | 2,279 | 3,892 | 2,950 | 6,165 | 5,616 | 9,094 | 5,276 | 11,179 | **49,408** | +6,696 | **−3,702** | **13.3** | **0** |
+| Plan + overnight | 2,229 | 4,095 | 4,532 | 2,267 | 5,752 | 2,309 | 9,258 | 6,344 | 6,327 | 43,113 | +7,765 | −3,686 | 11.7 | 0 |
+| Gate + overnight | 3,019 | 3,422 | 4,981 | 2,529 | 6,077 | 3,532 | 9,980 | 6,032 | 10,903 | **50,475** | +7,765 | −4,112 | 12.3 | 0 |
+
+The filter was on 52%, 62%, 74%, 68%, 2%, 64%, 65%, 56% and 48% of the sessions of 2018–2026.
+
+- **The two stack almost fully:** the gate adds +$7.4k and the QQQ sleeve +$6.7–7.8k. They pay at different times,
+  the gate in good drive years (2023, 2026), QQQ in the drives' weak years: with both, 2019 +$2.3k (current plan
+  +$1.3k), 2020 +$3.9k (+$1.0k), 2021 +$3.0k (+$1.6k).
+- **Gate + hold $8k with sell-down:** +$49,408 (about 28% a year on $20k, against 20%), every year positive (lowest
+  2019 +$2,279), worst drawdown −$3,702 (−18.5%), never past $20k: on the 234 days a plan entry needed the room it
+  sold part of the sleeve, costing ~$940 over nine years against the fixed sleeve (which needs margin those days).
+  P&L per $ of worst drawdown 13.3 against 11.3, the best of every variant tested so far.
+- **Gate + overnight QQQ** makes about the same (+$50,475) with the simplest mechanics (one buy at 15:55, one sell
+  at the open, never overlapping the plan) but a deeper worst drawdown (−$4,112, 2021).
+- **2022 is QQQ's only losing year (−$1.1k):** the filter was on 6 days, each a bounce just before the next leg
+  down (Jan 3–4, Feb 2, Feb 9, Mar 29, Apr 4, next days −1.1% to −4.1%); recomputed from daily closes, −$1,121.
+
+### With margin, and a Mag 7 sleeve in place of QQQ
+
+Margin as in Finding 47: the plan's intraday trades at 3× (or 2×) their 1× dollars, the overnight long at 2×; the
+sleeve doubled to $16,000 with no sell-down (2× its 1× P&L); 7% a year interest on overnight exposure (overnight
+long + sleeve) above $20,000, charged per night (intraday margin costs nothing). The **Mag 7 sleeve** holds AAPL,
+MSFT, GOOGL, AMZN, NVDA, META and TSLA equal-weight (rebalanced daily, 1 bp a side) on the same QQQ trend flag;
+QQQ rows here are the fixed sleeve (no sell-down). Dollars on a $20,000 account reset each January.
+
+| Variant | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **Total** | Interest | Worst DD | P&L / worst DD | Lowest equity |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| *Gate + hold $8k, sell-down, 1×* | 2,957 | 2,279 | 3,892 | 2,950 | 6,165 | 5,616 | 9,094 | 5,276 | 11,179 | *49,408* | 0 | −3,702 | 13.3 | – |
+| Gate + Mag 7 $8k, 1× | 2,964 | 3,707 | 6,116 | 3,809 | 5,707 | 6,918 | 10,292 | 5,744 | 11,129 | 56,386 | 0 | −4,133 | 13.6 | 18,217 |
+| Current plan 3×/2× | 5,920 | 2,513 | −257 | 4,186 | 21,006 | 8,254 | 17,041 | 11,517 | 20,646 | 90,826 | 0 | −8,376 | 10.8 | 15,620 |
+| Gate 3×/2× | 8,290 | 494 | 1,091 | 4,972 | 21,980 | 11,923 | 19,207 | 10,579 | 34,375 | 112,911 | 0 | −10,646 | 10.6 | 15,661 |
+| Plan + QQQ $16k 3×/2× | 6,202 | 5,583 | 4,028 | 5,574 | 18,745 | 11,871 | 17,074 | 12,067 | 20,761 | 101,905 | 4,203 | −8,743 | 11.7 | 15,126 |
+| Gate + QQQ $16k 3×/2× | 8,572 | 3,564 | 5,377 | 6,360 | 19,718 | 15,540 | 19,239 | 11,129 | 34,489 | 123,988 | 4,203 | −10,556 | 11.7 | 15,167 |
+| **Gate + QQQ $16k 2×/2×** | 5,713 | 4,370 | 7,190 | 5,048 | 12,213 | 11,016 | 17,950 | 10,365 | 22,632 | **96,497** | 4,203 | **−7,684** | **12.6** | 16,873 |
+| Gate + Mag 7 $16k 2×/2× | 5,708 | 7,011 | 11,549 | 6,950 | 11,406 | 13,197 | 19,968 | 10,927 | 21,856 | 108,572 | 4,203 | −8,420 | 12.9 | 16,425 |
+| Gate + Mag 7 $16k 3×/2× | 8,566 | 6,205 | 9,735 | 8,262 | 18,911 | 17,720 | 21,257 | 11,690 | 33,714 | 136,060 | 4,203 | −11,155 | 12.2 | 15,917 |
+
+- **The combination works on margin, best at 2× intraday:** gate + QQQ at 3×/2× makes the most of the QQQ rows
+  (+$124k) but its worst drawdown (−$10.6k, 2021) is over half the account. At 2×/2× it makes +$96.5k (more than the
+  current plan at full 3×/2×, +$90.8k) with a −$7.7k worst drawdown and the best P&L per $ of drawdown on margin.
+- **Every year positive with the sleeve:** the plan alone at 3×/2× lost −$257 in 2020; with QQQ it made +$4.0k.
+  2022 is the exception for the sleeve (−$2.3k at $16k) but the plan's 2022 carries it.
+- **The interest is small:** $4,203 over nine years, charged only on the nights the sleeve and the overnight long
+  together pass $20,000.
+- **The Mag 7 sleeve adds +$6–12k over QQQ** (most in 2019–2020) at a slightly deeper drawdown, but the basket was
+  picked with hindsight: these 7 were not the obvious top 7 in 2018 (TSLA and NVDA were much smaller). Keep QQQ.
+
+### Against holding QQQ or the Mag 7 (no leverage)
+
+QQQ and the Mag 7 held: $20,000 bought at the 2017-12-29 close (the Mag 7 equal-weight then, not rebalanced) and
+held to 2026-11-25, split-adjusted, no dividends. The yearly rows below are calendar-year returns. The plans' yearly
+rows are each year's P&L on $20,000; **compounded** multiplies them, (1 + r₂₀₁₈) × … × (1 + r₂₀₂₆) − 1, as if the
+whole balance were reinvested each January with slots of balance ÷ 10 (e.g. the current plan: 1.096 × 1.066 ×
+1.050 × 1.078 × 1.346 × 1.124 × 1.412 × 1.261 × 1.334 = 4.75, $20k → $95.0k); a year's annual rate is
+total^(1 / 8.9) − 1 over the 8.9 years. Sum of years = the same yearly returns with the account reset to $20k and
+the profit withdrawn each January.
+
+| Year | Current plan | **Gate + QQQ sleeve, sell-down** | Gate + Mag 7 sleeve | QQQ held | Mag 7 held |
+|---|---|---|---|---|---|
+| 2018 | +9.6% | **+14.8%** | +14.8% | −1.0% | −1.5% |
+| 2019 | +6.6% | **+11.4%** | +18.5% | +37.8% | +50.1% |
+| 2020 | +5.0% | **+19.5%** | +30.6% | +47.6% | +161.1% |
+| 2021 | +7.8% | **+14.8%** | +19.0% | +26.8% | +50.1% |
+| 2022 | +34.6% | **+30.8%** | +28.5% | −33.1% | −46.3% |
+| 2023 | +12.4% | **+28.1%** | +34.6% | +53.8% | +111.3% |
+| 2024 | +41.2% | **+45.5%** | +51.5% | +24.8% | +60.2% |
+| 2025 | +26.1% | **+26.4%** | +28.7% | +20.2% | +22.4% |
+| 2026 (to Nov 25) | +33.4% | **+55.9%** | +55.6% | +3.2% | −2.5% |
+| Sum of years | +177% | **+247%** | +282% | +180% | +405% |
+| Compounded | +375% (19.1%/yr) | **+743% (27.1%/yr)** | +1,009% (31.0%/yr) | +307% (17.1%/yr) | +988% (30.7%/yr) |
+| Worst year | +5.0% | **+11.4%** | +14.8% | −33.1% | −46.3% |
+| Worst drawdown | −15.6% | **−18.5%** | −20.7% | −35.6% | −57.4% |
+| Years beating QQQ | 4 of 9 | **5 of 9** | 5 of 9 | – | – |
+
+Held on 2× margin (7% on the borrowed $20k, compounding): QQQ +527% (worst drawdown −50.1%), the Mag 7 +1,888%
+(−65.4%). Reset to $20k each January at 2×, both hit a 25% maintenance margin call in 2022 (QQQ in June, the Mag 7 in May);
+QQQ reset each January makes +$36.0k at 1× and +$59.1k at 2× (ignoring that call).
+
+- **The plans beat QQQ without its drawdowns:** even the current plan compounds a little faster (19.1% a year
+  against 17.1%) at under half the worst drawdown; gate + QQQ sleeve 27.1% a year, every year positive.
+- **They make their money when the index doesn't:** they lag in strong up years (2019, 2020, 2023) and gain most
+  when QQQ is flat or down (2022 +31% against −33%, 2026 +56% against +3%), so they combine well with an index
+  holding.
+- **The Mag 7 held compounds about as fast as gate + QQQ (30.7% against 27.1% a year)** but fell 57% in 2022 and
+  depends on knowing the 7 winners in 2018.
+- The plans' compounded rows assume the edge holds at larger slots (~$7–15k by 2026 against the $2k tested) and
+  their drawdowns are within a year on $20k, not from a grown peak, so they are not strictly comparable with the
+  buy-and-hold drawdowns.
+
+**Checks.** The current-plan and gate rows equal Finding 49 (+$35,350, +$42,710). The 2022 sleeve loss matches an
+independent recompute from QQQ's daily closes. The overnight sleeve is the same with and without the gate because
+the doubled drive longs close at 15:55. Two choices were made on these same years (the gate's lookback, the QQQ
+filter), so the true gain is likely below the +$14k shown. The 1× gate + QQQ $8k row of the margin script
+equals the combined table's fixed-sleeve row (+$50,351), and its plan 3×/2× row is Finding 47's leverage on
+this plan. Not modelled: margin interest at 1× (not needed with sell-down), dividends on QQQ (~0.6% a year,
+which would add ~$400) and on the buy-and-hold rows, and taxes.
+
+**Takeaway.** Put the idle cash in QQQ only while it trends up, and stack it on the gated 2× drive long: about +40%
+P&L over the nine years (+$49k against +$35k), every year positive, the down-market years 2019–2021 lifted most, at
+a drawdown close to the current plan's and with no margin. Dip-buying QQQ intraday doesn't pay. On margin, run it
+at 2× intraday / 2× overnight with a $16k sleeve (+$96.5k, worst drawdown −$7.7k) rather than 3×/2×. Unlevered
+it compounds at ~27% a year against QQQ's 17%, every year positive, at about half QQQ's worst drawdown; a Mag 7
+sleeve or holding the Mag 7 looks better only with hindsight.
+
 ## Recommendations
 
 1. **Choose tickers before tuning settings.** The same configuration ranges from +156.66% (SNDK)
@@ -3006,6 +3179,13 @@ the whole plan is simpler and does as well.
     at a slightly deeper drawdown, not a better return per dollar at work; don't stack it on full 3×/2× margin. Not
     applied; the monitor and the wave strategy engine would need the gate and two-slot sizing.
 
+44. **Hold idle cash in QQQ while it trends up (Finding 50, Nov 26 2026):** beside recommendation 43, keep an $8,000
+    QQQ sleeve from 15:55 to 15:55 while the 15:55 price is above QQQ's 200-day MA and above the close 10 sessions
+    back; when a plan entry needs the cash, sell just enough QQQ at that bar and buy back at 15:55. Simpler
+    alternative: QQQ from 15:55 to the next open with the cash free at 15:55, same filter. The rest of the idle cash
+    in T-bills. With margin, 2× intraday / 2× overnight and a $16,000 sleeve; not the full 3×. Keep QQQ rather
+    than a Mag 7 basket. Not applied; it needs a QQQ sleeve in the engine (or a manual order at 15:55).
+
 ## Reproduction
 
 ```bash
@@ -3151,6 +3331,14 @@ exactly (110 trades, +0.80%), but other settings may differ slightly.
    entered at 09:30; gates from `data["trades"]` drive long rows with exit `eod` (net % per ticker-day, summed over
    the N sessions of `data["sessions"]` before the day), the 1× plan's opening-drive dollars, and `data["gates"][2]`.
    Deployed capital = each trading day's most slots open × $2,000, averaged over the year.
+   Finding 50: one-off scripts over the same plan (no short re-entry), QQQ from `load_rider_bars("QQQ", ...)` 5-min
+   SIP bars and `daily_frames(["QQQ"], ...)` closes; free cash = $20,000 − $2,000 × the slots of plan trades open at
+   the moment (entry ≤ t < exit). First table: filters from `data["gates"][2]` (previous close) and the previous
+   close vs its 50-day MA. Combined table: the filter from the 15:55 bar's close, the gate as in Finding 49, the
+   sell-down at the close of each plan entry bar that would lift plan + QQQ above $20,000. Margin table: plan
+   dollars × 3 (or 2) intraday and × 2 for the overnight long, the fixed sleeve × 2, interest 7% / 252 per night
+   on overnight long + sleeve above $20,000; Mag 7 = the mean daily close-to-close return of the 7 from
+   `daily_frames`. Buy-and-hold: `daily_frames` closes from 2017-12-29 to 2026-11-25, debt × 1.07^(days / 365).
    The confirmation-lag table, the reversal-entry diagnostics, the drive long decomposition and the 11-case
    re-entry table were one-off scripts on `wave_events` / `ride` / `load_rider_bars` from `wave_rider.py`;
    intraday vs overnight from `fetch_daily_bars` (log open / previous close vs close / open).
