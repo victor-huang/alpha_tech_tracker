@@ -218,6 +218,44 @@ class TestExits:
         assert runner.open_positions()[0].hard_stop_price == Decimal("99.5")
 
 
+
+class TestTradesCsv:
+    def test_a_live_entry_records_the_fill_and_the_strategys_price(self, tmp_path, mocker):
+        mocker.patch.object(runner_module, "place_stock_order",
+                            return_value={"order_id": "o1", "filled_avg_price": 100.07})
+        runner, _ = _runner(tmp_path, mocker, mock=False, execution_client=mocker.Mock())
+
+        _enter(runner, _trade(entry=100.0))
+
+        assert (_rows(tmp_path)[-1]["price"], _rows(tmp_path)[-1]["signal_price"]) == ("100.0700", "100.0000")
+
+    def test_a_live_exit_records_the_fill_and_the_strategys_price(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        _close_outcomes(mocker, runner, [True])
+
+        _exit(runner, trade, 98.5)
+
+        assert (_rows(tmp_path)[-1]["price"], _rows(tmp_path)[-1]["signal_price"]) == ("99.0000", "98.5000")
+
+    def test_a_failed_close_records_the_strategys_price(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        _close_outcomes(mocker, runner, [False])
+
+        _exit(runner, trade, 98.5)
+
+        assert (_rows(tmp_path)[-1]["price"], _rows(tmp_path)[-1]["signal_price"]) == ("", "98.5000")
+
+    def test_a_mock_row_has_the_same_price_and_signal_price(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker)
+
+        _enter(runner, _trade(entry=100.0))
+
+        assert (_rows(tmp_path)[-1]["price"], _rows(tmp_path)[-1]["signal_price"]) == ("100.0000", "100.0000")
+
 class TestFailedCloses:
     def test_a_failed_close_is_flagged_alerted_and_recorded(self, tmp_path, mocker):
         runner, notes = _live_runner(tmp_path, mocker)

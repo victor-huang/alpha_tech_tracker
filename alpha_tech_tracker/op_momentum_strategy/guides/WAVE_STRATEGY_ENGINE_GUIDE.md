@@ -37,8 +37,17 @@ as before; the two can run side by side.
 | Mode | Flags | Orders | Fills recorded |
 |---|---|---|---|
 | Mock | `--mock-trade-execution` | none; no broker client is built | the strategy's own prices (signal bar close, stop, target, last close), so they match the monitor's alerts |
-| Paper | (default broker settings, paper keys) | `order_executor.place_stock_order` through `--execution-broker`, as the OR engine | broker fill on the position; the strategy keeps its reference prices for its decisions |
+| Paper | no `--live`; `--execution-broker alpaca` | `order_executor.place_stock_order` through `--execution-broker`, as the OR engine | broker fill on the position; the strategy keeps its reference prices for its decisions |
 | Live | `--live` | as paper, live account | as paper |
+
+A paper Alpaca client uses the `alpaca_paper` keys of `config.json` (the `alpaca` keys belong to the live account;
+without an `alpaca_paper` section it falls back to `ALPACA_API_KEY` / `ALPACA_SECRET_KEY`):
+
+```json
+"alpaca_paper": {"api_key": "PK...", "secret_key": "..."}
+```
+
+Add `--feed iex` with Alpaca: order quotes come from Alpaca's IEX feed, checked against TradeStation's SIP quote.
 
 Roll out in that order: mock beside the monitor for about a week (compare daily, below), then Alpaca paper, then live.
 
@@ -85,7 +94,7 @@ All under `logs/` of the checkout it runs from (`cli/daemon._LOG_DIR`):
 | File | Contents |
 |---|---|
 | `wave_strategy_engine_<date>.log` | Log: 5-min bars, `WAVE ...` decisions and skips, `SYSTEM ...` messages, errors |
-| `wave_strategy_engine_trades_<date>.csv` | One row per order: time, ticker, setup, action, price, shares, order, pnl |
+| `wave_strategy_engine_trades_<date>.csv` | One row per order: time, ticker, setup, action, price (the fill; the strategy's price in mock), shares, order, pnl, signal_price (the strategy's price, which the monitor alerts) |
 | `wave_strategy_engine_state.json` | Strategy state, open positions, failed closes (same session only) |
 | `wave_strategy_engine.pid` | PID of the daemon (unless `--pid-file` is given) |
 
@@ -99,21 +108,28 @@ restored; the engine alerts them ("check the broker"). A market holiday logs "Ma
 
 ## EC2
 
-Since 2026-11-20 the engine runs in mock mode beside the monitor (crontab, 04:00 ET weekdays, after the 03:30 ET
-`trade_engines.sh restart` pulls the code and restarts the bar broadcaster):
+The engine ran in mock mode beside the monitor from 2026-11-20 to 2026-12-02 (every session checked matched the
+monitor). Since 2026-12-03 it trades the Alpaca paper account with $80,000 (10 slots of $8,000), from the crontab at
+04:00 ET weekdays, after the 03:30 ET `trade_engines.sh restart` pulls the code and restarts the bar broadcaster:
 
 ```
 0 4 * * 1-5 cd /home/ec2-user/alpha_tech_tracker && PYTHONPATH=/home/ec2-user/alpha_tech_tracker \
   /home/ec2-user/.pyenv/versions/alpha_tech_tracker/bin/python -m alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine \
-  restart --strategy wave-setups --mock-trade-execution --no-notify --market-data-source local_ts_broadcast --workers 0 \
+  restart --strategy wave-setups --execution-broker alpaca --feed iex --wave-balance 80000 --no-notify \
+  --market-data-source local_ts_broadcast --workers 0 \
   --short-setups drive --short-gate qqq-ma50-down10 --trend-filters overnight >> /home/ec2-user/wave_strategy_engine_cron.log 2>&1
 ```
+
+The mock line had `--mock-trade-execution` in place of `--execution-broker alpaca --feed iex --wave-balance 80000`.
+No other engine uses the paper account (the stock engine trades the live Alpaca account).
 
 It reads bars from the local broadcaster (no extra TradeStation streams); the broadcast client reconnects by itself
 when the broadcaster restarts. Keep its flags in step with the monitor's crontab line.
 
 **Daily check** (on the node, after the close): the engine should have traded every intraday entry / exit the monitor
-alerted, at the same prices, except entries it skipped for slots or balance (see `WAVE skipped` in its log).
+alerted, at the same prices, except entries it skipped for slots or balance (see `WAVE skipped` in its log). On paper
+parity matches on `signal_price`; `price` minus `signal_price` is the fill slippage. Retry rows (`order` RETRY) are
+skipped; the FAILED row before them stands for the exit.
 
 ```bash
 cd ~/alpha_tech_tracker && D=$(mktemp -d) && day=$(date +%F)

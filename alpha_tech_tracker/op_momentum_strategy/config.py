@@ -25,6 +25,7 @@ _ETRADE_SESSION_TOKENS: dict = {}
 TRADESTATION_ACCOUNT_KEY = None
 TRADESTATION_ENVIRONMENT = "live"   # "live" | "sim"
 _TRADESTATION_SESSION_TOKENS: dict = {}
+_ALPACA_PAPER_KEYS: dict = {}
 ACCOUNT_BUDGET = 25_000
 MAX_ACTIVE_SYMBOLS = 2
 OPENING_BARS = 3
@@ -84,6 +85,10 @@ def _load_config(config_file: str = _CONFIG_FILE):
             "api_key": "YOUR_KEY",
             "secret_key": "YOUR_SECRET"
           },
+          "alpaca_paper": {                // optional — used by Alpaca clients without --live
+            "api_key": "YOUR_PAPER_KEY",
+            "secret_key": "YOUR_PAPER_SECRET"
+          },
           "etrade": {
             "account_id": "712793764",
             "sandbox": false
@@ -120,6 +125,9 @@ def _load_config(config_file: str = _CONFIG_FILE):
     ):
         if alpaca.get(cfg_key) and not os.environ.get(env_key):
             os.environ[env_key] = alpaca[cfg_key]
+
+    _ALPACA_PAPER_KEYS.clear()
+    _ALPACA_PAPER_KEYS.update(cfg.get("alpaca_paper", {}))
 
     # ETrade account config
     etrade = cfg.get("etrade", {})
@@ -214,7 +222,8 @@ def build_execution_client(is_paper: bool = True, broker: str = None, sip_quote_
     """
     Construct and return an ExecutionClient based on EXECUTION_BROKER.
 
-    "alpaca": returns AlpacaAPIClient; is_paper controls paper vs live account.
+    "alpaca": returns AlpacaAPIClient; is_paper controls paper vs live account. A paper client uses the
+              config's "alpaca_paper" keys when present (the "alpaca" keys belong to the live account).
     "etrade": returns EtradeAPIClient and calls authorize_session() to complete
               the OAuth flow (interactive — opens browser and prompts for token).
 
@@ -261,7 +270,9 @@ def build_execution_client(is_paper: bool = True, broker: str = None, sip_quote_
         return client
 
     from alpha_tech_tracker.trade_api.alpaca_client.client import AlpacaAPIClient
-    return AlpacaAPIClient(is_paper_trading=is_paper, sip_quote_client=sip_quote_client)
+    paper_keys = _ALPACA_PAPER_KEYS if is_paper else {}
+    return AlpacaAPIClient(api_key=paper_keys.get("api_key"), secret_key=paper_keys.get("secret_key"),
+                           is_paper_trading=is_paper, sip_quote_client=sip_quote_client)
 
 
 def _send_telegram(message: str):

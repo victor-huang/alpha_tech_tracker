@@ -206,6 +206,34 @@ class TestEngineParity:
         assert problems == ["only in the monitor: ('2026-11-11', 'AMD', 'drive long', 'SOLD', 99.0)"]
 
 
+
+class TestEngineParityWithBrokerFills:
+    HEADER = ENGINE_HEADER + ["signal_price"]
+
+    def _monitor(self, tmp_path):
+        _write_csv(tmp_path / "monitor" / "wave_setup_alerts_2026-11-11.csv", MONITOR_HEADER, [
+            ["2026-11-11T09:35:02", "AMD", "drive long", "BUY", "100.5", "99", "", "BUY AMD"],
+            ["2026-11-11T09:40:02", "AMD", "drive long", "SOLD", "99", "99", "", "SOLD AMD"],
+        ])
+        return tmp_path / "monitor"
+
+    def test_matches_on_the_strategys_price_not_the_fill(self, tmp_path):
+        _write_csv(tmp_path / "engine" / "wave_strategy_engine_trades_2026-11-11.csv", self.HEADER, [
+            ["2026-11-11T09:35:02", "AMD", "drive long", "BUY", "100.5300", "19", "bar_close", "", "100.5000"],
+            ["2026-11-11T09:40:02", "AMD", "drive long", "SOLD", "98.9700", "19", "stop", "-29.64", "99.0000"],
+        ])
+
+        assert replay.engine_parity(self._monitor(tmp_path), tmp_path / "engine") == ([], 2, 2)
+
+    def test_a_failed_close_and_its_retry_count_as_one_exit(self, tmp_path):
+        _write_csv(tmp_path / "engine" / "wave_strategy_engine_trades_2026-11-11.csv", self.HEADER, [
+            ["2026-11-11T09:35:02", "AMD", "drive long", "BUY", "100.5300", "19", "bar_close", "", "100.5000"],
+            ["2026-11-11T09:40:02", "AMD", "drive long", "SOLD", "", "19", "FAILED", "", "99.0000"],
+            ["2026-11-11T09:45:02", "AMD", "drive long", "SELL", "98.8000", "19", "RETRY", "-32.87", ""],
+        ])
+
+        assert replay.engine_parity(self._monitor(tmp_path), tmp_path / "engine") == ([], 2, 2)
+
 class TestEngineReplay:
     def test_writes_the_engines_trades_and_turns_notifications_back_on(self, tmp_path, config, no_signals, mocker):
         enable = mocker.spy(replay, "enable_notifications")

@@ -437,6 +437,56 @@ class TestBuildExecutionClient:
         config_module._TRADESTATION_SESSION_TOKENS.clear()
 
 
+
+class TestAlpacaPaperKeys:
+    def setup_method(self):
+        config_module._ALPACA_PAPER_KEYS.clear()
+
+    def teardown_method(self, _):
+        config_module._ALPACA_PAPER_KEYS.clear()
+
+    def _use_paper_keys(self):
+        config_module._ALPACA_PAPER_KEYS.update({"api_key": "PK_PAPER", "secret_key": "paper_secret"})
+
+    def test_load_config_reads_the_alpaca_paper_section(self, tmp_path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps({"alpaca_paper": {"api_key": "PK_PAPER", "secret_key": "paper_secret"}}))
+
+        _load_config(str(config_file))
+
+        assert config_module._ALPACA_PAPER_KEYS == {"api_key": "PK_PAPER", "secret_key": "paper_secret"}
+
+    def test_load_config_clears_paper_keys_when_the_section_is_absent(self, tmp_path):
+        self._use_paper_keys()
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps({}))
+
+        _load_config(str(config_file))
+
+        assert config_module._ALPACA_PAPER_KEYS == {}
+
+    def test_paper_client_uses_the_paper_keys(self):
+        self._use_paper_keys()
+
+        client = build_execution_client(is_paper=True, broker="alpaca")
+
+        assert (client._api_key, client._secret_key, client._is_paper_trading) == ("PK_PAPER", "paper_secret", True)
+
+    def test_live_client_ignores_the_paper_keys(self, monkeypatch):
+        monkeypatch.setenv("ALPACA_API_KEY", "AK_LIVE")
+        self._use_paper_keys()
+
+        client = build_execution_client(is_paper=False, broker="alpaca")
+
+        assert (client._api_key, client._is_paper_trading) == ("AK_LIVE", False)
+
+    def test_paper_client_falls_back_to_the_env_keys_without_a_paper_section(self, monkeypatch):
+        monkeypatch.setenv("ALPACA_API_KEY", "ENV_KEY")
+
+        client = build_execution_client(is_paper=True, broker="alpaca")
+
+        assert client._api_key == "ENV_KEY"
+
 class TestFmtOption:
     """Issue 3: _fmt_option must label the strike as strike price, not fill price."""
 

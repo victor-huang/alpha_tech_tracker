@@ -62,7 +62,8 @@ DEFAULT_SLOTS = 10
 WINDOW_LABEL = "WAVE"
 EXIT_REASONS = {STOP: "wave_stop", TARGET: "wave_target", BAR_CLOSE: "wave_giveback", MOC: "wave_close"}
 END_OF_DAY = "end_of_day"
-TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl"]
+# price: the fill (the strategy's price in mock); signal_price: the strategy's price, which the monitor alerts
+TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl", "signal_price"]
 MAX_CLOSE_RETRIES = 3
 FAILED = "FAILED"
 RETRY = "RETRY"
@@ -287,7 +288,7 @@ class WaveStrategyRunner:
             simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
         self.position_monitor.add_position(pos)
         self.positions[trade_key(trade)] = pos
-        self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares, intent.order)
+        self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares, intent.order, signal_price=price)
         self._notify(f"{'[SIMULATE] ' if self.mock else ''}{intent.action} {trade.ticker} x{pos.shares} "
                      f"@ {fill:.2f} | {trade.setup}")
 
@@ -310,13 +311,13 @@ class WaveStrategyRunner:
         if pos.close_order_failed:
             self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares} | {reason}: retried on the next bars, then "
                                f"at the end of the session")
-            self._record(pos.ticker, setup or self._setup_of(pos), action, None, pos.shares, FAILED)
+            self._record(pos.ticker, setup or self._setup_of(pos), action, None, pos.shares, FAILED, signal_price=price)
             return
         if self.mock and override is not None:
             pos.simulated_exit_mid = override  # PositionMonitor rounds its simulated fill to the cent
         exit_price = pos.simulated_exit_mid if self.mock else (pos.exit_fill_price or override)
         self._record(pos.ticker, setup or self._setup_of(pos), action, exit_price, pos.shares, order,
-                     pnl=self._pnl(pos, exit_price))
+                     pnl=self._pnl(pos, exit_price), signal_price=price)
 
     def _retry_failed_closes(self, ticker=None, final=False):
         """Close orders that failed: again on each of the ticker's next bars (MAX_CLOSE_RETRIES times), and with a
@@ -359,7 +360,7 @@ class WaveStrategyRunner:
 
     # --- output ----------------------------------------------------------
 
-    def _record(self, ticker, setup, action, price, shares, order, pnl=None):
+    def _record(self, ticker, setup, action, price, shares, order, pnl=None, signal_price=None):
         path = self.trades_dir / f"wave_strategy_engine_trades_{self.strategy.session}.csv"
         is_new = not path.exists()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -369,7 +370,8 @@ class WaveStrategyRunner:
                 writer.writerow(TRADE_COLUMNS)
             writer.writerow([self.now().isoformat(timespec="seconds"), ticker, setup, action,
                              "" if price is None else f"{float(price):.4f}", shares, order or "",
-                             "" if pnl is None else f"{float(pnl):.2f}"])
+                             "" if pnl is None else f"{float(pnl):.2f}",
+                             "" if signal_price is None else f"{float(signal_price):.4f}"])
 
     def _session_summary(self):
         session = self.strategy.session

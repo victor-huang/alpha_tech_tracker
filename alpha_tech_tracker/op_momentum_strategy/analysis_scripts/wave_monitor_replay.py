@@ -61,7 +61,7 @@ import pandas as pd
 from alpha_tech_tracker.op_momentum_strategy import wave_setup_monitor as wsm
 from alpha_tech_tracker.op_momentum_strategy.config import disable_notifications, enable_notifications
 from alpha_tech_tracker.op_momentum_strategy.short_setups import GATE_TICKER
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import WaveStrategyRunner
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import RETRY, WaveStrategyRunner
 
 logger = logging.getLogger(__name__)
 
@@ -481,8 +481,10 @@ def compare_runs(left, right):
 def _trade_rows(path):
     with open(path, newline="") as handle:
         for row in csv.DictReader(handle):
-            if row["action"] in TRADE_ACTIONS and "overnight" not in row["setup"]:
-                yield (row["time"][:10], row["ticker"], row["setup"], row["action"], round(float(row["price"]), 4))
+            if row["action"] not in TRADE_ACTIONS or "overnight" in row["setup"] or row.get("order") == RETRY:
+                continue
+            price = row.get("signal_price") or row["price"]  # a paper / live engine's price column is the fill
+            yield (row["time"][:10], row["ticker"], row["setup"], row["action"], round(float(price), 4))
 
 
 def engine_parity(monitor_dir, engine_dir):
