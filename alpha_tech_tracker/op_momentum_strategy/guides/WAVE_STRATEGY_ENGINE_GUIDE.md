@@ -110,18 +110,18 @@ restored; the engine alerts them ("check the broker"). A market holiday logs "Ma
 ## EC2
 
 The engine ran in mock mode beside the monitor from 2026-11-20 to 2026-12-02 (every session checked matched the
-monitor). Since 2026-12-03 it trades the Alpaca paper account with $80,000 (10 slots of $8,000), from the crontab at
+monitor). Since 2026-12-02 it trades the Alpaca paper account with $10,000 (10 slots of $1,000; $80,000 for the first minutes of 12-02), from the crontab at
 04:00 ET weekdays, after the 03:30 ET `trade_engines.sh restart` pulls the code and restarts the bar broadcaster:
 
 ```
 0 4 * * 1-5 cd /home/ec2-user/alpha_tech_tracker && PYTHONPATH=/home/ec2-user/alpha_tech_tracker \
   /home/ec2-user/.pyenv/versions/alpha_tech_tracker/bin/python -m alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine \
-  restart --strategy wave-setups --execution-broker alpaca --feed iex --wave-balance 80000 --no-notify \
+  restart --strategy wave-setups --execution-broker alpaca --feed iex --wave-balance 10000 --no-notify \
   --market-data-source local_ts_broadcast --workers 0 \
   --short-setups drive --short-gate qqq-ma50-down10 --no-drive-short-reentry --trend-filters overnight >> /home/ec2-user/wave_strategy_engine_cron.log 2>&1
 ```
 
-The mock line had `--mock-trade-execution` in place of `--execution-broker alpaca --feed iex --wave-balance 80000`.
+The mock line had `--mock-trade-execution` in place of `--execution-broker alpaca --feed iex --wave-balance 10000`.
 No other engine uses the paper account (the stock engine trades the live Alpaca account).
 
 It reads bars from the local broadcaster (no extra TradeStation streams); the broadcast client reconnects by itself
