@@ -772,6 +772,8 @@ def _add_wave_arguments(parser):
     wave.add_argument("--short-setups", nargs="+", choices=SHORT_SETUPS, default=list(DEFAULT_SHORT_SETUPS),
                       help="Shorts on gated sessions (the overnight short is never traded by the engine)")
     wave.add_argument("--no-short-setups", action="store_true", help="No short setups")
+    wave.add_argument("--no-drive-short-reentry", action="store_true",
+                      help="No re-entry after a drive short's stop-out (Finding 48)")
     wave.add_argument("--short-gate", choices=SHORT_GATES, default="qqq-ma50", help="Gate for the shorts")
     wave.add_argument("--short-tickers", nargs="+", help="Tickers for the shorts (default: the config's tickers)")
     wave.add_argument("--trend-filters", nargs="+", choices=TREND_FILTERS, default=[],

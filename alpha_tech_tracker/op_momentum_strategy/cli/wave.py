@@ -50,7 +50,8 @@ def build_wave_runner(args, execution_client, mock):
         balance=args.wave_balance, slots=args.wave_slots, state_file=args.wave_state_file, executor=executor,
         close_decision_bar=datetime.strptime(args.close_decision_bar, "%H:%M").time(), short_setups=short_setups,
         short_gate=args.short_gate, short_tickers=(args.short_tickers or list(setups)) if short_setups else [],
-        drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters)
+        drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
+        drive_short_reentry=not args.no_drive_short_reentry)
 
 
 def run_wave_strategy(args, execution_client, mock):

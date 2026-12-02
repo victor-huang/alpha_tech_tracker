@@ -219,7 +219,7 @@ class WaveSetupMonitor:
                  reversal_patterns=REVERSAL_PATTERNS, stats_tickers=DEFAULT_STATS_TICKERS,
                  stats_daily_loader=None, short_setups=DEFAULT_SHORT_SETUPS, short_gate="qqq-ma50", short_tickers=None,
                  extra_tickers=(), drive_trail=False, drive_reentry=False, trend_filters=(), trend_daily_loader=None,
-                 overnight_short_gate=None):
+                 overnight_short_gate=None, drive_short_reentry=True):
         self.state_file = Path(state_file)
         self.alerts_dir = Path(alerts_dir)
         self.executor = executor or InlineExecutor()
@@ -241,7 +241,7 @@ class WaveSetupMonitor:
             trend_daily_loader=trend_daily_loader or _load_daily_bars, close_decision_bar=close_decision_bar,
             short_setups=short_setups, short_gate=short_gate, short_tickers=short_tickers,
             overnight_short_gate=overnight_short_gate, drive_trail=drive_trail, drive_reentry=drive_reentry,
-            trend_filters=trend_filters)
+            trend_filters=trend_filters, drive_short_reentry=drive_short_reentry)
         self.feed = BarFeed(market_data_client, on_bar=self._handle_five_min_bar, on_backfill=self._merge_backfill,
                             alert=self._system_alert, now=now, lock=self.lock)
         self.done = {"pre_open": False, "close": False}
@@ -269,6 +269,7 @@ class WaveSetupMonitor:
     short_adr = _forward("short_adr")
     drive_trail = _forward("drive_trail")
     drive_reentry = _forward("drive_reentry")
+    drive_short_reentry = _forward("drive_short_reentry")
     drive_trackers = _forward("drive_trackers")
     trend_filters = _forward("trend_filters")
     trend_blocked = _forward("trend_blocked")
@@ -682,7 +683,7 @@ def _run_monitor(args):
                                short_tickers=short_tickers if short_setups else [],
                                extra_tickers=set(setups) - configured,
                                drive_trail=args.drive_trail, drive_reentry=args.drive_reentry,
-                               trend_filters=args.trend_filters)
+                               trend_filters=args.trend_filters, drive_short_reentry=not args.no_drive_short_reentry)
 
     def _stop(signum, frame):
         raise KeyboardInterrupt
@@ -741,6 +742,8 @@ def parse_args(argv=None):
                         help="Down-market shorts alerted on gated sessions (default: drive overnight; retest is "
                              "opt-in, it did not hold up out of sample)")
     parser.add_argument("--no-short-setups", action="store_true", help="No short setups")
+    parser.add_argument("--no-drive-short-reentry", action="store_true",
+                        help="No re-entry after a drive short's stop-out (Finding 48)")
     parser.add_argument("--short-gate", choices=SHORT_GATES, default="qqq-ma50",
                         help="When shorts are on: qqq-ma50 = QQQ's previous close below its 50-day MA (default); "
                              "qqq-ma50-down10 = below it and down over 10 sessions; qqq-ma200 = below its 200-day MA; "

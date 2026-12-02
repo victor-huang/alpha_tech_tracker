@@ -243,7 +243,8 @@ else here.
   to trade it again.
 - **drive:** a red first 5-min bar → `SHORT ... ~close (09:30 bar close) | stop its high | cover at the close`. If the
   stop is hit, one re-entry when a bar closes back below that high before 15:00 → `SHORT ... short drive re-entry |
-  no stop | cover at the close`. Both are covered by the 15:50 `COVER ... at the close (MOC)` alert.
+  no stop | cover at the close`. Both are covered by the 15:50 `COVER ... at the close (MOC)` alert. `--no-drive-short-reentry` drops
+  the re-entry (prod since 2026-12-02, Finding 48).
 - **overnight:** at the close decision (15:50 alert) → `SHORT ... short overnight | at the close (MOC)`; the next
   morning `COVER ... at the open (MOO before 09:28)`. Skipped the night into an earnings release (`SKIP`) and on
   early-close days.
@@ -463,6 +464,7 @@ difference is the close rule below (GOOGL drive long on Sep 30 hit its stop afte
 | `--drive-reentry` | off | One drive long re-entry back above the stop-out level |
 | `--short-setups ...` | `drive overnight` | Down-market shorts alerted on gated sessions (`retest` opt-in) |
 | `--no-short-setups` | off | No short setups |
+| `--no-drive-short-reentry` | off | No re-entry after a drive short's stop-out (Finding 48; prod since 2026-12-02) |
 | `--short-gate` | `qqq-ma50` | When shorts are on: `qqq-ma50`, `qqq-ma50-down10`, `qqq-ma200`, `always`, `off` |
 | `--overnight-short-gate` | the short gate | Gate for the overnight short alone (`qqq-ma200` was its best) |
 | `--short-tickers ...` | config tickers | Tickers for the short setups (QQQ not traded) |

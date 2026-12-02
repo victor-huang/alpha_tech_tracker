@@ -734,6 +734,16 @@ class TestShortSetups:
 
         assert sum("re-entry" in a for a in alerts) == 1
 
+    def test_no_re_entry_with_the_drive_short_re_entry_off(self, tmp_path):
+        monitor, alerts = self._monitor(tmp_path, _Clock("2026-10-06 09:35"), drive_short_reentry=False)
+        monitor.prepare()
+        for stamp, bar in (("09:30", (100.0, 101.0, 98.5, 99.0)), ("09:35", (99.5, 101.5, 99.4, 101.2)),
+                           ("09:40", (101.2, 101.3, 100.2, 100.5))):
+            monitor._on_five_min_bar("AMD", _bar(f"2026-10-06 {stamp}", *bar))
+
+        assert len(alerts) == 2
+        assert alerts[1].startswith("[wave] COVER AMD | short drive | stop hit")
+
     def test_no_stop_short_holds_to_the_close(self, tmp_path):
         trade = LiveTrade(ticker="AMD", setup="short drive re-entry", exit_mode="eod", entry_time=_ts("2026-10-06 09:40"),
                           side=-1, entry=100.0, stop=None, target=None, risk=None, last_bar=_ts("2026-10-06 09:40"))
@@ -1145,6 +1155,12 @@ class TestShortArguments:
         args = parse_args(["run"])
 
         assert (args.short_setups, args.short_gate, args.no_short_setups) == (["drive", "overnight"], "qqq-ma50", False)
+
+    def test_drive_short_re_entry_is_on_by_default(self):
+        assert parse_args(["run"]).no_drive_short_reentry is False
+
+    def test_drive_short_re_entry_can_be_turned_off(self):
+        assert parse_args(["run", "--no-drive-short-reentry"]).no_drive_short_reentry is True
 
     def test_retest_is_opt_in(self):
         assert parse_args(["run", "--short-setups", "retest", "drive"]).short_setups == ["retest", "drive"]
@@ -1626,6 +1642,11 @@ class TestRunMonitorShortTickers:
 
         assert call.kwargs["short_tickers"] == ["AMD", "MU"]
         assert set(call.args[0]) == {"AMD", "MU"}
+
+    def test_the_drive_short_re_entry_flag_reaches_the_monitor(self, mocker):
+        call = self._run(mocker, ["--short-setups", "drive", "--no-drive-short-reentry"])
+
+        assert call.kwargs["drive_short_reentry"] is False
 
     def test_explicit_short_tickers_are_kept(self, mocker):
         call = self._run(mocker, ["--short-setups", "drive", "--short-tickers", "AMD", "QQQ"])

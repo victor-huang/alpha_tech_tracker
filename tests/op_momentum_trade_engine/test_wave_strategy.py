@@ -167,6 +167,16 @@ class TestDriveShort:
         assert _kinds(intents) == [(ENTER, "SHORT", BAR_CLOSE), (EXIT, "COVER", STOP), (ENTER, "SHORT", BAR_CLOSE)]
         assert intents[2].setup == "short drive re-entry"
 
+    def test_no_re_entry_when_the_drive_short_re_entry_is_off(self):
+        strategy, intents = _strategy({"AMD": ["drive long"]}, short_setups=("drive",), short_gate="always",
+                                      evaluate_fn=lambda: lambda job: [], drive_short_reentry=False)
+
+        _feed(strategy, _bar("2026-10-06 09:30", 101.0, 101.5, 99.0, 99.5))
+        _feed(strategy, _bar("2026-10-06 09:35", 99.5, 102.0, 99.4, 101.8))
+        _feed(strategy, _bar("2026-10-06 09:40", 101.8, 101.9, 100.5, 100.8))
+
+        assert _kinds(intents) == [(ENTER, "SHORT", BAR_CLOSE), (EXIT, "COVER", STOP)]
+
 
 class TestDriveTrail:
     def test_new_dip_low_raises_the_drive_long_stop(self, mocker):

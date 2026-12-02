@@ -65,6 +65,7 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 | `--workers` | 0 | Setup evaluations inline (0) or in a process pool of N |
 | `--close-decision-bar` | 15:45 | Bar after which open trades get the close decision |
 | `--short-setups`, `--no-short-setups`, `--short-gate`, `--short-tickers` | monitor's | Down-market shorts (only intraday shorts are traded) |
+| `--no-drive-short-reentry` | off | No re-entry after a drive short's stop-out (Finding 48; prod since 2026-12-02) |
 | `--drive-trail`, `--drive-reentry` | off | Drive long options |
 | `--trend-filters` | none | Daily trend filters (`overnight` only affects setups the engine doesn't trade) |
 | `--market-data-source` | as the OR engine | `tradestation`, `local_ts_broadcast` (needs the bar broadcaster), ... |
@@ -117,7 +118,7 @@ monitor). Since 2026-12-03 it trades the Alpaca paper account with $80,000 (10 s
   /home/ec2-user/.pyenv/versions/alpha_tech_tracker/bin/python -m alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine \
   restart --strategy wave-setups --execution-broker alpaca --feed iex --wave-balance 80000 --no-notify \
   --market-data-source local_ts_broadcast --workers 0 \
-  --short-setups drive --short-gate qqq-ma50-down10 --trend-filters overnight >> /home/ec2-user/wave_strategy_engine_cron.log 2>&1
+  --short-setups drive --short-gate qqq-ma50-down10 --no-drive-short-reentry --trend-filters overnight >> /home/ec2-user/wave_strategy_engine_cron.log 2>&1
 ```
 
 The mock line had `--mock-trade-execution` in place of `--execution-broker alpaca --feed iex --wave-balance 80000`.

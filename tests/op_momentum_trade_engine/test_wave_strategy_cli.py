@@ -77,6 +77,15 @@ class TestBuildWaveRunner:
                 kwargs["short_tickers"], kwargs["drive_trail"]) == (
             True, 10000, 4, ["drive"], "always", ["AMD", "APP"], True)
 
+    def test_the_drive_short_re_entry_is_on_unless_turned_off(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+
+        wave_cli.build_wave_runner(_wave_args(config_file), execution_client=None, mock=True)
+        wave_cli.build_wave_runner(_wave_args(config_file, "--no-drive-short-reentry"), execution_client=None, mock=True)
+
+        assert [c.kwargs["drive_short_reentry"] for c in runner_cls.call_args_list] == [True, False]
+
 
 class TestRunWaveStrategy:
     def test_sigterm_stops_the_session_and_restores_the_previous_handler(self, config_file, mocker):

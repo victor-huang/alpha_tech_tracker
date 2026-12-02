@@ -101,7 +101,7 @@ class WaveSetupStrategy:
                  releases_loader=load_releases, daily_closes_loader=None, trend_daily_loader=None,
                  close_decision_bar=DEFAULT_CLOSE_DECISION_BAR, short_setups=DEFAULT_SHORT_SETUPS,
                  short_gate="qqq-ma50", short_tickers=None, overnight_short_gate=None, drive_trail=False,
-                 drive_reentry=False, trend_filters=(), intraday_only=False):
+                 drive_reentry=False, trend_filters=(), intraday_only=False, drive_short_reentry=True):
         self.setups = setups_by_ticker
         self.tickers = list(setups_by_ticker)
         self.sink = sink
@@ -126,6 +126,7 @@ class WaveSetupStrategy:
         self.short_adr = {}
         self.drive_trail = drive_trail
         self.drive_reentry = drive_reentry
+        self.drive_short_reentry = drive_short_reentry
         self.drive_trackers = {}
         self.trend_filters = tuple(trend_filters)
         self.trend_blocked = {}
@@ -496,6 +497,8 @@ class WaveSetupStrategy:
                 self._open_short(ticker, name, "drive_short", stamp, bar["close"], bar["high"],
                                  f"SHORT {ticker} | {name} | ~{bar['close']:.2f} (09:30 bar close) | stop {bar['high']:.2f}"
                                  f" | cover at the close")
+            return
+        if not self.drive_short_reentry:
             return
         key = f"{ticker}|{reentry_name}|{session}"
         stopped = next((t for t in self.trades if t.ticker == ticker and t.setup in drives and t.side == -1

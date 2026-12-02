@@ -94,7 +94,7 @@ class WaveStrategyRunner:
                  executor=None, notify=_notify, now=_now_et, releases_loader=load_releases, daily_closes_loader=None,
                  trend_daily_loader=None, evaluate_fn=None, close_decision_bar=DEFAULT_CLOSE_DECISION_BAR,
                  short_setups=DEFAULT_SHORT_SETUPS, short_gate="qqq-ma50", short_tickers=None, drive_trail=False,
-                 drive_reentry=False, trend_filters=()):
+                 drive_reentry=False, trend_filters=(), drive_short_reentry=True):
         if not mock and execution_client is None:
             raise ValueError("live execution needs an execution client")
         self.mock = mock
@@ -117,7 +117,7 @@ class WaveStrategyRunner:
             evaluate_fn=evaluate_fn, now=now, releases_loader=releases_loader, daily_closes_loader=daily_closes_loader,
             trend_daily_loader=trend_daily_loader, close_decision_bar=close_decision_bar, short_setups=short_setups,
             short_gate=short_gate, short_tickers=short_tickers, drive_trail=drive_trail, drive_reentry=drive_reentry,
-            trend_filters=trend_filters, intraday_only=True)
+            trend_filters=trend_filters, intraday_only=True, drive_short_reentry=drive_short_reentry)
         self.feed = BarFeed(market_data_client, on_bar=self._on_bar, on_backfill=self._merge_backfill,
                             alert=self._system_alert, now=now, lock=self.lock)
         self.positions = {}

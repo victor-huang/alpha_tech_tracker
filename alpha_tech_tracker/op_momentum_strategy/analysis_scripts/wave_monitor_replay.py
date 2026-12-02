@@ -393,7 +393,7 @@ def build_monitor(args, bundle, clock, client, out_dir, notify):
         short_setups=short_setups, short_gate=args.short_gate, overnight_short_gate=args.overnight_short_gate,
         short_tickers=short_tickers if short_setups else [], extra_tickers=set(setups) - configured,
         drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
-        trend_daily_loader=bundle.trend_daily_loader)
+        trend_daily_loader=bundle.trend_daily_loader, drive_short_reentry=not args.no_drive_short_reentry)
 
 
 def build_runner(args, bundle, clock, client, out_dir, notify, evaluate, engine):
@@ -410,7 +410,8 @@ def build_runner(args, bundle, clock, client, out_dir, notify, evaluate, engine)
         trend_daily_loader=bundle.trend_daily_loader, evaluate_fn=lambda: evaluate,
         close_decision_bar=datetime.strptime(args.close_decision_bar, "%H:%M").time(), short_setups=short_setups,
         short_gate=args.short_gate, short_tickers=short_tickers if short_setups else [],
-        drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters)
+        drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
+        drive_short_reentry=not args.no_drive_short_reentry)
 
 
 def run_replay(bundle, sessions, monitor_argv, out_dir, restarts=(), start_time=DEFAULT_START_TIME, cache=None,
