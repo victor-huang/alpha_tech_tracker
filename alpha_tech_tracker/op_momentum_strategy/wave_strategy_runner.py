@@ -1,6 +1,8 @@
-"""Trades the wave setup strategy (the monitor's signals) with stock orders, intraday only.
+"""Trades the wave setup strategy (the monitor's signals) with stock orders: intraday, and with `overnight_holds`
+the overnight setups too (bought with a few limit orders at the close decision, sold with limit orders from the open,
+then a market order).
 
-The strategy (`wave_strategy.strategy.WaveSetupStrategy`, `intraday_only=True`) decides; this runner turns its intents
+The strategy (`wave_strategy.strategy.WaveSetupStrategy`) decides; this runner turns its intents
 into positions: a fixed per-trade size (balance / slots), skip when every slot is taken or the free balance is short,
 orders through `order_executor.place_stock_order`, closes through `PositionMonitor._close_position` (no OR exit rules:
 the strategy's exit intents drive every close). Mock execution fills at the strategy's own prices (signal bar close,
@@ -48,6 +50,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
 )
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
     BAR_MINUTES,
+    MARKET_OPEN,
     PRE_OPEN_ALERT,
     _now_et,
     is_trading_day,
@@ -61,7 +64,10 @@ DEFAULT_STATE = Path(_LOG_DIR) / "wave_strategy_engine_state.json"
 DEFAULT_BALANCE = 20000
 DEFAULT_SLOTS = 10
 WINDOW_LABEL = "WAVE"
-EXIT_REASONS = {STOP: "wave_stop", TARGET: "wave_target", BAR_CLOSE: "wave_giveback", MOC: "wave_close"}
+EXIT_REASONS = {STOP: "wave_stop", TARGET: "wave_target", BAR_CLOSE: "wave_giveback", MOC: "wave_close",
+                MOO: "wave_open"}
+DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS = 2
+CLOSE_LIMIT, OPEN_LIMIT = "close_limit", "open_limit"
 END_OF_DAY = "end_of_day"
 # price: the fill (the strategy's price in mock); signal_price: the strategy's price, which the monitor alerts
 TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl", "signal_price"]
@@ -97,7 +103,8 @@ class WaveStrategyRunner:
                  executor=None, notify=_notify, now=_now_et, releases_loader=load_releases, daily_closes_loader=None,
                  trend_daily_loader=None, evaluate_fn=None, close_decision_bar=DEFAULT_CLOSE_DECISION_BAR,
                  short_setups=DEFAULT_SHORT_SETUPS, short_gate="qqq-ma50", short_tickers=None, drive_trail=False,
-                 drive_reentry=False, trend_filters=(), drive_short_reentry=True):
+                 drive_reentry=False, trend_filters=(), drive_short_reentry=True, overnight_holds=False,
+                 overnight_limit_attempts=DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS, overnight_short_gate=None):
         if not mock and execution_client is None:
             raise ValueError("live execution needs an execution client")
         self.mock = mock
@@ -105,6 +112,8 @@ class WaveStrategyRunner:
         self.balance = _D(str(balance))
         self.slots = int(slots)
         self.per_trade = self.balance / self.slots
+        self.overnight_holds = overnight_holds
+        self.overnight_limit_attempts = int(overnight_limit_attempts)
         self.state_file = Path(state_file)
         self.trades_dir = Path(trades_dir)
         self.executor = executor or InlineExecutor()
@@ -119,8 +128,10 @@ class WaveStrategyRunner:
             setups_by_ticker, sink=self._on_intent, executor=self.executor, lock=self.lock, persist=self._save_state,
             evaluate_fn=evaluate_fn, now=now, releases_loader=releases_loader, daily_closes_loader=daily_closes_loader,
             trend_daily_loader=trend_daily_loader, close_decision_bar=close_decision_bar, short_setups=short_setups,
-            short_gate=short_gate, short_tickers=short_tickers, drive_trail=drive_trail, drive_reentry=drive_reentry,
-            trend_filters=trend_filters, intraday_only=True, drive_short_reentry=drive_short_reentry)
+            short_gate=short_gate, overnight_short_gate=overnight_short_gate, short_tickers=short_tickers,
+            drive_trail=drive_trail, drive_reentry=drive_reentry,
+            trend_filters=trend_filters, intraday_only=not overnight_holds,
+            drive_short_reentry=drive_short_reentry)
         self.feed = BarFeed(market_data_client, on_bar=self._on_bar, on_backfill=self._merge_backfill,
                             alert=self._system_alert, now=now, lock=self.lock)
         self.positions = {}
@@ -156,14 +167,17 @@ class WaveStrategyRunner:
                     or self.strategy.all_have_bar(self.strategy.close_decision_bar)):
                 self.done["close"] = True
                 self.strategy.on_close_decision()
+            if not self.mock and now.time() >= MARKET_OPEN:
+                self._sell_overnight_holds()
             if not self.done["final_retry"] and now.time() >= self._final_retry_at():
                 self.done["final_retry"] = True
                 self._retry_failed_closes(final=True)
         self.feed.watchdog(now)
 
     def finish(self, session_over=True):
-        """End of session: anything still open is closed at its last close. A stop before the session ends (restart,
-        SIGTERM, crash) only saves the state, so the next process picks the open positions up again."""
+        """End of session: anything still open is closed at its last close, except the overnight holds. A stop before
+        the session ends (restart, SIGTERM, crash) only saves the state, so the next process picks the open positions
+        up again."""
         with self.lock:
             if not session_over:
                 logger.warning("Stopped before the end of the session; %d open positions kept for the restart",
@@ -171,7 +185,10 @@ class WaveStrategyRunner:
                 self._save_state()
                 return
             self.strategy.close_leftovers()
-            for pos in self.open_positions():
+            overnight = self._overnight_keys()
+            for key, pos in list(self.positions.items()):
+                if pos.is_closed or key in overnight:
+                    continue
                 last = self.strategy.last_close(pos.ticker)
                 price = last if last is not None else pos.entry_stock_price
                 self._close(pos, END_OF_DAY, price, "SELL" if pos.signal == "BULLISH" else "COVER", MOC)
@@ -252,9 +269,16 @@ class WaveStrategyRunner:
     def open_positions(self):
         return [pos for pos in self.positions.values() if not pos.is_closed]
 
+    def _overnight_keys(self):
+        return {trade_key(t) for t in self.strategy.trades if t.overnight}
+
+    def _overnight_order_options(self, market_fallback):
+        return {"limit_attempts": self.overnight_limit_attempts, "market_fallback": market_fallback}
+
     def _enter(self, intent):
         trade = intent.trade
-        if intent.order in (MOC, MOO) or trade.overnight:
+        overnight = trade.overnight or intent.order in (MOC, MOO)
+        if overnight and not (self.overnight_holds and trade.overnight and intent.order == MOC):
             logger.info("WAVE not traded (overnight): %s", intent.message)
             return
         open_positions = self.open_positions()
@@ -279,7 +303,9 @@ class WaveStrategyRunner:
         order_id, fill = f"mock-{trade_key(trade)}", price
         if not self.mock:
             try:
-                order = place_stock_order(self.client, trade.ticker, shares, action, signal_price=float(price))
+                options = self._overnight_order_options(market_fallback=False) if overnight else {}
+                order = place_stock_order(self.client, trade.ticker, shares, action, signal_price=float(price),
+                                          **options)
             except Exception:
                 logger.exception("WAVE %s order failed for %s", action, trade.ticker)
                 self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action} x{shares}")
@@ -299,7 +325,8 @@ class WaveStrategyRunner:
             simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
         self.position_monitor.add_position(pos)
         self.positions[trade_key(trade)] = pos
-        self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares, intent.order, signal_price=price)
+        self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares,
+                     CLOSE_LIMIT if overnight else intent.order, signal_price=price)
         self._notify(f"{'[SIMULATE] ' if self.mock else ''}{intent.action} {trade.ticker} x{pos.shares} "
                      f"@ {fill:.2f} | {trade.setup}")
 
@@ -308,13 +335,50 @@ class WaveStrategyRunner:
         if pos is None or pos.is_closed:
             logger.info("WAVE no open position for: %s", intent.message)
             return
+        if intent.order == MOO:
+            # the 09:25 alert has no price: a live hold is sold from the open (tick), a mock one at the first bar's
+            # open, which the strategy's next MOO intent carries
+            if intent.price is None or not self.mock:
+                logger.info("WAVE %s", intent.message)
+                return
+            self._close(pos, EXIT_REASONS[MOO], intent.price, intent.action, OPEN_LIMIT, setup=intent.trade.setup)
+            return
         self._close(pos, EXIT_REASONS.get(intent.order, "wave_exit"), intent.price, intent.action, intent.order,
                     setup=intent.trade.setup)
 
-    def _close(self, pos, reason, price, action, order, setup=None):
+    def _sell_overnight_holds(self):
+        """From the open: sell (cover) each hold bought on an earlier session, with the limit orders then a market
+        order. The broker's share count wins over the position's (a split overnight changes it)."""
+        overnight = self._overnight_keys()
+        for key, pos in list(self.positions.items()):
+            if pos.is_closed or key not in overnight or pos.entry_time.date() >= self.strategy.session:
+                continue
+            self._sync_overnight_shares(pos)
+            action = "SOLD" if pos.signal == "BULLISH" else "COVERED"
+            self._close(pos, EXIT_REASONS[MOO], None, action, OPEN_LIMIT, setup=key.split("|")[1],
+                        order_options=self._overnight_order_options(market_fallback=True))
+
+    def _sync_overnight_shares(self, pos):
+        try:
+            held = self.client.get_open_positions()
+        except Exception:
+            logger.warning("WAVE could not read the broker's positions before selling %s", pos.ticker, exc_info=True)
+            return
+        if not isinstance(held, dict) or pos.ticker not in held:
+            return
+        qty = int(abs(float(held[pos.ticker].get("qty") or 0)))
+        same_ticker = [p for p in self.open_positions() if p.ticker == pos.ticker]
+        if qty and qty != pos.shares and len(same_ticker) == 1:
+            self._system_alert(f"SHARES CHANGED overnight {pos.ticker}: {pos.shares} -> {qty} at the broker "
+                               f"(split?); selling {qty}")
+            pos.entry_stock_price = pos.entry_stock_price * pos.shares / qty
+            pos.shares = qty
+
+    def _close(self, pos, reason, price, action, order, setup=None, order_options=None):
         override = _D(str(price)) if price is not None else None
         try:
-            self.position_monitor._close_position(pos, reason, exit_stock_price_override=override)
+            self.position_monitor._close_position(pos, reason, exit_stock_price_override=override,
+                                                  order_options=order_options)
         except Exception:
             logger.exception("WAVE close failed for %s", pos.ticker)
             pos.is_closed, pos.exit_reason, pos.close_order_failed = True, reason, True
@@ -387,8 +451,9 @@ class WaveStrategyRunner:
                                    f"close; close it manually before the next open")
 
     def _check_broker_flat(self, when):
-        """The engine trades intraday only, so outside the session the broker should hold none of its tickers beyond
-        the closes it knows failed; anything else (an order that filled unseen) is alerted for a manual close."""
+        """Outside the session the broker should hold none of the engine's tickers beyond its open positions (the
+        overnight holds) and the closes it knows failed; anything else (an order that filled unseen) is alerted for a
+        manual close."""
         if self.mock:
             return
         try:
@@ -400,7 +465,7 @@ class WaveStrategyRunner:
             return
         known = {}
         for pos in self.positions.values():
-            if pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
+            if not pos.is_closed or (pos.close_order_failed and not pos.close_order_reconciled):
                 known[pos.ticker] = known.get(pos.ticker, 0) + pos.shares * (1 if pos.signal == "BULLISH" else -1)
         extra = {}
         for ticker in self.strategy.tickers:
@@ -471,11 +536,15 @@ class WaveStrategyRunner:
             return
         positions = {key: ActivePosition.from_dict(d) for key, d in state.get("positions", {}).items()}
         if not self.strategy.restore(state):
+            held = self._overnight_keys() if self.overnight_holds else set()
             failed = state.get("failed_closes", {})
-            left = [p for key, p in positions.items() if not p.is_closed or key in failed]
+            left = [p for key, p in positions.items() if (not p.is_closed or key in failed) and key not in held]
             if left:
                 self._system_alert("positions from an earlier session are still open in the state file, check the "
                                    "broker: " + ", ".join(f"{p.ticker} x{p.shares}" for p in left))
+            self.positions = {key: p for key, p in positions.items() if key in held and not p.is_closed}
+            for pos in self.positions.values():
+                self.position_monitor.add_position(pos)
             return
         self.done.update(state.get("done", {}))
         for key, retries in state.get("failed_closes", {}).items():

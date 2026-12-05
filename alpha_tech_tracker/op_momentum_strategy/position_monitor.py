@@ -654,21 +654,25 @@ class PositionMonitor:
 
         return fired
 
-    def _close_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None):
+    def _close_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None, order_options=None):
         pos.is_closed = True
         pos.exit_reason = reason
         pos.exit_time = _now_et()
         self._maybe_create_reentry_watcher(pos, reason)
 
         if pos.trade_type == "stock":
-            self._close_stock_position(pos, reason, exit_stock_price_override=exit_stock_price_override)
+            self._close_stock_position(pos, reason, exit_stock_price_override=exit_stock_price_override,
+                                       order_options=order_options)
         else:
             self._close_option_position(pos, reason, exit_stock_price_override=exit_stock_price_override)
 
         if self._close_callback:
             self._close_callback(pos)
 
-    def _close_stock_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None):
+    def _close_stock_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None,
+                              order_options=None):
+        """order_options: extra place_stock_order arguments (limit_attempts, market_fallback) for the escalated
+        close; the end-of-day close stays one market order."""
         logger.info(
             "EXIT %s %s reason=%s shares=%d",
             pos.ticker,
@@ -842,6 +846,7 @@ class PositionMonitor:
                     order_action=close_order_action,
                     feed=self._alpaca_feed,
                     signal_price=exit_signal_price,
+                    **(order_options or {}),
                 )
             pos.exit_order_id = order.get("order_id")
             pos.close_order_failed = False

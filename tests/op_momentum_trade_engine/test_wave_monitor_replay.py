@@ -207,6 +207,47 @@ class TestEngineParity:
 
 
 
+class TestEngineParityWithOvernightHolds:
+    HEADER = ENGINE_HEADER + ["signal_price"]
+
+    def _monitor(self, tmp_path):
+        _write_csv(tmp_path / "monitor" / "wave_setup_alerts_2026-11-11.csv", MONITOR_HEADER, [
+            ["2026-11-11T15:50:30", "AMD", "overnight always", "BUY", "101", "", "", "BUY AMD at the close"],
+        ])
+        _write_csv(tmp_path / "monitor" / "wave_setup_alerts_2026-11-12.csv", MONITOR_HEADER, [
+            ["2026-11-12T09:25:00", "AMD", "overnight always", "SELL", "", "", "", "SELL AMD at the open"],
+            ["2026-11-12T09:35:02", "AMD", "overnight always", "SOLD", "103", "", "", "SOLD AMD open 103"],
+        ])
+        return tmp_path / "monitor"
+
+    def _engine(self, tmp_path, sold_price):
+        _write_csv(tmp_path / "engine" / "wave_strategy_engine_trades_2026-11-11.csv", self.HEADER, [
+            ["2026-11-11T15:50:31", "AMD", "overnight always", "BUY", "101.0200", "9", "close_limit", "", "101.0000"],
+        ])
+        _write_csv(tmp_path / "engine" / "wave_strategy_engine_trades_2026-11-12.csv", self.HEADER, [
+            ["2026-11-12T09:30:04", "AMD", "overnight always", "SOLD", sold_price, "9", "open_limit", "17.82", ""],
+        ])
+        return tmp_path / "engine"
+
+    def test_matches_the_hold_with_the_exit_at_any_fill(self, tmp_path):
+        engine = self._engine(tmp_path, "102.9000")
+
+        assert replay.engine_parity(self._monitor(tmp_path), engine, overnight=True) == ([], 2, 2)
+
+    def test_leaves_the_holds_out_by_default(self, tmp_path):
+        engine = self._engine(tmp_path, "102.9000")
+
+        assert replay.engine_parity(self._monitor(tmp_path), engine) == ([], 0, 0)
+
+    def test_reports_a_hold_the_engine_did_not_sell(self, tmp_path):
+        engine = self._engine(tmp_path, "102.9000")
+        (engine / "wave_strategy_engine_trades_2026-11-12.csv").unlink()
+
+        problems, _, _ = replay.engine_parity(self._monitor(tmp_path), engine, overnight=True)
+
+        assert problems == ["only in the monitor: ('2026-11-12', 'AMD', 'overnight always', 'SOLD', None)"]
+
+
 class TestEngineParityWithBrokerFills:
     HEADER = ENGINE_HEADER + ["signal_price"]
 
@@ -237,7 +278,7 @@ class TestEngineParityWithBrokerFills:
 class TestEngineReplay:
     def test_writes_the_engines_trades_and_turns_notifications_back_on(self, tmp_path, config, no_signals, mocker):
         enable = mocker.spy(replay, "enable_notifications")
-        engine = replay.SimpleNamespace(balance=20000, slots=10)
+        engine = replay.SimpleNamespace(balance=20000, slots=10, overnight_holds=False)
 
         out = replay.run_replay(_bundle(), [SESSION], ["--config", str(config), "--no-short-setups"], tmp_path / "out",
                                 engine=engine)

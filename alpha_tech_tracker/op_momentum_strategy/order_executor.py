@@ -751,6 +751,8 @@ def place_stock_order(
     mock: bool = False,
     signal_price: Optional[float] = None,
     feed=None,
+    limit_attempts: Optional[int] = None,
+    market_fallback: bool = True,
 ) -> dict:
     """
     Place a stock buy or sell order with 3-step fill escalation:
@@ -767,6 +769,8 @@ def place_stock_order(
       BUY_COVER  — buy to cover a short position
     signal_price: the stock price at signal time (from streaming bars); used as fallback
       mid when the broker quote has a spread > 3% (stale IEX snapshot).
+    limit_attempts: limit orders in all (one at mid, the rest at ask / bid) instead of the default steps 1-2.
+    market_fallback: False ends after the limit orders without step 3; total_filled_qty says what filled.
     Returns: {order_id, status, filled_qty, filled_avg_price}
     """
     is_buy = order_action in ("BUY_OPEN", "BUY_COVER")
@@ -888,7 +892,10 @@ def place_stock_order(
         )
         return False
 
-    for attempt in range(1, 2 if is_exit else 4):
+    order = {"order_id": None}
+    placed = [0]
+    step1_tries = 1 if limit_attempts is not None else (1 if is_exit else 3)
+    for attempt in range(1, step1_tries + 1):
         try:
             bid, ask, mid = _fetch_mid_bid_ask()
             logger.info(
@@ -943,6 +950,7 @@ def place_stock_order(
             continue
 
         order_id = order.get("order_id")
+        placed[0] += 1
         logger.info("STOCK FILL_ESC step1 attempt=%d order placed: id=%s", attempt, order_id)
 
         time.sleep(2)
@@ -962,7 +970,8 @@ def place_stock_order(
         settled = _cancel_and_settle(order_id, "step1", attempt, filled_qty)
         if _shares_remaining[0] <= 0 or not settled:
             return _enrich_result(order)
-    for attempt in range(1, 4):
+    step2_tries = 3 if limit_attempts is None else max(limit_attempts - placed[0], 0)
+    for attempt in range(1, step2_tries + 1):
         try:
             bid, ask, mid = _fetch_mid_bid_ask()
             aggressive_price = ask if is_buy else bid
@@ -1031,6 +1040,12 @@ def place_stock_order(
         if _shares_remaining[0] <= 0 or not settled:
             return _enrich_result(order)
 
+    if not market_fallback:
+        logger.warning(
+            "STOCK FILL_ESC %s %s: limit orders done, no market order — %d of %d shares filled",
+            order_action, ticker, _total_filled[0], shares,
+        )
+        return _enrich_result(order)
     logger.info("STOCK FILL_ESC step3 %s %s: placing market order", order_action, ticker)
     order = _place_market()
     order_id = order.get("order_id")

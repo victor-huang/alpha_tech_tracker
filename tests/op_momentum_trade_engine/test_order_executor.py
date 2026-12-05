@@ -3248,3 +3248,40 @@ class TestPlaceStockOrderCancelSettle:
         result = self._place(client)
 
         assert (client.place_stock_order.call_count, result["total_filled_qty"]) == (1, 1)
+
+
+class TestPlaceStockOrderLimitAttempts:
+    """limit_attempts / market_fallback: the overnight holds' entries and exits around the close and the open."""
+
+    def _place(self, action="BUY_OPEN", bid=99.9, ask=100.1, **kwargs):
+        client = _make_stock_client(bid=bid, ask=ask, order_status="open")
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            result = place_stock_order(client=client, ticker="AMD", shares=10, order_action=action, **kwargs)
+        return client, result
+
+    def test_places_the_configured_number_of_limit_orders_then_stops(self):
+        client, result = self._place(limit_attempts=2, market_fallback=False)
+
+        assert [c.kwargs["order_type"] for c in client.place_stock_order.call_args_list] == ["LIMIT", "LIMIT"]
+        assert result["total_filled_qty"] == 0
+
+    def test_the_first_limit_is_at_the_mid_the_next_at_the_ask(self):
+        client, _ = self._place(limit_attempts=2, market_fallback=False)
+
+        assert [c.kwargs["limit_price"] for c in client.place_stock_order.call_args_list] == [100.0, 100.1]
+
+    def test_a_sell_goes_to_the_bid_after_the_mid(self):
+        client, _ = self._place(action="SELL_CLOSE", limit_attempts=2, market_fallback=False)
+
+        assert [c.kwargs["limit_price"] for c in client.place_stock_order.call_args_list] == [100.0, 99.9]
+
+    def test_market_fallback_adds_a_market_order_after_the_limits(self):
+        client, _ = self._place(action="SELL_CLOSE", limit_attempts=2)
+
+        assert [c.kwargs["order_type"] for c in client.place_stock_order.call_args_list] == ["LIMIT", "LIMIT",
+                                                                                              "MARKET"]
+
+    def test_a_wide_spread_buy_uses_every_attempt_at_the_ask(self):
+        client, _ = self._place(bid=99.0, ask=100.0, limit_attempts=3, market_fallback=False)
+
+        assert [c.kwargs["limit_price"] for c in client.place_stock_order.call_args_list] == [100.0] * 3

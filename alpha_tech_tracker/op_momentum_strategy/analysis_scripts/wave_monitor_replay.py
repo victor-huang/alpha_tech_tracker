@@ -401,7 +401,8 @@ def build_runner(args, bundle, clock, client, out_dir, notify, evaluate, engine)
     setups = wsm.load_config(args.config)
     short_setups = [] if args.no_short_setups or args.short_gate == "off" else args.short_setups
     short_tickers = args.short_tickers or list(setups)
-    for ticker in short_tickers if short_setups else []:
+    held = wsm.open_overnight_tickers(args.state_file) if engine.overnight_holds else []
+    for ticker in (short_tickers if short_setups else []) + held:
         setups.setdefault(ticker, [])
     return WaveStrategyRunner(
         setups, client, mock=True, balance=engine.balance, slots=engine.slots, state_file=args.state_file,
@@ -411,7 +412,8 @@ def build_runner(args, bundle, clock, client, out_dir, notify, evaluate, engine)
         close_decision_bar=datetime.strptime(args.close_decision_bar, "%H:%M").time(), short_setups=short_setups,
         short_gate=args.short_gate, short_tickers=short_tickers if short_setups else [],
         drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
-        drive_short_reentry=not args.no_drive_short_reentry)
+        drive_short_reentry=not args.no_drive_short_reentry, overnight_holds=engine.overnight_holds,
+        overnight_short_gate=args.overnight_short_gate)
 
 
 def run_replay(bundle, sessions, monitor_argv, out_dir, restarts=(), start_time=DEFAULT_START_TIME, cache=None,
@@ -479,20 +481,35 @@ def compare_runs(left, right):
     return problems
 
 
-def _trade_rows(path):
+OVERNIGHT_EXITS = {"SELL": "SOLD", "COVER": "COVERED"}
+
+
+def _trade_rows(path, overnight=False):
+    """(session, ticker, setup, action, price) per entry / exit. Overnight rows only with `overnight`: the entries at
+    their price, the exits as SOLD / COVERED without a price (the monitor's 09:25 SELL alert has none and a live
+    engine sells at its fill), the monitor's unpriced 09:25 alerts dropped in favour of its SOLD rows."""
     with open(path, newline="") as handle:
         for row in csv.DictReader(handle):
-            if row["action"] not in TRADE_ACTIONS or "overnight" in row["setup"] or row.get("order") == RETRY:
+            if row["action"] not in TRADE_ACTIONS or row.get("order") == RETRY:
                 continue
+            if "overnight" in row["setup"]:
+                if not overnight or (row["action"] in OVERNIGHT_EXITS and not row["price"]):
+                    continue
+                if row["action"] in OVERNIGHT_EXITS or row["action"] in OVERNIGHT_EXITS.values():
+                    exit_action = OVERNIGHT_EXITS.get(row["action"], row["action"])
+                    yield (row["time"][:10], row["ticker"], row["setup"], exit_action, None)
+                    continue
             price = row.get("signal_price") or row["price"]  # a paper / live engine's price column is the fill
             yield (row["time"][:10], row["ticker"], row["setup"], row["action"], round(float(price), 4))
 
 
-def engine_parity(monitor_dir, engine_dir):
-    """Intraday entries / exits the monitor alerted vs the ones the engine traded; returns the differences."""
-    monitor = sorted(r for p in sorted(Path(monitor_dir).glob("wave_setup_alerts_*.csv")) for r in _trade_rows(p))
-    engine = sorted(r for p in sorted(Path(engine_dir).glob("wave_strategy_engine_trades_*.csv"))
-                    for r in _trade_rows(p))
+def engine_parity(monitor_dir, engine_dir, overnight=False):
+    """Entries / exits the monitor alerted vs the ones the engine traded (intraday; overnight holds too with
+    `overnight`); returns the differences."""
+    monitor = sorted((r for p in sorted(Path(monitor_dir).glob("wave_setup_alerts_*.csv"))
+                      for r in _trade_rows(p, overnight)), key=str)
+    engine = sorted((r for p in sorted(Path(engine_dir).glob("wave_strategy_engine_trades_*.csv"))
+                     for r in _trade_rows(p, overnight)), key=str)
     problems = [f"only in the monitor: {r}" for r in monitor if r not in engine]
     problems += [f"only in the engine: {r}" for r in engine if r not in monitor]
     return problems, len(monitor), len(engine)
@@ -542,6 +559,7 @@ def parse_args(argv=None):
                      help="Replay the trade engine's wave runner (mock fills) instead of the monitor")
     run.add_argument("--balance", type=float, default=20000, help="Engine balance (default 20000)")
     run.add_argument("--slots", type=int, default=10, help="Engine slots (default 10)")
+    run.add_argument("--overnight-holds", action="store_true", help="Engine: trade the overnight setups too")
     compare = sub.add_parser("compare", help="Byte-compare two replay output folders")
     compare.add_argument("left")
     compare.add_argument("right")
@@ -549,6 +567,8 @@ def parse_args(argv=None):
                                            "alerted")
     parity.add_argument("monitor")
     parity.add_argument("engine")
+    parity.add_argument("--overnight", action="store_true",
+                        help="Also check the overnight holds (an engine run with --overnight-holds)")
     args = parser.parse_args(argv)
     args.monitor_argv = monitor_argv
     return args
@@ -570,7 +590,7 @@ def main(argv=None):
         print("\n".join(problems) if problems else "identical")
         sys.exit(1 if problems else 0)
     if args.action == "parity":
-        problems, alerted, traded = engine_parity(args.monitor, args.engine)
+        problems, alerted, traded = engine_parity(args.monitor, args.engine, overnight=args.overnight)
         print("\n".join(problems + [f"{alerted} monitor rows, {traded} engine rows: "
                                     + ("MATCH" if not problems else f"{len(problems)} differences")]))
         sys.exit(1 if problems else 0)
@@ -586,7 +606,8 @@ def main(argv=None):
         monitor_argv = ["--config", str(bundle_dir / "config.json")] + monitor_argv
     restarts = [ET.localize(datetime.fromisoformat(r)) for r in args.restart_at]
     cache = None if args.cache == "off" else EvaluationCache(args.cache)
-    engine = SimpleNamespace(balance=args.balance, slots=args.slots) if args.engine else None
+    engine = SimpleNamespace(balance=args.balance, slots=args.slots,
+                             overnight_holds=args.overnight_holds) if args.engine else None
     out = run_replay(Bundle.load(bundle_dir), sessions, monitor_argv, args.out, restarts, cache=cache, engine=engine)
     pattern = "wave_strategy_engine_trades_*.csv" if args.engine else "wave_setup_alerts_*.csv"
     alerts = sum(max(0, len(p.read_text().splitlines()) - 1) for p in out.glob(pattern))

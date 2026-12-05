@@ -13,6 +13,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
     ENTER,
     EXIT,
     MOC,
+    MOO,
     MOVE_STOP,
     STOP,
     Intent,
@@ -77,7 +78,7 @@ def _live_runner(tmp_path, mocker, **kwargs):
 
 def _close_outcomes(mocker, runner, outcomes):
     """Patch the broker close: each call takes the next outcome (True fills at 99, False fails, an exception raises)."""
-    def close(pos, reason, exit_stock_price_override=None):
+    def close(pos, reason, exit_stock_price_override=None, order_options=None):
         outcome = outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -521,3 +522,132 @@ class TestRestart:
 
         assert second.positions == {}
         assert "still open" in notes[-1] and "AMD x20" in notes[-1]
+
+
+def _hold():
+    return _trade(setup="overnight always", stop=None, exit_mode="next open")
+
+
+def _carried_hold(tmp_path, mocker, live=False, **kwargs):
+    """A hold bought at the 2026-10-05 close by one process, and the next session's process with the state loaded."""
+    first, _ = _runner(tmp_path, mocker, overnight_holds=True)
+    first.now.value = _ts("2026-10-05 15:50")
+    hold = _hold()
+    _enter(first, hold, order=MOC)
+    first.strategy.trades.append(hold)
+    first.finish(session_over=True)
+    state = json.loads((tmp_path / "state.json").read_text())
+    state["session"] = "2026-10-05"
+    (tmp_path / "state.json").write_text(json.dumps(state))
+    second, notes = (_live_runner if live else _runner)(tmp_path, mocker, **{"overnight_holds": True, **kwargs})
+    second._load_state()
+    return second, notes, hold
+
+
+class TestOvernightHolds:
+    def test_an_overnight_buy_is_traded_with_overnight_holds(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, overnight_holds=True)
+
+        _enter(runner, _hold(), order=MOC)
+
+        assert [p.ticker for p in runner.open_positions()] == ["AMD"]
+        assert _rows(tmp_path)[-1]["order"] == "close_limit"
+
+    def test_the_buy_uses_the_limit_orders_without_a_market_order(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker, overnight_holds=True, overnight_limit_attempts=3)
+
+        _enter(runner, _hold(), order=MOC)
+
+        assert runner_module.place_stock_order.call_args.kwargs == {"signal_price": 100.0, "limit_attempts": 3,
+                                                                     "market_fallback": False}
+
+    def test_the_end_of_the_session_keeps_the_hold_open(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, overnight_holds=True)
+        hold = _hold()
+        _enter(runner, hold, order=MOC)
+        runner.strategy.trades.append(hold)
+
+        runner.finish(session_over=True)
+
+        assert [p.ticker for p in runner.open_positions()] == ["AMD"]
+
+    def test_a_hold_carries_over_to_the_next_session(self, tmp_path, mocker):
+        runner, _, _ = _carried_hold(tmp_path, mocker)
+
+        assert [p.ticker for p in runner.open_positions()] == ["AMD"]
+
+    def test_without_overnight_holds_a_carried_hold_is_alerted_not_restored(self, tmp_path, mocker):
+        runner, notes, _ = _carried_hold(tmp_path, mocker, overnight_holds=False)
+
+        assert runner.positions == {}
+        assert "still open" in notes[-1]
+
+    def test_a_live_hold_is_sold_from_the_open_with_limits_then_a_market_order(self, tmp_path, mocker):
+        runner, _, _ = _carried_hold(tmp_path, mocker, live=True)
+        close = _close_outcomes(mocker, runner, [True])
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 09:30")
+
+        runner.tick()
+
+        assert close.call_args.kwargs["order_options"] == {"limit_attempts": 2, "market_fallback": True}
+        assert (_rows(tmp_path)[-1]["action"], _rows(tmp_path)[-1]["order"]) == ("SOLD", "open_limit")
+
+    def test_a_live_hold_is_not_sold_before_the_open(self, tmp_path, mocker):
+        runner, _, _ = _carried_hold(tmp_path, mocker, live=True)
+        close = _close_outcomes(mocker, runner, [True])
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 09:29")
+
+        runner.tick()
+
+        close.assert_not_called()
+
+    def test_a_hold_bought_today_is_not_sold(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker, overnight_holds=True)
+        hold = _hold()
+        _enter(runner, hold, order=MOC)
+        runner.strategy.trades.append(hold)
+        close = _close_outcomes(mocker, runner, [True])
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 15:55")
+
+        runner.tick()
+
+        close.assert_not_called()
+
+    def test_a_mock_hold_is_sold_at_the_first_bars_open(self, tmp_path, mocker):
+        runner, _, hold = _carried_hold(tmp_path, mocker)
+
+        _exit(runner, hold, 101.0, order=MOO)
+
+        pos = next(iter(runner.positions.values()))
+        assert (pos.is_closed, pos.simulated_exit_mid) == (True, Decimal("101.0"))
+
+    def test_the_unpriced_pre_open_alert_does_not_sell(self, tmp_path, mocker):
+        runner, _, hold = _carried_hold(tmp_path, mocker)
+
+        _exit(runner, hold, None, order=MOO)
+
+        assert [p.ticker for p in runner.open_positions()] == ["AMD"]
+
+    def test_a_split_overnight_sells_the_brokers_shares(self, tmp_path, mocker):
+        runner, notes, _ = _carried_hold(tmp_path, mocker, live=True)
+        runner.client.get_open_positions.return_value = {"AMD": {"qty": 160.0}}
+        _close_outcomes(mocker, runner, [True])
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 09:30")
+
+        runner.tick()
+
+        pos = next(iter(runner.positions.values()))
+        assert (pos.shares, pos.entry_stock_price) == (160, Decimal("12.5"))
+        assert any("SHARES CHANGED overnight AMD: 20 -> 160" in n for n in notes)
+
+    def test_the_broker_check_expects_the_holds(self, tmp_path, mocker):
+        runner, notes, _ = _carried_hold(tmp_path, mocker, live=True)
+        runner.client.get_open_positions.return_value = {"AMD": {"qty": 20.0}}
+
+        runner._check_broker_flat("before the open")
+
+        assert not any("BROKER NOT FLAT" in n for n in notes)

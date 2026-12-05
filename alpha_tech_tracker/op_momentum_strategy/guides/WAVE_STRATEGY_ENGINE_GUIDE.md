@@ -3,7 +3,8 @@
 The wave strategy engine trades the wave setup monitor's signals with stock orders. It is the trade engine run with
 `--strategy wave-setups`: the same strategy code as the monitor (`wave_strategy/strategy.py`, `WaveSetupStrategy`)
 decides every entry and exit, and `wave_strategy_runner.py` (`WaveStrategyRunner`) turns those decisions into
-positions and orders. **Intraday only:** overnight setups in the config are logged and never traded.
+positions and orders. **Intraday by default:** overnight setups in the config are traded only with
+`--overnight-holds` (see "Overnight holds"); otherwise they are logged and never traded.
 
 The monitor keeps running on its own (own process, state and alert CSV); the engine reads the same config and takes
 the same flags, so a mock day of the engine matches the monitor's alert CSV one to one.
@@ -61,13 +62,16 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 | `--wave-config` | `logs/wave_setup_monitor_config.json` | Tickers and setups (the monitor's config file) |
 | `--wave-balance` | 20000 | Capital the engine trades with |
 | `--wave-slots` | 10 | Most positions open at once; each trade gets balance / slots ($2,000) |
-| `--wave-state-file` | `logs/wave_strategy_engine_state.json` | State for same-session restarts |
+| `--wave-state-file` | `logs/wave_strategy_engine_state.json` | State for restarts and the overnight holds |
 | `--workers` | 0 | Setup evaluations inline (0) or in a process pool of N |
 | `--close-decision-bar` | 15:45 | Bar after which open trades get the close decision |
-| `--short-setups`, `--no-short-setups`, `--short-gate`, `--short-tickers` | monitor's | Down-market shorts (only intraday shorts are traded) |
+| `--short-setups`, `--no-short-setups`, `--short-gate`, `--short-tickers` | monitor's | Down-market shorts (the overnight short only with `--overnight-holds`) |
+| `--overnight-short-gate` | `--short-gate` | Gate for the overnight short (monitor's flag) |
 | `--no-drive-short-reentry` | off | No re-entry after a drive short's stop-out (Finding 48; prod since 2026-12-02) |
 | `--drive-trail`, `--drive-reentry` | off | Drive long options |
-| `--trend-filters` | none | Daily trend filters (`overnight` only affects setups the engine doesn't trade) |
+| `--trend-filters` | none | Daily trend filters (`overnight` applies with `--overnight-holds`) |
+| `--overnight-holds` | off | Trade the overnight setups (buy at the close decision, sell from the next open) |
+| `--overnight-limit-attempts` | 2 | Limit orders per overnight buy / sell: the first at the mid, the rest at the ask / bid |
 | `--market-data-source` | as the OR engine | `tradestation`, `local_ts_broadcast` (needs the bar broadcaster), ... |
 | `--no-notify` | off | No Telegram / SMS |
 
@@ -110,7 +114,7 @@ Follow the day with `tail -f logs/wave_strategy_engine_$(date +%F).log | grep -E
 
 `stop` / `restart` / SIGTERM / a crash during the session only save the state: open positions stay open, and a restart
 the same session restores them and keeps managing their exits. Positions left open by an earlier session are not
-restored; the engine alerts them ("check the broker"). A market holiday logs "Market closed today" and exits.
+restored; the engine alerts them ("check the broker"), except the overnight holds with `--overnight-holds`. A market holiday logs "Market closed today" and exits.
 
 ## EC2
 
@@ -147,7 +151,8 @@ PYTHONPATH=$PWD ~/.pyenv/versions/alpha_tech_tracker/bin/python -m \
 ## Replay and parity
 
 `analysis_scripts/wave_monitor_replay.py` replays recorded sessions through the monitor or, with `--engine`, through
-the runner (mock fills), and `parity` checks the engine traded every intraday entry / exit the monitor alerted:
+the runner (mock fills), and `parity` checks the engine traded every intraday entry / exit the monitor alerted
+(`run --engine --overnight-holds` and `parity --overnight` add the overnight holds):
 
 ```bash
 B=alpha_tech_tracker/op_momentum_strategy/backtest_result/wave_strategy_refactor_baseline
@@ -160,19 +165,38 @@ $M parity $OUT/prod $OUT/engine
 ```
 
 On the 2026-11-02..11 baseline every monitor entry / exit was traded (prod flags 140 / 140 rows; all options on
-132 / 132, plus 10 exits the monitor drops after a mid-session restart).
+132 / 132, plus 10 exits the monitor drops after a mid-session restart). With overnight holds (2026-12-05): without
+the trend filter (so the holds fire) 222 / 222 rows, 44 holds bought and 38 sold (6 still held after the last
+session); all options on, overnight shorts included, the same 10 restart exits and nothing else.
 
 ## Differences from the monitor
 
-- **Intraday only:** no overnight holds (no MOC entries / MOO exits). Overnight setups stay in the strategy so the
-  intraday decisions match the monitor's, and are logged `WAVE not traded (overnight)`.
+- **Overnight orders:** the monitor alerts MOC / MOO; the engine (`--overnight-holds`) uses limit orders at the close
+  decision (~15:50) and from 09:30. Without the flag overnight setups are logged `WAVE not traded (overnight)`.
 - **Capital limits:** the monitor alerts every signal; the engine skips entries when the slots or the balance are used.
 - **Restarts:** a mid-session monitor restart loses its open trades' exit alerts (known monitor bug, see the plan);
   the engine keeps the positions and their exits.
 - **Live fills:** in paper / live the broker's fill goes on the position and the trades CSV, while the strategy keeps
   deciding on its reference prices, so P&L differs from the monitor's by the slippage.
 
-Not built yet: overnight holds in the engine, TradeStation execution, protective stop orders at the broker.
+## Overnight holds
+
+With `--overnight-holds` the engine trades the config's overnight setups (and the overnight short when it is in
+`--short-setups`), as the monitor alerts them:
+
+- **Buy** at the close decision (~15:50, after the 15:45 bar): `--overnight-limit-attempts` limit orders (default 2),
+  the first at the mid, the rest at the ask. No market order: an unfilled buy is not held (`ENTRY FAILED ...
+  nothing filled`). Slots and balance as for the intraday trades. CSV order `close_limit`.
+- **Hold:** `finish()` keeps it open; the state file carries it to the next session, and the next process restores
+  it. Tickers with a hold are streamed even when the new month's config dropped them.
+- **Sell** from the first tick after 09:30 (the 09:25 alert only logs): the same limit orders, then a market order,
+  for any hold bought on an earlier session (a restart during the morning still sells). The broker's share count
+  wins over the position's (`SHARES CHANGED overnight`, e.g. a split). CSV `SOLD` / `COVERED`, order `open_limit`.
+  Mock sells at the first bar's open, the monitor's price.
+- **Broker check:** `BROKER NOT FLAT` expects the open holds.
+- Early-close days skip the holds and earnings nights skip them (strategy rules); a Friday hold is sold Monday.
+
+Not built yet: TradeStation execution, protective stop orders at the broker.
 
 ## Code map
 

@@ -1,7 +1,7 @@
 """`--strategy wave-setups`: build and run a WaveStrategyRunner from the trade engine's arguments.
 
-The runner trades the wave setup monitor's intraday signals; the monitor keeps running on its own (separate process,
-state, CSV). The engine is intraday only: overnight setups in the config are not traded.
+The runner trades the wave setup monitor's intraday signals, and its overnight setups with --overnight-holds; the
+monitor keeps running on its own (separate process, state, CSV).
 """
 import logging
 import os
@@ -19,16 +19,19 @@ def wave_log_file():
 
 
 def wave_setups(args):
-    """{ticker: [SetupSpec]} from --wave-config, plus the short tickers when shorts are on. Overnight setups stay in
-    (the strategy runs intraday_only, as in the parity replays) and are never traded."""
+    """{ticker: [SetupSpec]} from --wave-config, plus the short tickers when shorts are on, plus (--overnight-holds)
+    the tickers with a hold still open in the state file, so a new month's config never strands one. Without
+    --overnight-holds the overnight setups stay in (the strategy runs intraday_only) and are never traded."""
+    from ..wave_setup_monitor import open_overnight_tickers
     from ..wave_strategy.specs import load_config
 
     setups = load_config(args.wave_config)
     overnight = sorted(t for t, specs in setups.items() if any(s.overnight for s in specs))
-    if overnight:
-        logger.info("Overnight setups are not traded by the engine: %s", ", ".join(overnight))
+    if overnight and not args.overnight_holds:
+        logger.info("Overnight setups are not traded without --overnight-holds: %s", ", ".join(overnight))
     short_setups = wave_short_setups(args)
-    for ticker in (args.short_tickers or list(setups)) if short_setups else []:
+    held = open_overnight_tickers(args.wave_state_file) if args.overnight_holds else []
+    for ticker in ((args.short_tickers or list(setups)) if short_setups else []) + held:
         setups.setdefault(ticker, [])
     return setups
 
@@ -51,7 +54,8 @@ def build_wave_runner(args, execution_client, mock):
         close_decision_bar=datetime.strptime(args.close_decision_bar, "%H:%M").time(), short_setups=short_setups,
         short_gate=args.short_gate, short_tickers=(args.short_tickers or list(setups)) if short_setups else [],
         drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
-        drive_short_reentry=not args.no_drive_short_reentry)
+        drive_short_reentry=not args.no_drive_short_reentry, overnight_holds=args.overnight_holds,
+        overnight_limit_attempts=args.overnight_limit_attempts, overnight_short_gate=args.overnight_short_gate)
 
 
 def run_wave_strategy(args, execution_client, mock):

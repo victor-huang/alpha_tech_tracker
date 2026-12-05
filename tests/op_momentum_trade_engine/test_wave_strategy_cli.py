@@ -63,6 +63,24 @@ class TestWaveSetups:
         assert wave_cli.wave_short_setups(_wave_args(config_file, "--short-gate", "off")) == []
 
 
+    def test_overnight_holds_add_the_tickers_still_held_in_the_state_file(self, config_file, tmp_path):
+        state = tmp_path / "state.json"
+        state.write_text(json.dumps({"trades": [{"ticker": "MU", "exit_mode": "next open", "status": "open"}]}))
+
+        setups = wave_cli.wave_setups(_wave_args(config_file, "--no-short-setups", "--overnight-holds",
+                                                 "--wave-state-file", str(state)))
+
+        assert sorted(setups) == ["AMD", "APP", "MU"]
+
+    def test_without_overnight_holds_the_held_tickers_are_not_added(self, config_file, tmp_path):
+        state = tmp_path / "state.json"
+        state.write_text(json.dumps({"trades": [{"ticker": "MU", "exit_mode": "next open", "status": "open"}]}))
+
+        setups = wave_cli.wave_setups(_wave_args(config_file, "--no-short-setups", "--wave-state-file", str(state)))
+
+        assert sorted(setups) == ["AMD", "APP"]
+
+
 class TestBuildWaveRunner:
     def test_passes_the_cli_options_to_the_runner(self, config_file, mocker):
         runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
@@ -76,6 +94,26 @@ class TestBuildWaveRunner:
         assert (kwargs["mock"], kwargs["balance"], kwargs["slots"], kwargs["short_setups"], kwargs["short_gate"],
                 kwargs["short_tickers"], kwargs["drive_trail"]) == (
             True, 10000, 4, ["drive"], "always", ["AMD", "APP"], True)
+
+    def test_passes_the_overnight_options_to_the_runner(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+        args = _wave_args(config_file, "--overnight-holds", "--overnight-limit-attempts", "3",
+                          "--overnight-short-gate", "qqq-ma200")
+
+        wave_cli.build_wave_runner(args, execution_client=None, mock=True)
+
+        kwargs = runner_cls.call_args.kwargs
+        assert (kwargs["overnight_holds"], kwargs["overnight_limit_attempts"], kwargs["overnight_short_gate"]) == (
+            True, 3, "qqq-ma200")
+
+    def test_overnight_holds_are_off_by_default(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+
+        wave_cli.build_wave_runner(_wave_args(config_file), execution_client=None, mock=True)
+
+        assert runner_cls.call_args.kwargs["overnight_holds"] is False
 
     def test_the_drive_short_re_entry_is_on_unless_turned_off(self, config_file, mocker):
         runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")

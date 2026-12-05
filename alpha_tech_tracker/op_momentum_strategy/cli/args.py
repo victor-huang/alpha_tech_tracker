@@ -752,8 +752,8 @@ def _add_wave_arguments(parser):
         choices=[OR_STRATEGY, WAVE_STRATEGY],
         default=OR_STRATEGY,
         help="or: the opening-range engine (default). wave-setups: trade the wave setup monitor's intraday "
-        "signals (drive long, pullback long, drive short + re-entry) with stock orders; overnight setups are "
-        "not traded. Own PID file (logs/wave_strategy_engine.pid), log, state and trades CSV, so it runs "
+        "signals (drive long, pullback long, drive short + re-entry) with stock orders; overnight setups only "
+        "with --overnight-holds. Own PID file (logs/wave_strategy_engine.pid), log, state and trades CSV, so it runs "
         "beside the OR engine. Paper / live / --mock-trade-execution and --market-data-source apply as usual.",
     )
     wave = parser.add_argument_group("wave-setups strategy (--strategy wave-setups only; same names as the monitor)")
@@ -770,11 +770,19 @@ def _add_wave_arguments(parser):
     wave.add_argument("--drive-trail", action="store_true", help="Raise an open drive long's stop to each new dip low")
     wave.add_argument("--drive-reentry", action="store_true", help="Buy back once above a drive long's stop-out level")
     wave.add_argument("--short-setups", nargs="+", choices=SHORT_SETUPS, default=list(DEFAULT_SHORT_SETUPS),
-                      help="Shorts on gated sessions (the overnight short is never traded by the engine)")
+                      help="Shorts on gated sessions (the overnight short only with --overnight-holds)")
     wave.add_argument("--no-short-setups", action="store_true", help="No short setups")
     wave.add_argument("--no-drive-short-reentry", action="store_true",
                       help="No re-entry after a drive short's stop-out (Finding 48)")
     wave.add_argument("--short-gate", choices=SHORT_GATES, default="qqq-ma50", help="Gate for the shorts")
+    wave.add_argument("--overnight-short-gate", choices=SHORT_GATES,
+                      help="Gate for the overnight short (default: --short-gate; --overnight-holds only)")
     wave.add_argument("--short-tickers", nargs="+", help="Tickers for the shorts (default: the config's tickers)")
     wave.add_argument("--trend-filters", nargs="+", choices=TREND_FILTERS, default=[],
-                      help="Daily trend filters (pullback applies; overnight setups are not traded)")
+                      help="Daily trend filters (overnight applies with --overnight-holds)")
+    wave.add_argument("--overnight-holds", action="store_true",
+                      help="Trade the overnight setups: buy with limit orders at the close decision, hold, sell with "
+                      "limit orders from the next open, then a market order (default: intraday only)")
+    wave.add_argument("--overnight-limit-attempts", type=int, default=2,
+                      help="Limit orders per overnight buy / sell: the first at the mid, the rest at the ask / bid "
+                      "(default: 2); an unfilled buy is not held, an unfilled sell ends with a market order")
