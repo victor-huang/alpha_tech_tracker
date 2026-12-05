@@ -1180,8 +1180,8 @@ class TestPlaceStockOrderStep2Loop:
 
         def fake_order_status(order_id):
             attempt_count[0] += 1
-            step2_attempt = attempt_count[0] - 6  # step 2 starts after 6 step1 checks (3 pre + 3 post)
-            if filled_on_attempt is not None and step2_attempt == filled_on_attempt:
+            step2_check = attempt_count[0] - 6  # step 2 starts after 6 step1 checks (3 pre + 3 post)
+            if filled_on_attempt is not None and step2_check == 2 * filled_on_attempt - 1:
                 return {"status": "filled"}
             return {"status": "open"}
 
@@ -2684,11 +2684,14 @@ class TestPlaceStockOrderPartialFillOnCancel:
                     "filled_qty": 0}
 
         client.place_stock_order.side_effect = place_side_effect
+        cancelled = set()
+        client.cancel_order.side_effect = cancelled.add
 
         def order_status_side_effect(order_id):
             if order_id == "order-attempt-1":
                 # attempt-1: partially filled, not complete
-                return {"status": "partially_filled", "filled_qty": partial_on_attempt1}
+                status = "canceled" if order_id in cancelled else "partially_filled"
+                return {"status": status, "filled_qty": partial_on_attempt1}
             # attempt-2: fully filled for the remaining shares
             remaining = total_shares - partial_on_attempt1
             return {"status": "filled", "filled_qty": remaining}
@@ -3000,10 +3003,13 @@ class TestPlaceStockOrderTotalFilledQty:
             return {"order_id": order_ids[min(idx, len(order_ids) - 1)], "status": "open", "filled_qty": 0}
 
         client.place_stock_order.side_effect = place_side_effect
+        cancelled = set()
+        client.cancel_order.side_effect = cancelled.add
 
         def order_status_side_effect(order_id):
             if order_id == "order-attempt-1":
-                return {"status": "partially_filled", "filled_qty": partial_on_attempt1}
+                status = "canceled" if order_id in cancelled else "partially_filled"
+                return {"status": status, "filled_qty": partial_on_attempt1}
             remaining = total_shares - partial_on_attempt1
             return {"status": "filled", "filled_qty": remaining}
 
@@ -3058,6 +3064,8 @@ class TestPlaceStockOrderTotalFilledQty:
             return {"order_id": order_ids[min(idx, len(order_ids) - 1)], "status": "open", "filled_qty": 0}
 
         client.place_stock_order.side_effect = place_side_effect
+        cancelled = set()
+        client.cancel_order.side_effect = cancelled.add
 
         def order_status_side_effect(order_id):
             if order_id == "s1a1":
@@ -3065,7 +3073,8 @@ class TestPlaceStockOrderTotalFilledQty:
             if order_id == "s1a2":
                 return {"status": "open", "filled_qty": 0}       # attempt-2: nothing
             if order_id == "s1a3":
-                return {"status": "partially_filled", "filled_qty": 10}  # attempt-3: partial 10/40
+                status = "canceled" if order_id in cancelled else "partially_filled"
+                return {"status": status, "filled_qty": 10}  # attempt-3: partial 10/40
             # step-2: fills remaining 30
             return {"status": "filled", "filled_qty": 30}
 
@@ -3093,14 +3102,14 @@ class TestPlaceStockOrderStep3MarketOrderNotFilled:
 
     total_filled_qty must reflect the real broker outcome, not an assumption.
 
-    Step1 (3 attempts x 2 order_status checks) + step2 (3 attempts x 1 check)
-    = 9 order_status calls happen before step3's market order is even placed.
+    Step1 (3 attempts x 2 order_status checks) + step2 (3 attempts x 2 checks)
+    = 12 order_status calls happen before step3's market order is even placed.
     These tests keep every order unfilled through that phase so escalation
     actually reaches step3, then control what the market order's own status
     checks report.
     """
 
-    _PRE_STEP3_CALLS = 9
+    _PRE_STEP3_CALLS = 12
 
     def _make_client_reaching_step3(self, step3_status):
         client = _make_stock_client(bid=329.0, ask=330.0)
@@ -3144,6 +3153,25 @@ class TestPlaceStockOrderStep3MarketOrderNotFilled:
 
         assert result["total_filled_qty"] == 13
 
+    def test_a_market_order_that_fills_after_the_checks_is_counted(self):
+        client = _make_stock_client(bid=329.0, ask=330.0)
+        ids = iter(range(100))
+        client.place_stock_order.side_effect = lambda **kwargs: {
+            "order_id": f"{kwargs['order_type']}-{next(ids)}", "status": "new"}
+        cancelled = set()
+        client.cancel_order.side_effect = cancelled.add
+
+        def order_status(order_id):
+            if order_id.startswith("MARKET") and order_id in cancelled:
+                return {"status": "filled", "filled_qty": 13}
+            return {"status": "canceled" if order_id in cancelled else "new", "filled_qty": 0}
+
+        client.order_status.side_effect = order_status
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            result = place_stock_order(client=client, ticker="META", shares=13, order_action="SELL_SHORT")
+
+        assert result["total_filled_qty"] == 13
+
     def test_market_order_status_check_fails_assumes_full_fill(self):
         # order_status() raising is treated the same as step1/step2's "fill
         # status unknown — not cancelling" path: assume the order went through
@@ -3155,3 +3183,68 @@ class TestPlaceStockOrderStep3MarketOrderNotFilled:
             )
 
         assert result["total_filled_qty"] == 13
+
+
+class TestPlaceStockOrderCancelSettle:
+    """
+    A cancel request returns before Alpaca has finished the order: it can still fill (status pending_cancel) and it
+    still holds its shares. The next order must wait for the cancelled one to settle.
+
+    Real-world failures (paper, 2026-12-02..04): KLAC step-2 limits filled while being cancelled and the executor
+    bought again, ending with 15 untracked shares; every MOC exit's step-2 sell was rejected with "insufficient qty
+    available" because the step-1 limit was still pending_cancel.
+    """
+
+    def _client(self, statuses_by_order):
+        """statuses_by_order: order id -> list of status dicts returned in turn (the last one repeats)."""
+        client = _make_stock_client(bid=149.51, ask=149.93)
+        ids = iter(["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"])
+        client.place_stock_order.side_effect = lambda **kwargs: {"order_id": next(ids), "status": "new"}
+
+        def order_status(order_id):
+            queue = statuses_by_order.get(order_id, [{"status": "new", "filled_qty": 0}])
+            return queue.pop(0) if len(queue) > 1 else queue[0]
+
+        client.order_status.side_effect = order_status
+        return client
+
+    def _place(self, client, action="BUY_OPEN", shares=6):
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            return place_stock_order(client=client, ticker="KLAC", shares=shares, order_action=action)
+
+    def test_an_order_that_fills_while_cancelling_ends_the_escalation(self):
+        client = self._client({"o1": [{"status": "new", "filled_qty": 0},
+                                      {"status": "pending_cancel", "filled_qty": 0},
+                                      {"status": "filled", "filled_qty": 6}]})
+
+        result = self._place(client)
+
+        assert (client.place_stock_order.call_count, result["total_filled_qty"]) == (1, 6)
+
+    def test_the_next_order_waits_for_the_cancel_to_finish(self):
+        client = self._client({"o1": [{"status": "new", "filled_qty": 0},
+                                      {"status": "pending_cancel", "filled_qty": 0},
+                                      {"status": "canceled", "filled_qty": 0}],
+                               "o2": [{"status": "filled", "filled_qty": 6}]})
+
+        self._place(client, action="SELL_CLOSE")
+
+        polled = [c.args[0] for c in client.order_status.call_args_list]
+        assert polled == ["o1", "o1", "o1", "o2"]
+
+    def test_a_fill_found_after_the_cancel_shrinks_the_next_order(self):
+        client = self._client({"o1": [{"status": "new", "filled_qty": 0},
+                                      {"status": "canceled", "filled_qty": 4}],
+                               "o2": [{"status": "filled", "filled_qty": 2}]})
+
+        self._place(client, action="SELL_CLOSE")
+
+        assert client.place_stock_order.call_args_list[1].kwargs["quantity"] == 2
+
+    def test_an_order_still_working_after_the_cancel_stops_the_escalation(self):
+        client = self._client({"o1": [{"status": "new", "filled_qty": 0},
+                                      {"status": "pending_cancel", "filled_qty": 1}]})
+
+        result = self._place(client)
+
+        assert (client.place_stock_order.call_count, result["total_filled_qty"]) == (1, 1)

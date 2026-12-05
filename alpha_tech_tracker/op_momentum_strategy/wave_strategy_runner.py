@@ -16,6 +16,7 @@ import logging
 import os
 import threading
 import time as time_module
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -67,6 +68,8 @@ TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order"
 MAX_CLOSE_RETRIES = 3
 FAILED = "FAILED"
 RETRY = "RETRY"
+# the last retry of failed closes runs before the close: a market order sent after it waits for the next open
+FINAL_RETRY_LEAD = timedelta(minutes=3)
 
 
 def trade_key(trade):
@@ -124,7 +127,7 @@ class WaveStrategyRunner:
         self.position_monitor = PositionMonitor(execution_client, _LatestBars(self.strategy),
                                                 mock_trade_execution=mock)
         self.sizer = PositionSizer(execution_client)
-        self.done = {"pre_open": False, "close": False}
+        self.done = {"pre_open": False, "close": False, "final_retry": False}
 
     # --- lifecycle -------------------------------------------------------
 
@@ -133,6 +136,7 @@ class WaveStrategyRunner:
         tickers = self.strategy.tickers
         self.strategy.start_session(now.date(), self.feed.session_bars(tickers, now))
         self._load_state()
+        self._check_broker_flat("before the open")
         self.strategy.prepare()
         self.strategy.catch_up()
         self.feed.start_session(self.strategy.session, tickers, self.strategy.close_time, now)
@@ -152,6 +156,9 @@ class WaveStrategyRunner:
                     or self.strategy.all_have_bar(self.strategy.close_decision_bar)):
                 self.done["close"] = True
                 self.strategy.on_close_decision()
+            if not self.done["final_retry"] and now.time() >= self._final_retry_at():
+                self.done["final_retry"] = True
+                self._retry_failed_closes(final=True)
         self.feed.watchdog(now)
 
     def finish(self, session_over=True):
@@ -168,7 +175,8 @@ class WaveStrategyRunner:
                 last = self.strategy.last_close(pos.ticker)
                 price = last if last is not None else pos.entry_stock_price
                 self._close(pos, END_OF_DAY, price, "SELL" if pos.signal == "BULLISH" else "COVER", MOC)
-            self._retry_failed_closes(final=True)
+            self._alert_unclosed()
+            self._check_broker_flat("after the close")
             try:
                 self._session_summary()
             finally:
@@ -277,8 +285,11 @@ class WaveStrategyRunner:
                 self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action} x{shares}")
                 return
             order_id = order.get("order_id")
-            if order.get("filled_avg_price"):
-                fill = _D(str(order["filled_avg_price"]))
+            shares = int(order.get("total_filled_qty", shares))
+            if shares <= 0:
+                self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action}: nothing filled")
+                return
+            fill = self._fill_price(order) or fill
         pos = ActivePosition(
             ticker=trade.ticker, signal="BULLISH" if long else "BEARISH", option_symbol="", entry_order_id=order_id,
             contracts=0, entry_stock_price=fill, or_high=fill, or_low=fill, or_range=_D("0"),
@@ -321,7 +332,10 @@ class WaveStrategyRunner:
 
     def _retry_failed_closes(self, ticker=None, final=False):
         """Close orders that failed: again on each of the ticker's next bars (MAX_CLOSE_RETRIES times), and with a
-        market order at the end of the session whatever the count."""
+        market order at the end of the session whatever the count. Nothing is sent after the last retry or the
+        close: the last bar completes at the close, and an order then would fill at the next open."""
+        if (not final and self.done["final_retry"]) or self.now().time() >= self.strategy.close_time:
+            return
         for key, pos in list(self.positions.items()):
             if not (pos.is_closed and pos.close_order_failed) or pos.close_order_reconciled:
                 continue
@@ -344,6 +358,58 @@ class WaveStrategyRunner:
             exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
             self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
                          pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
+
+    def _fill_price(self, order):
+        """The broker's average fill price of the order: the placement response comes back before the fill."""
+        for source in (order, self._order_status(order.get("order_id"))):
+            value = source.get("filled_avg_price")
+            if isinstance(value, (int, float, str, Decimal)) and float(value) > 0:
+                return _D(str(value))
+        return None
+
+    def _order_status(self, order_id):
+        try:
+            status = self.client.order_status(order_id)
+        except Exception:
+            logger.warning("WAVE could not read the fill price of order %s", order_id, exc_info=True)
+            return {}
+        return status if isinstance(status, dict) else {}
+
+    def _final_retry_at(self):
+        return (datetime.combine(self.now().date(), self.strategy.close_time) - FINAL_RETRY_LEAD).time()
+
+    def _alert_unclosed(self):
+        """After the close no order is sent (it would fill at the next open, unseen): each close still failed is
+        alerted for a manual close instead."""
+        for pos in self.positions.values():
+            if pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
+                self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: still open at the broker after the "
+                                   f"close; close it manually before the next open")
+
+    def _check_broker_flat(self, when):
+        """The engine trades intraday only, so outside the session the broker should hold none of its tickers beyond
+        the closes it knows failed; anything else (an order that filled unseen) is alerted for a manual close."""
+        if self.mock:
+            return
+        try:
+            held = self.client.get_open_positions()
+        except Exception:
+            logger.warning("WAVE could not read the broker's positions %s", when, exc_info=True)
+            return
+        if not isinstance(held, dict):
+            return
+        known = {}
+        for pos in self.positions.values():
+            if pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
+                known[pos.ticker] = known.get(pos.ticker, 0) + pos.shares * (1 if pos.signal == "BULLISH" else -1)
+        extra = {}
+        for ticker in self.strategy.tickers:
+            qty = float(held.get(ticker, {}).get("qty") or 0) - known.get(ticker, 0)
+            if qty:
+                extra[ticker] = qty
+        if extra:
+            listed = ", ".join(f"{t} {q:+g}" for t, q in sorted(extra.items()))
+            self._system_alert(f"BROKER NOT FLAT {when}: {listed} shares the engine does not hold; close manually")
 
     def _setup_of(self, pos):
         return next((key.split("|")[1] for key, p in self.positions.items() if p is pos), "")

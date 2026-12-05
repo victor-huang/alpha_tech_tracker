@@ -155,6 +155,32 @@ class TestEntries:
         assert place.call_args.args[1:4] == ("AMD", 20, "SELL_SHORT")
         assert runner.open_positions()[0].entry_fill_price == Decimal("100.07")
 
+    def _live_entry(self, tmp_path, mocker, order, status):
+        mocker.patch.object(runner_module, "place_stock_order", return_value=order)
+        client = mocker.Mock()
+        client.order_status.return_value = status
+        runner, notes = _runner(tmp_path, mocker, mock=False, execution_client=client)
+        _enter(runner, _trade())
+        return runner, notes
+
+    def test_live_entry_reads_the_fill_price_from_the_order_status(self, tmp_path, mocker):
+        runner, _ = self._live_entry(tmp_path, mocker, {"order_id": "o1", "total_filled_qty": 20},
+                                     {"filled_avg_price": 100.12})
+
+        assert runner.open_positions()[0].entry_fill_price == Decimal("100.12")
+
+    def test_live_entry_tracks_the_shares_that_filled(self, tmp_path, mocker):
+        runner, _ = self._live_entry(tmp_path, mocker, {"order_id": "o1", "total_filled_qty": 13},
+                                     {"filled_avg_price": 100.0})
+
+        assert runner.open_positions()[0].shares == 13
+
+    def test_live_entry_with_nothing_filled_is_alerted_and_not_tracked(self, tmp_path, mocker):
+        runner, notes = self._live_entry(tmp_path, mocker, {"order_id": "o1", "total_filled_qty": 0}, {})
+
+        assert runner.positions == {}
+        assert "nothing filled" in notes[-1]
+
     def test_skips_when_the_broker_reports_too_little_buying_power(self, tmp_path, mocker):
         runner, _ = _runner(tmp_path, mocker)
         mocker.patch.object(runner.sizer, "compute_stock", side_effect=InsufficientBuyingPowerError("$500 free"))
@@ -317,7 +343,7 @@ class TestFailedCloses:
         assert close.call_count == 1 + runner_module.MAX_CLOSE_RETRIES
         assert sum("retries failed" in n for n in notes) == 1
 
-    def test_the_end_of_the_session_tries_a_market_close_past_the_limit(self, tmp_path, mocker):
+    def test_a_last_retry_before_the_close_tries_past_the_limit(self, tmp_path, mocker):
         runner, _ = _live_runner(tmp_path, mocker)
         trade = _trade()
         _enter(runner, trade)
@@ -325,11 +351,64 @@ class TestFailedCloses:
         _exit(runner, trade, 99.0)
         for _ in range(runner_module.MAX_CLOSE_RETRIES):
             runner._retry_failed_closes("AMD")
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 15:57")
 
-        runner.finish(session_over=True)
+        runner.tick()
 
         assert close.call_args.args[1] == "end_of_day"
         assert next(iter(runner.positions.values())).close_order_failed is False
+
+    def test_no_last_retry_before_three_minutes_to_the_close(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        close = _close_outcomes(mocker, runner, [False])
+        _exit(runner, trade, 99.0)
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 15:56")
+
+        runner.tick()
+
+        assert close.call_count == 1
+
+    def test_a_bar_after_the_last_retry_does_not_retry(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        close = _close_outcomes(mocker, runner, [False, False])
+        _exit(runner, trade, 99.0)
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 15:57")
+        runner.tick()
+
+        runner._retry_failed_closes("AMD")
+
+        assert close.call_count == 2
+
+    def test_a_bar_completing_at_the_close_does_not_retry(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        close = _close_outcomes(mocker, runner, [False])
+        _exit(runner, trade, 99.0)
+        runner.now.value = _ts("2026-10-06 16:00")
+
+        runner._retry_failed_closes("AMD")
+
+        assert close.call_count == 1
+
+    def test_the_end_of_the_session_alerts_instead_of_sending_an_order(self, tmp_path, mocker):
+        runner, notes = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        close = _close_outcomes(mocker, runner, [False])
+        _exit(runner, trade, 99.0)
+
+        runner.finish(session_over=True)
+
+        assert close.call_count == 1
+        assert any("still open at the broker after the close" in n for n in notes)
 
     def test_a_failed_close_survives_a_restart(self, tmp_path, mocker):
         first, _ = _live_runner(tmp_path, mocker)
@@ -345,6 +424,43 @@ class TestFailedCloses:
 
         pos = next(iter(second.positions.values()))
         assert (pos.close_order_failed, pos.close_retry_count) == (True, 0)
+
+
+class TestBrokerFlatCheck:
+    def _check(self, tmp_path, mocker, held, failed_close=False):
+        runner, notes = _live_runner(tmp_path, mocker)
+        runner.client.get_open_positions.return_value = held
+        if failed_close:
+            trade = _trade()
+            _enter(runner, trade)
+            _close_outcomes(mocker, runner, [False])
+            _exit(runner, trade, 99.0)
+        runner._check_broker_flat("after the close")
+        return notes
+
+    def test_shares_the_engine_does_not_hold_are_alerted(self, tmp_path, mocker):
+        notes = self._check(tmp_path, mocker, {"AMD": {"qty": 15.0}})
+
+        assert notes[-1].endswith("BROKER NOT FLAT after the close: AMD +15 shares the engine does not hold; "
+                                  "close manually")
+
+    def test_a_flat_broker_is_not_alerted(self, tmp_path, mocker):
+        notes = self._check(tmp_path, mocker, {"NVDA": {"qty": 3.0}})
+
+        assert not any("BROKER NOT FLAT" in n for n in notes)
+
+    def test_a_failed_close_the_engine_knows_is_not_alerted_again(self, tmp_path, mocker):
+        notes = self._check(tmp_path, mocker, {"AMD": {"qty": 20.0}}, failed_close=True)
+
+        assert not any("BROKER NOT FLAT" in n for n in notes)
+
+    def test_mock_mode_does_not_ask_the_broker(self, tmp_path, mocker):
+        client = mocker.Mock()
+        runner, _ = _runner(tmp_path, mocker, execution_client=client)
+
+        runner._check_broker_flat("after the close")
+
+        client.get_open_positions.assert_not_called()
 
 
 class TestFinish:

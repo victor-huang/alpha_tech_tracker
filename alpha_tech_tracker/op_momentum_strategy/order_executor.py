@@ -33,6 +33,12 @@ def _parse_tick_from_reject_reason(message: str) -> Optional[Decimal]:
 # which reduce it) — these are the only actions where a margin/buying-power
 # shortfall can be resolved by simply requesting fewer shares.
 _ENTRY_ORDER_ACTIONS = frozenset({"SELL_SHORT", "BUY_OPEN"})
+# Alpaca statuses of an order that can still fill or still holds its shares; a cancel request returns before the
+# order leaves them, so the next order waits (other brokers report "open" and keep the old behaviour)
+_WORKING_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel",
+                               "pending_replace", "accepted_for_bidding", "held"})
+_CANCEL_SETTLE_POLLS = 10
+_CANCEL_SETTLE_SECONDS = 0.5
 
 
 def _shrink_shares_for_insufficient_buying_power(
@@ -859,6 +865,29 @@ def place_stock_order(
                 partial, _shares_remaining[0], order_id,
             )
 
+    def _cancel_and_settle(order_id: str, step: str, attempt: int, filled_seen: int) -> bool:
+        """Cancel the order and wait until the broker has finished it, absorbing fills that landed meanwhile. False
+        when it is still working: another order could then double the position or find the shares held."""
+        _cancel_safely(order_id)
+        for _ in range(_CANCEL_SETTLE_POLLS):
+            time.sleep(_CANCEL_SETTLE_SECONDS)
+            try:
+                status = client.order_status(order_id)
+            except Exception:
+                continue
+            filled = int(status.get("filled_qty") or 0)
+            if filled > filled_seen:
+                _absorb_partial(order_id, f"{step}-post-cancel", attempt, filled - filled_seen)
+                filled_seen = filled
+            if status.get("status") not in _WORKING_STATUSES:
+                return True
+        logger.error(
+            "STOCK FILL_ESC %s attempt=%d %s %s: order %s still working after cancel — stopping escalation "
+            "with %d of %d shares filled",
+            step, attempt, order_action, ticker, order_id, _total_filled[0], shares,
+        )
+        return False
+
     for attempt in range(1, 2 if is_exit else 4):
         try:
             bid, ask, mid = _fetch_mid_bid_ask()
@@ -930,13 +959,8 @@ def place_stock_order(
             _total_filled[0] += _shares_remaining[0]
             return _enrich_result(order)
         _absorb_partial(order_id, "step1", attempt, filled_qty)
-        _cancel_safely(order_id)
-        time.sleep(0.5)
-        _, post_cancel_filled_qty = _check_fill_status(order_id)
-        incremental = post_cancel_filled_qty - filled_qty
-        if incremental > 0:
-            _absorb_partial(order_id, "step1-post-cancel", attempt, incremental)
-        if _shares_remaining[0] <= 0:
+        settled = _cancel_and_settle(order_id, "step1", attempt, filled_qty)
+        if _shares_remaining[0] <= 0 or not settled:
             return _enrich_result(order)
     for attempt in range(1, 4):
         try:
@@ -1003,8 +1027,8 @@ def place_stock_order(
             _total_filled[0] += _shares_remaining[0]
             return _enrich_result(order)
         _absorb_partial(order_id, "step2", attempt, filled_qty)
-        _cancel_safely(order_id)
-        if _shares_remaining[0] <= 0:
+        settled = _cancel_and_settle(order_id, "step2", attempt, filled_qty)
+        if _shares_remaining[0] <= 0 or not settled:
             return _enrich_result(order)
 
     logger.info("STOCK FILL_ESC step3 %s %s: placing market order", order_action, ticker)
@@ -1029,10 +1053,11 @@ def place_stock_order(
     if fill_status is False:
         logger.error(
             "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
-            "(filled_qty=%d of %d) — order=%s",
+            "(filled_qty=%d of %d) — cancelling order=%s",
             order_action, ticker, filled_qty, _shares_remaining[0], order_id,
         )
-        _total_filled[0] += filled_qty
+        _absorb_partial(order_id, "step3", 1, filled_qty)
+        _cancel_and_settle(order_id, "step3", 1, filled_qty)
     else:
         _total_filled[0] += _shares_remaining[0]
     return _enrich_result(order)

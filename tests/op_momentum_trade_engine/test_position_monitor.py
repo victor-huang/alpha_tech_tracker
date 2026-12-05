@@ -893,6 +893,28 @@ class TestStockClosePosition:
         assert pos.is_closed is True
         assert pos.exit_reason == "end_of_day"
 
+    def _close_with_escalation(self, mocker, sold):
+        client = _make_alpaca_client()
+        client.get_open_positions.return_value = {"NVDA": {"qty": 30.0}}
+        client.order_status.return_value = {"status": "filled", "filled_avg_price": 100.0}
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor.place_stock_order",
+                     return_value={"order_id": "stk-close-1", "total_filled_qty": sold})
+        notify = mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor._notify")
+        engine = _make_signal_engine_with_history("NVDA", _build_history_df([104.0], ma20=90.0, ma50=90.0, ma200=85.0))
+        monitor = PositionMonitor(client, engine)
+        monitor._close_stock_position(_make_stock_position(signal="BULLISH", shares=30), "trailing_stop_ma20")
+        return [c.args[0] for c in notify.call_args_list]
+
+    def test_a_partially_filled_close_is_alerted(self, mocker):
+        notes = self._close_with_escalation(mocker, sold=18)
+
+        assert any("PARTIAL CLOSE NVDA: 18 of 30 shares filled, 12 still at the broker" in n for n in notes)
+
+    def test_a_fully_filled_close_is_not_alerted_as_partial(self, mocker):
+        notes = self._close_with_escalation(mocker, sold=30)
+
+        assert not any("PARTIAL CLOSE" in n for n in notes)
+
     def test_stock_simulate_sets_exit_mid_from_bar_close_in_replay_mode(self):
         client = _make_alpaca_client()
 

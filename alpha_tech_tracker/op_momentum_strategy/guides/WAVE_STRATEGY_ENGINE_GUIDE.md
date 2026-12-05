@@ -83,8 +83,13 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
   `PositionMonitor._close_position`; the OR engine's own exit rules (hard stop arming, trailing MA, re-entry watchers)
   never run on these positions. `RAISE STOP` intents (`--drive-trail`) move the position's stop.
 - **End of session:** anything still open is closed at its last close (`end_of_day`).
-- **Failed close orders** are retried on the ticker's next 3 bars, then a system alert asks for a manual close; the end
-  of the session tries a market order whatever the count.
+- **Failed close orders** are retried on the ticker's next 3 bars, then a system alert asks for a manual close; 3
+  minutes before the close a last market order is tried whatever the count. Nothing is sent after that (an order sent
+  after the close fills at the next open, unseen): a close still failed is alerted for a manual close.
+- **Fills:** an entry tracks the shares the broker filled and its average fill price. A cancelled step of the fill
+  escalation is waited on until Alpaca has finished it (it can still fill, and it holds its shares), so the next
+  step never doubles the position. Before the open and after the close the engine checks the broker holds none of
+  its tickers beyond the closes it knows failed, and alerts `BROKER NOT FLAT` otherwise.
 - **Notifications** start with `[wave engine]`; mock order messages with `[SIMULATE]`. One summary at the close
   (trades closed, $ total).
 

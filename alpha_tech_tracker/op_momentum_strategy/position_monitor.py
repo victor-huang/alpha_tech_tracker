@@ -846,6 +846,11 @@ class PositionMonitor:
             pos.exit_order_id = order.get("order_id")
             pos.close_order_failed = False
             logger.info("Stock close order placed: %s", pos.exit_order_id)
+            sold = order.get("total_filled_qty")
+            if sold is not None and sold < pos.shares:
+                logger.error("PARTIAL CLOSE %s: %d of %d shares filled", pos.ticker, sold, pos.shares)
+                _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, "
+                        f"{pos.shares - sold} still at the broker — close manually")
             self._poll_exit_fill_price(pos)
         except Exception:
             logger.exception("Failed to place stock close order for %s", pos.ticker)
