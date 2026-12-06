@@ -765,6 +765,14 @@ def _add_wave_arguments(parser):
     wave.add_argument("--wave-max-overfill", type=float, default=0.15,
                       help="Round a trade to the nearest whole share when that costs at most this fraction over its "
                       "slot, else round down (default: 0.15; 0 = always round down)")
+    wave.add_argument("--drive-long-gate", choices=["off", "always", "picks"], default="off",
+                      help="Size up the opening drive long to --drive-long-slots slots: never (off), every day "
+                      "(always), or on days the config's tickers' drive long made money over the last "
+                      "--drive-long-gate-sessions sessions (picks; Finding 49) (default: off)")
+    wave.add_argument("--drive-long-gate-sessions", type=int, default=21,
+                      help="Sessions the picks gate sums the drive long over (default: 21)")
+    wave.add_argument("--drive-long-slots", type=int, default=2,
+                      help="Slots a drive long takes on a gate-on day (default: 2)")
     wave.add_argument("--wave-state-file", default=WAVE_STATE, help=f"Default: {WAVE_STATE}")
     wave.add_argument("--workers", type=int, default=0,
                       help="Processes evaluating setups (default: 0 = in the main process)")

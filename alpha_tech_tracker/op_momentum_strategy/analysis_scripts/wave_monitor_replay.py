@@ -413,7 +413,9 @@ def build_runner(args, bundle, clock, client, out_dir, notify, evaluate, engine)
         short_gate=args.short_gate, short_tickers=short_tickers if short_setups else [],
         drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
         drive_short_reentry=not args.no_drive_short_reentry, overnight_holds=engine.overnight_holds,
-        overnight_short_gate=args.overnight_short_gate)
+        overnight_short_gate=args.overnight_short_gate, drive_long_gate=getattr(engine, "drive_long_gate", "off"),
+        drive_long_gate_sessions=getattr(engine, "drive_long_gate_sessions", 21),
+        drive_long_slots=getattr(engine, "drive_long_slots", 2))
 
 
 def run_replay(bundle, sessions, monitor_argv, out_dir, restarts=(), start_time=DEFAULT_START_TIME, cache=None,
@@ -560,6 +562,11 @@ def parse_args(argv=None):
     run.add_argument("--balance", type=float, default=20000, help="Engine balance (default 20000)")
     run.add_argument("--slots", type=int, default=10, help="Engine slots (default 10)")
     run.add_argument("--overnight-holds", action="store_true", help="Engine: trade the overnight setups too")
+    run.add_argument("--drive-long-gate", choices=["off", "always", "picks"], default="off",
+                     help="Engine: size up the drive long on gate-on days (picks gates on the bundle's history, "
+                     "which may be shorter than the sessions asked for)")
+    run.add_argument("--drive-long-gate-sessions", type=int, default=21)
+    run.add_argument("--drive-long-slots", type=int, default=2)
     compare = sub.add_parser("compare", help="Byte-compare two replay output folders")
     compare.add_argument("left")
     compare.add_argument("right")
@@ -606,8 +613,10 @@ def main(argv=None):
         monitor_argv = ["--config", str(bundle_dir / "config.json")] + monitor_argv
     restarts = [ET.localize(datetime.fromisoformat(r)) for r in args.restart_at]
     cache = None if args.cache == "off" else EvaluationCache(args.cache)
-    engine = SimpleNamespace(balance=args.balance, slots=args.slots,
-                             overnight_holds=args.overnight_holds) if args.engine else None
+    engine = SimpleNamespace(balance=args.balance, slots=args.slots, overnight_holds=args.overnight_holds,
+                             drive_long_gate=args.drive_long_gate,
+                             drive_long_gate_sessions=args.drive_long_gate_sessions,
+                             drive_long_slots=args.drive_long_slots) if args.engine else None
     out = run_replay(Bundle.load(bundle_dir), sessions, monitor_argv, args.out, restarts, cache=cache, engine=engine)
     pattern = "wave_strategy_engine_trades_*.csv" if args.engine else "wave_setup_alerts_*.csv"
     alerts = sum(max(0, len(p.read_text().splitlines()) - 1) for p in out.glob(pattern))

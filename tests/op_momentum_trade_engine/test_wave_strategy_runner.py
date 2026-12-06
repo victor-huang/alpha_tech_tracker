@@ -681,3 +681,119 @@ class TestOvernightHolds:
         runner._check_broker_flat("before the open")
 
         assert not any("BROKER NOT FLAT" in n for n in notes)
+
+
+def _drive(ticker="AMD", entry=100.0):
+    trade = _trade(ticker=ticker, entry=entry)
+    trade.signal = "drive_long"
+    return trade
+
+
+def _gated_runner(tmp_path, mocker, tickers=("AMD",), **kwargs):
+    runner, notes = _runner(tmp_path, mocker, tickers=tickers, drive_long_gate="always", **kwargs)
+    runner._decide_drive_gate()
+    return runner, notes
+
+
+class TestDriveLongSlots:
+    def test_a_drive_long_takes_two_slots_on_a_gate_on_day(self, tmp_path, mocker):
+        runner, _ = _gated_runner(tmp_path, mocker, balance=10000, slots=10)
+
+        _enter(runner, _drive())
+
+        assert runner.open_positions()[0].shares == 20
+        assert _rows(tmp_path)[0]["slots"] == "2"
+
+    def test_the_slot_count_is_configurable(self, tmp_path, mocker):
+        runner, _ = _gated_runner(tmp_path, mocker, balance=10000, slots=10, drive_long_slots=3)
+
+        _enter(runner, _drive())
+
+        assert runner.open_positions()[0].shares == 30
+
+    def test_a_drive_long_takes_one_slot_with_the_gate_off(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, balance=10000, slots=10)
+        runner._decide_drive_gate()
+
+        _enter(runner, _drive())
+
+        assert runner.open_positions()[0].shares == 10
+
+    def test_a_drive_long_takes_one_slot_when_the_gate_decided_off(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, balance=10000, slots=10, drive_long_gate="picks")
+        runner.drive_gate = runner_module.drive_gate.GateDecision("2026-10-06", False, "off")
+
+        _enter(runner, _drive())
+
+        assert runner.open_positions()[0].shares == 10
+
+    def test_other_setups_take_one_slot_on_a_gate_on_day(self, tmp_path, mocker):
+        runner, _ = _gated_runner(tmp_path, mocker, balance=10000, slots=10)
+
+        _enter(runner, _trade(setup="short drive", side=-1, stop=101.0))
+
+        assert runner.open_positions()[0].shares == 10
+
+    def test_a_drive_long_takes_only_the_free_slots(self, tmp_path, mocker):
+        runner, _ = _gated_runner(tmp_path, mocker, tickers=("AMD", "APP"), balance=2000, slots=2)
+        _enter(runner, _trade(ticker="APP", entry=10.0))
+
+        _enter(runner, _drive(entry=10.0))
+
+        assert [p.shares for p in runner.open_positions()] == [100, 100]
+
+    def test_a_drive_long_takes_only_the_slots_the_free_balance_covers(self, tmp_path, mocker):
+        runner, _ = _gated_runner(tmp_path, mocker, tickers=("AMD", "APP"), balance=3000, slots=3)
+        _enter(runner, _trade(ticker="APP", entry=10.0))
+        runner.open_positions()[0].entry_stock_price = Decimal("15.0")  # 100 shares cost 1,500, 1,500 free
+
+        _enter(runner, _drive(entry=10.0))
+
+        assert runner.open_positions()[1].shares == 100
+
+    def test_a_two_slot_position_counts_as_two_slots(self, tmp_path, mocker):
+        runner, _ = _gated_runner(tmp_path, mocker, tickers=("AMD", "APP"), balance=20000, slots=2)
+        _enter(runner, _drive(entry=10.0))
+
+        _enter(runner, _trade(ticker="APP", entry=10.0))
+
+        assert [p.ticker for p in runner.open_positions()] == ["AMD"]
+
+    def test_a_restart_keeps_the_slot_weights_and_the_gate(self, tmp_path, mocker):
+        first, _ = _gated_runner(tmp_path, mocker, tickers=("AMD", "APP"), balance=20000, slots=2)
+        trade = _drive(entry=10.0)
+        _enter(first, trade)
+        first.strategy.trades.append(trade)
+        first.finish(session_over=False)
+        second, _ = _runner(tmp_path, mocker, tickers=("AMD", "APP"), balance=20000, slots=2, drive_long_gate="picks")
+        history = mocker.patch.object(second.feed, "history")
+
+        second._load_state()
+        second._decide_drive_gate()
+        _enter(second, _trade(ticker="APP", entry=10.0))
+
+        assert second.drive_gate.on is True
+        history.assert_not_called()
+        assert [p.ticker for p in second.open_positions()] == ["AMD"]
+
+    def test_the_gate_decision_is_notified(self, tmp_path, mocker):
+        _, notes = _gated_runner(tmp_path, mocker)
+
+        assert notes[-1] == "[wave engine] drive long 2 slots: ON (gate always)"
+
+    def test_no_gate_notification_with_the_gate_off(self, tmp_path, mocker):
+        runner, notes = _runner(tmp_path, mocker)
+
+        runner._decide_drive_gate()
+
+        assert notes == []
+
+    def test_the_picks_gate_runs_on_the_configs_tickers_only(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, drive_long_gate="picks")
+        runner.strategy.setups["QQQ"] = []
+        decide = mocker.patch.object(runner_module.drive_gate, "decide",
+                                     return_value=runner_module.drive_gate.GateDecision("2026-10-06", True, "on"))
+
+        runner._decide_drive_gate()
+
+        assert decide.call_args.args[1] == ["AMD"]

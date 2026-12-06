@@ -124,6 +124,27 @@ class TestBuildWaveRunner:
 
         assert [c.kwargs["max_overfill"] for c in runner_cls.call_args_list] == [0.15, 0.0]
 
+    def test_passes_the_drive_long_gate_options_to_the_runner(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+        args = _wave_args(config_file, "--drive-long-gate", "picks", "--drive-long-gate-sessions", "15",
+                          "--drive-long-slots", "3")
+
+        wave_cli.build_wave_runner(args, execution_client=None, mock=True)
+
+        kwargs = runner_cls.call_args.kwargs
+        assert (kwargs["drive_long_gate"], kwargs["drive_long_gate_sessions"], kwargs["drive_long_slots"]) == (
+            "picks", 15, 3)
+
+    def test_the_drive_long_gate_is_off_with_two_slots_by_default(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+
+        wave_cli.build_wave_runner(_wave_args(config_file), execution_client=None, mock=True)
+
+        kwargs = runner_cls.call_args.kwargs
+        assert (kwargs["drive_long_gate"], kwargs["drive_long_slots"]) == ("off", 2)
+
     def test_the_drive_short_re_entry_is_on_unless_turned_off(self, config_file, mocker):
         runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")

@@ -84,8 +84,8 @@ Common to both modes:
 
 | # | Step | Status |
 |---|---|---|
-| D1 | Gate + drive long slots: `drive_gate.py`, slot weights, sizing, state, flags, alert + tests | planned |
-| D2 | Gate check: mock replay on the 2026-11-02..11 baseline with `--drive-long-gate picks`; gate values against a one-off recompute from the setup report; parity unchanged | planned |
+| D1 | Gate + drive long slots: `drive_gate.py`, slot weights, sizing, state, flags, alert + tests | done (uncommitted) |
+| D2 | Gate check: mock replay on the 2026-11-02..11 baseline with `--drive-long-gate picks`; gate values against a one-off recompute from the setup report | done (uncommitted): sums equal the setup report's drive long `eod` net % to the cent (baseline tickers 11-02..11, December picks 11-24..12-07, all on; the 5 bps cost had to be added); replay 18 two-slot drive longs, +$1,047 vs +$580, parity differs only on 11-03 where the five 2-slot drives filled the 10 slots (SNPS short, MRNA pullback skipped); harness `run --drive-long-gate` | 
 | D3 | QQQ sleeve `overnight`: QQQ stream, filter, buy at the close decision, sell from the open, state, broker check, CSV + tests | planned |
 | D4 | QQQ sleeve `hold`: target buy / top-up, filter-off sale, partial sells, sell-down after plan entries + tests | planned |
 | D5 | Harness: QQQ bars in the replay bundle (fetch if missing), `run --engine` with the new flags, a sleeve P&L line; replays | planned |

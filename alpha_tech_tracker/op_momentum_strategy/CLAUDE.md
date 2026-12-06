@@ -37,7 +37,7 @@ The same signal logic drives both **live trading** (`trade_engine.py`) and **bac
 | `order_executor.py` | Alpaca order placement with limit→ask/bid escalation and market fallback |
 | `wave_strategy_runner.py` | `WaveStrategyRunner`: the wave strategy engine (`--strategy wave-setups`). Trades the wave setup monitor's intraday signals with stock orders: $balance / slots a trade, skips when slots or balance are used, closes on the strategy's exit intents through `PositionMonitor._close_position`, mock fills at the strategy's prices; own log, state, PID and trades CSV (`logs/wave_strategy_engine*`). See `guides/WAVE_STRATEGY_ENGINE_GUIDE.md` |
 | `cli/wave.py` | Builds and runs the `WaveStrategyRunner` from the engine's arguments (config + short tickers, SIGTERM = stop with the state kept) |
-| `wave_strategy/` | The wave setup strategy shared by the monitor and the engine: `strategy.py` (`WaveSetupStrategy`, decisions as intents, `state()` / `restore()`), `feed.py` (`BarFeed`: warm-up, 5-min bars, refetch, backfill, watchdog), `intents.py`, `trades.py` (`evaluate_setup`), `specs.py` (config), `session.py`, `bars.py` |
+| `wave_strategy/` | The wave setup strategy shared by the monitor and the engine: `strategy.py` (`WaveSetupStrategy`, decisions as intents, `state()` / `restore()`), `feed.py` (`BarFeed`: warm-up, 5-min bars, refetch, backfill, watchdog), `intents.py`, `trades.py` (`evaluate_setup`), `specs.py` (config), `session.py`, `bars.py`, `drive_gate.py` (the engine's `--drive-long-gate`: 2-slot drive long on days the picks' drive long made money, Finding 49) |
 | `strategies/base.py` | The `Strategy` protocol the wave runner drives |
 
 ### Support Modules

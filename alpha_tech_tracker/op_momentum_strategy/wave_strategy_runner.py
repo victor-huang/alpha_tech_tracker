@@ -36,6 +36,7 @@ from alpha_tech_tracker.op_momentum_strategy.position_sizer import (
     PositionSizer,
 )
 from alpha_tech_tracker.op_momentum_strategy.short_setups import DEFAULT_SHORT_SETUPS
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy import drive_gate
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.feed import BarFeed
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
     BAR_CLOSE,
@@ -72,7 +73,7 @@ DEFAULT_MAX_OVERFILL = 0.15
 CLOSE_LIMIT, OPEN_LIMIT = "close_limit", "open_limit"
 END_OF_DAY = "end_of_day"
 # price: the fill (the strategy's price in mock); signal_price: the strategy's price, which the monitor alerts
-TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl", "signal_price"]
+TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl", "signal_price", "slots"]
 MAX_CLOSE_RETRIES = 3
 FAILED = "FAILED"
 RETRY = "RETRY"
@@ -107,7 +108,9 @@ class WaveStrategyRunner:
                  short_setups=DEFAULT_SHORT_SETUPS, short_gate="qqq-ma50", short_tickers=None, drive_trail=False,
                  drive_reentry=False, trend_filters=(), drive_short_reentry=True, overnight_holds=False,
                  overnight_limit_attempts=DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS, overnight_short_gate=None,
-                 max_overfill=DEFAULT_MAX_OVERFILL):
+                 max_overfill=DEFAULT_MAX_OVERFILL, drive_long_gate=drive_gate.OFF,
+                 drive_long_gate_sessions=drive_gate.DEFAULT_GATE_SESSIONS,
+                 drive_long_slots=drive_gate.DEFAULT_DRIVE_LONG_SLOTS):
         if not mock and execution_client is None:
             raise ValueError("live execution needs an execution client")
         self.mock = mock
@@ -118,6 +121,11 @@ class WaveStrategyRunner:
         self.overnight_holds = overnight_holds
         self.overnight_limit_attempts = int(overnight_limit_attempts)
         self.max_overfill = _D(str(max_overfill or 0))
+        self.drive_long_gate = drive_long_gate
+        self.drive_long_gate_sessions = int(drive_long_gate_sessions)
+        self.drive_long_slots = int(drive_long_slots)
+        self.drive_gate = None
+        self.slot_weights = {}
         self.state_file = Path(state_file)
         self.trades_dir = Path(trades_dir)
         self.executor = executor or InlineExecutor()
@@ -151,6 +159,7 @@ class WaveStrategyRunner:
         tickers = self.strategy.tickers
         self.strategy.start_session(now.date(), self.feed.session_bars(tickers, now))
         self._load_state()
+        self._decide_drive_gate()
         self._check_broker_flat("before the open")
         self.strategy.prepare()
         self.strategy.catch_up()
@@ -276,6 +285,26 @@ class WaveStrategyRunner:
     def _overnight_keys(self):
         return {trade_key(t) for t in self.strategy.trades if t.overnight}
 
+    def _decide_drive_gate(self):
+        """Today's drive long gate (once a session; a restart reuses the saved decision)."""
+        if self.drive_long_gate == drive_gate.OFF:
+            return
+        if self.drive_gate is None or self.drive_gate.session != self.strategy.session.isoformat():
+            picks = [t for t, specs in self.strategy.setups.items() if specs]
+            self.drive_gate = drive_gate.decide(
+                self.drive_long_gate, picks, self.strategy.session,
+                lambda tickers, start, end: self.feed.history("warmup", tickers, start, end),
+                self.drive_long_gate_sessions, self.drive_long_slots)
+        self._notify(self.drive_gate.message)
+
+    def _slots_wanted(self, trade, overnight):
+        if overnight or trade.signal != drive_gate.DRIVE_LONG_SIGNAL or not (self.drive_gate and self.drive_gate.on):
+            return 1
+        return self.drive_long_slots
+
+    def _slots_in_use(self):
+        return sum(self.slot_weights.get(key, 1) for key, pos in self.positions.items() if not pos.is_closed)
+
     def _overnight_order_options(self, market_fallback):
         return {"limit_attempts": self.overnight_limit_attempts, "market_fallback": market_fallback}
 
@@ -287,16 +316,20 @@ class WaveStrategyRunner:
             return
         open_positions = self.open_positions()
         open_cost = sum((pos.entry_stock_price * pos.shares for pos in open_positions), Decimal("0"))
-        if len(open_positions) >= self.slots:
+        free_slots = self.slots - self._slots_in_use()
+        if free_slots < 1:
             return self._skip(intent, f"all {self.slots} slots in use")
-        if self.balance - open_cost < self.per_trade:
-            return self._skip(intent, f"free balance ${self.balance - open_cost:,.0f} < ${self.per_trade:,.0f}")
-        price = _D(str(intent.price))
-        # over-filling a slot only while the free balance covers it, so the open positions never cost more than it
         free = self.balance - open_cost
-        overfill = self.max_overfill if free >= self.per_trade * (1 + self.max_overfill) else None
+        if free < self.per_trade:
+            return self._skip(intent, f"free balance ${free:,.0f} < ${self.per_trade:,.0f}")
+        # a sized-up drive long takes the free slots up to its size, as far as the free balance covers them
+        slots = min(self._slots_wanted(trade, overnight), free_slots, int(free / self.per_trade))
+        budget = self.per_trade * slots
+        price = _D(str(intent.price))
+        # over-filling only while the free balance covers it, so the open positions never cost more than it
+        overfill = self.max_overfill if free >= budget * (1 + self.max_overfill) else None
         try:
-            shares, _ = self.sizer.compute_stock(trade.ticker, price, window_budget=self.per_trade, mock=self.mock,
+            shares, _ = self.sizer.compute_stock(trade.ticker, price, window_budget=budget, mock=self.mock,
                                                  max_overfill=overfill)
         except InsufficientSlotBudgetError as error:
             return self._skip(intent, str(error))
@@ -329,14 +362,15 @@ class WaveStrategyRunner:
             contracts=0, entry_stock_price=fill, or_high=fill, or_low=fill, or_range=_D("0"),
             hard_stop_price=_D(str(trade.stop)) if trade.stop is not None else _D("0"), fallback_price=_D("0"),
             trade_type="stock", shares=int(shares), entry_bar_time=trade.entry_time, entry_time=self.now(),
-            window_label=WINDOW_LABEL, slot_capital=self.per_trade,
+            window_label=WINDOW_LABEL, slot_capital=budget,
             simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
         self.position_monitor.add_position(pos)
         self.positions[trade_key(trade)] = pos
+        self.slot_weights[trade_key(trade)] = slots
         self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares,
-                     CLOSE_LIMIT if overnight else intent.order, signal_price=price)
+                     CLOSE_LIMIT if overnight else intent.order, signal_price=price, slots=slots)
         self._notify(f"{'[SIMULATE] ' if self.mock else ''}{intent.action} {trade.ticker} x{pos.shares} "
-                     f"@ {fill:.2f} | {trade.setup}")
+                     f"@ {fill:.2f} | {trade.setup}" + (f" | {slots} slots" if slots > 1 else ""))
 
     def _exit(self, intent):
         pos = self.positions.get(trade_key(intent.trade))
@@ -499,7 +533,7 @@ class WaveStrategyRunner:
 
     # --- output ----------------------------------------------------------
 
-    def _record(self, ticker, setup, action, price, shares, order, pnl=None, signal_price=None):
+    def _record(self, ticker, setup, action, price, shares, order, pnl=None, signal_price=None, slots=None):
         path = self.trades_dir / f"wave_strategy_engine_trades_{self.strategy.session}.csv"
         is_new = not path.exists()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -510,7 +544,8 @@ class WaveStrategyRunner:
             writer.writerow([self.now().isoformat(timespec="seconds"), ticker, setup, action,
                              "" if price is None else f"{float(price):.4f}", shares, order or "",
                              "" if pnl is None else f"{float(pnl):.2f}",
-                             "" if signal_price is None else f"{float(signal_price):.4f}"])
+                             "" if signal_price is None else f"{float(signal_price):.4f}",
+                             "" if slots is None else slots])
 
     def _session_summary(self):
         session = self.strategy.session
@@ -551,10 +586,13 @@ class WaveStrategyRunner:
                 self._system_alert("positions from an earlier session are still open in the state file, check the "
                                    "broker: " + ", ".join(f"{p.ticker} x{p.shares}" for p in left))
             self.positions = {key: p for key, p in positions.items() if key in held and not p.is_closed}
+            self.slot_weights = {k: w for k, w in state.get("slot_weights", {}).items() if k in self.positions}
             for pos in self.positions.values():
                 self.position_monitor.add_position(pos)
             return
         self.done.update(state.get("done", {}))
+        self.drive_gate = drive_gate.gate_from_state(state, self.strategy.session)
+        self.slot_weights = dict(state.get("slot_weights", {}))
         for key, retries in state.get("failed_closes", {}).items():
             if key in positions:
                 positions[key].close_order_failed, positions[key].close_retry_count = True, int(retries)
@@ -568,6 +606,9 @@ class WaveStrategyRunner:
             state = self.strategy.state()
             state["done"] = self.done
             state["positions"] = {key: pos.to_dict() for key, pos in self.positions.items()}
+            state["slot_weights"] = {k: w for k, w in self.slot_weights.items() if k in self.positions}
+            if self.drive_gate is not None:
+                state["drive_gate"] = self.drive_gate.to_dict()
             state["failed_closes"] = {key: pos.close_retry_count for key, pos in self.positions.items()
                                       if pos.is_closed and pos.close_order_failed}
             temp = self.state_file.with_name(f"{self.state_file.name}.{os.getpid()}.{threading.get_ident()}.tmp")

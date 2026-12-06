@@ -62,6 +62,9 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 | `--wave-config` | `logs/wave_setup_monitor_config.json` | Tickers and setups (the monitor's config file) |
 | `--wave-balance` | 20000 | Capital the engine trades with |
 | `--wave-slots` | 10 | Most positions open at once; each trade gets balance / slots ($2,000) |
+| `--drive-long-gate` | off | `always`: every opening drive long takes `--drive-long-slots` slots; `picks`: only on days the config's tickers' drive long made money over the last `--drive-long-gate-sessions` sessions (Finding 49) |
+| `--drive-long-gate-sessions` | 21 | Sessions the `picks` gate sums |
+| `--drive-long-slots` | 2 | Slots a drive long takes on a gate-on day |
 | `--wave-max-overfill` | 0.15 | Round a trade to the nearest whole share when that costs at most this much over its slot (0 = always round down) |
 | `--wave-state-file` | `logs/wave_strategy_engine_state.json` | State for restarts and the overnight holds |
 | `--workers` | 0 | Setup evaluations inline (0) or in a process pool of N |
@@ -183,6 +186,26 @@ session); all options on, overnight shorts included, the same 10 restart exits a
   the engine keeps the positions and their exits.
 - **Live fills:** in paper / live the broker's fill goes on the position and the trades CSV, while the strategy keeps
   deciding on its reference prices, so P&L differs from the monitor's by the slippage.
+
+## Drive long slots (`--drive-long-gate`)
+
+Finding 49 / recommendation 43: on gate-on days each opening drive long (the `drive long` setup's 09:35 entry, not
+its re-entry) takes `--drive-long-slots` slots (default 2), so $4,000 on $20k / 10 slots; every other trade keeps
+one slot.
+
+- **Gate `picks`:** before the open, the config's tickers (the monthly picks; not the short tickers or tickers only
+  carried for a hold) sum their drive long net % over the last 21 completed sessions: the setup report's drive long
+  (first green bar, stop at its low, held to the close, 5 bps cost), from 45 calendar days of 5-min history. Above
+  zero = on. Alert: `drive long 2 slots: ON (picks MSTR HPE MPC VLO KLAC, 21 sessions +17.54%)`. No history → off.
+  A restart in the session reuses the saved decision.
+- **Slots:** a 2-slot position counts as 2 of `--wave-slots`; a drive long takes the free slots up to its size as
+  far as the free balance covers them (one if only one is free) and is skipped below one. The trades CSV has a
+  `slots` column on entries.
+- **Check (2026-12-06):** the gate's sums equal a setup report's drive long `eod` net % to the cent on 2026-11-02..11
+  (the baseline tickers) and 2026-11-24..12-07 (the December picks), all on. Mock replay of the baseline with
+  `--drive-long-gate picks`: 18 drive longs at 2 slots, +$1,047 against +$580; on 11-03 the five drive longs filled
+  the 10 slots and the SNPS drive short and an MRNA pullback were skipped (the 6 parity differences), the other
+  sessions match the monitor.
 
 ## Overnight holds
 
