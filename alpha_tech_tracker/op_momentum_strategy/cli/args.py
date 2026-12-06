@@ -773,6 +773,10 @@ def _add_wave_arguments(parser):
                       help="Sessions the picks gate sums the drive long over (default: 21)")
     wave.add_argument("--drive-long-slots", type=int, default=2,
                       help="Slots a drive long takes on a gate-on day (default: 2)")
+    wave.add_argument("--qqq-sleeve", choices=["off", "overnight"], default="off",
+                      help="Idle cash in QQQ while it trends up (Finding 50; margin account): overnight buys QQQ "
+                      "with the cash free at the close decision and sells it from the next open, with the "
+                      "--overnight-limit-attempts limit orders (default: off)")
     wave.add_argument("--wave-state-file", default=WAVE_STATE, help=f"Default: {WAVE_STATE}")
     wave.add_argument("--workers", type=int, default=0,
                       help="Processes evaluating setups (default: 0 = in the main process)")

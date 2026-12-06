@@ -65,6 +65,7 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 | `--drive-long-gate` | off | `always`: every opening drive long takes `--drive-long-slots` slots; `picks`: only on days the config's tickers' drive long made money over the last `--drive-long-gate-sessions` sessions (Finding 49) |
 | `--drive-long-gate-sessions` | 21 | Sessions the `picks` gate sums |
 | `--drive-long-slots` | 2 | Slots a drive long takes on a gate-on day |
+| `--qqq-sleeve` | off | `overnight`: buy QQQ with the cash free at the close decision while QQQ trends up, sell from the next open (Finding 50; margin account) |
 | `--wave-max-overfill` | 0.15 | Round a trade to the nearest whole share when that costs at most this much over its slot (0 = always round down) |
 | `--wave-state-file` | `logs/wave_strategy_engine_state.json` | State for restarts and the overnight holds |
 | `--workers` | 0 | Setup evaluations inline (0) or in a process pool of N |
@@ -195,7 +196,7 @@ one slot.
 
 - **Gate `picks`:** before the open, the config's tickers (the monthly picks; not the short tickers or tickers only
   carried for a hold) sum their drive long net % over the last 21 completed sessions: the setup report's drive long
-  (first green bar, stop at its low, held to the close, 5 bps cost), from 45 calendar days of 5-min history. Above
+  (first green bar, stop at its low, held to the close, 5 bps cost), from 45 calendar days of 5-min history (more for a longer lookback). Above
   zero = on. Alert: `drive long 2 slots: ON (picks MSTR HPE MPC VLO KLAC, 21 sessions +17.54%)`. No history → off.
   A restart in the session reuses the saved decision.
 - **Slots:** a 2-slot position counts as 2 of `--wave-slots`; a drive long takes the free slots up to its size as
@@ -224,6 +225,28 @@ With `--overnight-holds` the engine trades the config's overnight setups (and th
 - **Broker check:** `BROKER NOT FLAT` expects the open holds.
 - Early-close days skip the holds and earnings nights skip them (strategy rules); a Friday hold is sold Monday.
 
+## QQQ sleeve (`--qqq-sleeve`)
+
+Finding 50 / recommendation 44: the plan's idle cash in QQQ while QQQ trends up. Assumes a margin account
+(`dev/active/WAVE_ENGINE_IDLE_CASH_PLAN.md`). The `hold` mode (held through the day, sold down for plan entries) is
+planned; `overnight` is built:
+
+- **Filter** at the close decision (~15:50, after the 15:45 bar): QQQ's latest price above the 200-day MA of the 199
+  previous daily closes plus that price, and above the close 10 sessions back (Finding 50's 15:55 rule, ~5 minutes
+  earlier). Off: `qqq sleeve off: QQQ 654.41, below its 200-day MA 685.23, +1.5% over 10 sessions`.
+- **Buy** after the overnight holds, with all the cash free then (balance less the plan's open positions), whole
+  shares, the `--overnight-limit-attempts` limit orders and no market order. Early-close days buy nothing. CSV
+  `QQQ`, setup `qqq sleeve`, `BUY`, order `close_limit`; alert `BUY QQQ x16 @ 690.12 | qqq sleeve, $11,300 free |
+  QQQ 690.12, above ...`.
+- **Sell** from the next open with the holds: limit orders, then a market order (CSV `SELL`, `open_limit`); mock at
+  QQQ's first bar's open. The alert carries the P&L.
+- **Outside the plan:** the sleeve takes no slot and the plan's free-balance check ignores it. QQQ is streamed as a
+  ticker without setups and never shorted; the engine refuses a config (or `--short-tickers`) with QQQ in it. A held
+  sleeve carries over in the state file (QQQ is streamed for it even with the sleeve turned off), `BROKER NOT FLAT`
+  expects its shares, and the close summary adds `| qqq sleeve $+...`.
+- **Check (2026-12-06):** on QQQ's daily closes the filter has been off every session since 10-30 (QQQ below its
+  200-day MA, ~685, or down over 10 sessions).
+
 Not built yet: TradeStation execution, protective stop orders at the broker.
 
 ## Code map
@@ -235,7 +258,8 @@ Not built yet: TradeStation execution, protective stop orders at the broker.
 | `op_momentum_trade_engine.py` | Branches `run` / `start` to the wave runner; mock builds no broker client |
 | `wave_strategy_runner.py` | `WaveStrategyRunner`: session loop, intents → positions / orders, state, trades CSV |
 | `strategies/base.py` | The `Strategy` protocol the runner drives |
-| `wave_strategy/` | The strategy shared with the monitor: `strategy.py`, `feed.py` (`BarFeed`), `intents.py`, `trades.py`, `specs.py`, `session.py`, `bars.py` |
+| `wave_strategy/` | The strategy shared with the monitor: `strategy.py`, `feed.py` (`BarFeed`), `intents.py`, `trades.py`, `specs.py`, `session.py`, `bars.py`, `drive_gate.py`, `qqq_sleeve.py` |
 
 Tests: `tests/op_momentum_trade_engine/test_wave_strategy_runner.py`, `test_wave_strategy_cli.py`,
-`test_wave_strategy.py`, `test_wave_strategy_feed.py`, `test_wave_strategy_intents.py`.
+`test_wave_strategy.py`, `test_wave_strategy_feed.py`, `test_wave_strategy_intents.py`, `test_drive_gate.py`,
+`test_qqq_sleeve.py`.

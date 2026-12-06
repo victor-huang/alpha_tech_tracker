@@ -797,3 +797,244 @@ class TestDriveLongSlots:
         runner._decide_drive_gate()
 
         assert decide.call_args.args[1] == ["AMD"]
+
+
+def _sleeve_runner(tmp_path, mocker, qqq_closes=None, qqq_bars=None, now="2026-10-06 15:50", live=False, **kwargs):
+    """A runner with --qqq-sleeve overnight; QQQ's 199 daily closes at 400 put a 500 price above its MA."""
+    closes = [400.0] * 199 if qqq_closes is None else qqq_closes
+    notes = []
+    if live:
+        mocker.patch.object(runner_module, "place_stock_order",
+                            return_value={"order_id": "o1", "filled_avg_price": 500.0})
+        kwargs = {"mock": False, "execution_client": mocker.Mock(), **kwargs}
+    runner = WaveStrategyRunner(
+        {"AMD": [build_setup_spec("drive long")]}, mocker.Mock(), state_file=tmp_path / "state.json",
+        trades_dir=tmp_path, notify=notes.append, now=_Clock(now), releases_loader=lambda t: [],
+        daily_closes_loader=lambda tickers, session: {"QQQ": closes}, trend_daily_loader=lambda tickers, session: {},
+        short_setups=[], **{"qqq_sleeve_mode": "overnight", **kwargs})
+    qqq = _bars({"2026-10-06 15:45": 500.0}) if qqq_bars is None else qqq_bars
+    runner.strategy.start_session(SESSION, {"AMD": _bars({"2026-10-06 15:45": 100.0}), "QQQ": qqq})
+    runner._load_sleeve_closes()
+    return runner, notes
+
+
+def _sleeve(runner):
+    return [p for key, p in runner.positions.items() if key.startswith("QQQ|qqq sleeve|")]
+
+
+def _carried_sleeve(tmp_path, mocker, live=False, **kwargs):
+    """A sleeve bought at the 2026-10-05 close, and the next session's process with the state loaded."""
+    first, _ = _sleeve_runner(tmp_path, mocker, now="2026-10-05 15:50")
+    first._buy_sleeve()
+    first.finish(session_over=True)
+    state = json.loads((tmp_path / "state.json").read_text())
+    state["session"] = "2026-10-05"
+    (tmp_path / "state.json").write_text(json.dumps(state))
+    second, notes = _sleeve_runner(tmp_path, mocker, qqq_bars=_bars({}), now="2026-10-06 09:30", live=live, **kwargs)
+    second._load_state()
+    return second, notes
+
+
+class TestQqqSleeveSetup:
+    def test_qqq_is_streamed_without_setups(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+
+        assert (runner.strategy.tickers, runner.strategy.setups["QQQ"]) == (["AMD", "QQQ"], [])
+
+    def test_qqq_is_never_shorted(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+
+        assert runner.strategy.short_tickers == ["AMD"]
+
+    def test_without_the_sleeve_qqq_is_not_streamed(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker)
+
+        assert runner.strategy.tickers == ["AMD"]
+
+    def test_qqq_as_a_plan_ticker_is_refused(self, tmp_path, mocker):
+        with pytest.raises(ValueError, match="QQQ is a plan ticker"):
+            WaveStrategyRunner({"QQQ": [build_setup_spec("drive long")]}, mocker.Mock(),
+                               state_file=tmp_path / "state.json", qqq_sleeve_mode="overnight",
+                               daily_closes_loader=lambda tickers, session: {},
+                               trend_daily_loader=lambda tickers, session: {})
+
+    def test_a_held_sleeve_streams_qqq_with_the_sleeve_off(self, tmp_path, mocker):
+        _carried_sleeve(tmp_path, mocker)
+
+        runner = WaveStrategyRunner({"AMD": [build_setup_spec("drive long")]}, mocker.Mock(),
+                                    state_file=tmp_path / "state.json", qqq_sleeve_mode="off",
+                                    daily_closes_loader=lambda tickers, session: {},
+                                    trend_daily_loader=lambda tickers, session: {})
+
+        assert runner.strategy.tickers == ["AMD", "QQQ"]
+
+
+class TestQqqSleeveBuy:
+    def test_the_filter_on_buys_qqq_with_all_the_free_cash(self, tmp_path, mocker):
+        runner, notes = _sleeve_runner(tmp_path, mocker, balance=20000)
+
+        runner._buy_sleeve()
+
+        assert [(p.shares, p.entry_stock_price) for p in _sleeve(runner)] == [(40, Decimal("500.0"))]
+        assert "BUY QQQ x40 @ 500.00 | qqq sleeve, $20,000 free" in notes[-1]
+
+    def test_the_plans_open_positions_are_not_free_cash(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker, balance=20000, slots=10)
+        _enter(runner, _trade())
+
+        runner._buy_sleeve()
+
+        assert [p.shares for p in _sleeve(runner)] == [36]
+
+    def test_the_buy_is_recorded_as_the_sleeve(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+
+        runner._buy_sleeve()
+
+        row = _rows(tmp_path)[-1]
+        assert (row["ticker"], row["setup"], row["action"], row["order"]) == ("QQQ", "qqq sleeve", "BUY",
+                                                                              "close_limit")
+
+    def test_qqq_below_its_200_day_ma_buys_nothing(self, tmp_path, mocker):
+        runner, notes = _sleeve_runner(tmp_path, mocker, qqq_closes=[600.0] * 199)
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+        assert notes[-1].startswith("[wave engine] qqq sleeve off: QQQ 500.00, below its 200-day MA")
+
+    def test_qqq_down_over_10_sessions_buys_nothing(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker, qqq_closes=[400.0] * 189 + [520.0] * 10)
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+
+    def test_too_little_daily_history_buys_nothing(self, tmp_path, mocker):
+        runner, notes = _sleeve_runner(tmp_path, mocker, qqq_closes=[400.0] * 50)
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+        assert "too little daily history" in notes[-1]
+
+    def test_an_early_close_day_buys_nothing(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+        runner.strategy.half_day = True
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+
+    def test_no_qqq_bar_today_is_alerted(self, tmp_path, mocker):
+        runner, notes = _sleeve_runner(tmp_path, mocker, qqq_bars=_bars({}))
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+        assert "QQQ SLEEVE not bought" in notes[-1]
+
+    def test_the_sleeve_is_bought_once(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+
+        runner._buy_sleeve()
+        runner._buy_sleeve()
+
+        assert len(_sleeve(runner)) == 1
+
+    def test_the_close_decision_buys_the_sleeve(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+        mocker.patch.object(runner.feed, "watchdog")
+
+        runner.tick()
+
+        assert len(_sleeve(runner)) == 1
+
+    def test_the_sleeve_takes_no_slot(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker, balance=10000, slots=10)
+        runner._buy_sleeve()
+
+        _enter(runner, _trade())
+
+        assert [p.ticker for p in runner.open_positions()] == ["QQQ", "AMD"]
+        assert runner._slots_in_use() == 1
+
+    def test_a_live_buy_uses_the_limit_orders_without_a_market_order(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker, live=True, overnight_limit_attempts=3)
+
+        runner._buy_sleeve()
+
+        assert runner_module.place_stock_order.call_args.args[1:4] == ("QQQ", 40, "BUY_OPEN")
+        assert runner_module.place_stock_order.call_args.kwargs == {"signal_price": 500.0, "limit_attempts": 3,
+                                                                     "market_fallback": False}
+
+    def test_a_live_buy_that_fills_nothing_holds_nothing(self, tmp_path, mocker):
+        runner, notes = _sleeve_runner(tmp_path, mocker, live=True)
+        runner_module.place_stock_order.return_value = {"order_id": "o1", "total_filled_qty": 0}
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+        assert "QQQ SLEEVE BUY FAILED: nothing filled" in notes[-1]
+
+
+class TestQqqSleeveSell:
+    def test_the_end_of_the_session_keeps_the_sleeve(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+        runner._buy_sleeve()
+
+        runner.finish(session_over=True)
+
+        assert [p.is_closed for p in _sleeve(runner)] == [False]
+
+    def test_the_sleeve_carries_over_without_overnight_holds(self, tmp_path, mocker):
+        runner, notes = _carried_sleeve(tmp_path, mocker)
+
+        assert [p.shares for p in _sleeve(runner)] == [40]
+        assert not any("still open" in n for n in notes)
+
+    def test_a_mock_sleeve_sells_at_qqqs_first_bar_open(self, tmp_path, mocker):
+        runner, notes = _carried_sleeve(tmp_path, mocker)
+
+        runner._on_bar("QQQ", {"time": _ts("2026-10-06 09:30"), "open": 505.0, "high": 506.0, "low": 504.0,
+                               "close": 505.5})
+
+        pos = _sleeve(runner)[0]
+        assert (pos.is_closed, pos.simulated_exit_mid) == (True, Decimal("505.0"))
+        assert notes[-1] == "[wave engine] [SIMULATE] SELL QQQ x40 @ 505.00 | qqq sleeve | $+200.00"
+
+    def test_a_restart_after_the_open_sells_a_mock_sleeve_from_the_bars(self, tmp_path, mocker):
+        runner, _ = _carried_sleeve(tmp_path, mocker)
+        runner.strategy.bars["QQQ"] = _bars({"2026-10-06 09:30": 503.0, "2026-10-06 09:35": 504.0})
+
+        runner._sell_sleeve_at_open()
+
+        assert _sleeve(runner)[0].simulated_exit_mid == Decimal("503.0")
+
+    def test_a_live_sleeve_sells_from_the_open_with_limits_then_a_market_order(self, tmp_path, mocker):
+        runner, _ = _carried_sleeve(tmp_path, mocker, live=True)
+        close = _close_outcomes(mocker, runner, [True])
+        mocker.patch.object(runner.feed, "watchdog")
+
+        runner.tick()
+
+        assert close.call_args.kwargs["order_options"] == {"limit_attempts": 2, "market_fallback": True}
+        row = _rows(tmp_path)[-1]
+        assert (row["setup"], row["action"], row["order"]) == ("qqq sleeve", "SELL", "open_limit")
+
+    def test_the_broker_check_expects_the_sleeve(self, tmp_path, mocker):
+        runner, notes = _carried_sleeve(tmp_path, mocker, live=True)
+        runner.client.get_open_positions.return_value = {"QQQ": {"qty": 40.0}}
+
+        runner._check_broker_flat("before the open")
+
+        assert not any("BROKER NOT FLAT" in n for n in notes)
+
+    def test_the_session_summary_splits_plan_and_sleeve(self, tmp_path, mocker):
+        runner, notes = _carried_sleeve(tmp_path, mocker)
+        runner._on_bar("QQQ", {"time": _ts("2026-10-06 09:30"), "open": 505.0, "high": 506.0, "low": 504.0,
+                               "close": 505.5})
+
+        runner._session_summary()
+
+        assert notes[-1] == "[wave engine] 2026-10-06 wave engine: 0 trades closed, $+0.00 | qqq sleeve $+200.00"

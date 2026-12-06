@@ -36,7 +36,7 @@ from alpha_tech_tracker.op_momentum_strategy.position_sizer import (
     PositionSizer,
 )
 from alpha_tech_tracker.op_momentum_strategy.short_setups import DEFAULT_SHORT_SETUPS
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy import drive_gate
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy import drive_gate, qqq_sleeve
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.feed import BarFeed
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
     BAR_CLOSE,
@@ -57,6 +57,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
     is_trading_day,
 )
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.strategy import DEFAULT_CLOSE_DECISION_BAR, WaveSetupStrategy
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.qqq_sleeve import SLEEVE_SETUP, SLEEVE_TICKER, is_sleeve_key
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.trades import InlineExecutor
 
 logger = logging.getLogger(__name__)
@@ -110,7 +111,7 @@ class WaveStrategyRunner:
                  overnight_limit_attempts=DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS, overnight_short_gate=None,
                  max_overfill=DEFAULT_MAX_OVERFILL, drive_long_gate=drive_gate.OFF,
                  drive_long_gate_sessions=drive_gate.DEFAULT_GATE_SESSIONS,
-                 drive_long_slots=drive_gate.DEFAULT_DRIVE_LONG_SLOTS):
+                 drive_long_slots=drive_gate.DEFAULT_DRIVE_LONG_SLOTS, qqq_sleeve_mode=qqq_sleeve.OFF):
         if not mock and execution_client is None:
             raise ValueError("live execution needs an execution client")
         self.mock = mock
@@ -126,6 +127,9 @@ class WaveStrategyRunner:
         self.drive_long_slots = int(drive_long_slots)
         self.drive_gate = None
         self.slot_weights = {}
+        self.qqq_sleeve = qqq_sleeve_mode
+        self.sleeve_closes = []
+        setups_by_ticker, short_tickers = self._with_sleeve_ticker(setups_by_ticker, short_tickers, state_file)
         self.state_file = Path(state_file)
         self.trades_dir = Path(trades_dir)
         self.executor = executor or InlineExecutor()
@@ -160,9 +164,12 @@ class WaveStrategyRunner:
         self.strategy.start_session(now.date(), self.feed.session_bars(tickers, now))
         self._load_state()
         self._decide_drive_gate()
+        self._load_sleeve_closes()
         self._check_broker_flat("before the open")
         self.strategy.prepare()
         self.strategy.catch_up()
+        if self.mock:
+            self._sell_sleeve_at_open()
         self.feed.start_session(self.strategy.session, tickers, self.strategy.close_time, now)
         self._save_state()
 
@@ -180,6 +187,7 @@ class WaveStrategyRunner:
                     or self.strategy.all_have_bar(self.strategy.close_decision_bar)):
                 self.done["close"] = True
                 self.strategy.on_close_decision()
+                self._buy_sleeve()
             if not self.mock and now.time() >= MARKET_OPEN:
                 self._sell_overnight_holds()
             if not self.done["final_retry"] and now.time() >= self._final_retry_at():
@@ -200,7 +208,7 @@ class WaveStrategyRunner:
             self.strategy.close_leftovers()
             overnight = self._overnight_keys()
             for key, pos in list(self.positions.items()):
-                if pos.is_closed or key in overnight:
+                if pos.is_closed or key in overnight or is_sleeve_key(key):
                     continue
                 last = self.strategy.last_close(pos.ticker)
                 price = last if last is not None else pos.entry_stock_price
@@ -244,6 +252,8 @@ class WaveStrategyRunner:
         self.strategy.on_bar_shorts(ticker, bar)
         if self.strategy.takes_entries(bar["time"]):
             self.strategy.submit_evaluations(ticker, bar["time"])
+        if self.mock and ticker == SLEEVE_TICKER:
+            self._sell_sleeve_at_open()
         self._retry_failed_closes(ticker)
         self._save_state()
 
@@ -303,7 +313,13 @@ class WaveStrategyRunner:
         return self.drive_long_slots
 
     def _slots_in_use(self):
-        return sum(self.slot_weights.get(key, 1) for key, pos in self.positions.items() if not pos.is_closed)
+        return sum(self.slot_weights.get(key, 1) for key, pos in self.positions.items()
+                   if not pos.is_closed and not is_sleeve_key(key))
+
+    def _plan_cost(self):
+        """What the plan's open positions cost (the sleeve is outside the slots and the free-balance check)."""
+        return sum((pos.entry_stock_price * pos.shares for key, pos in self.positions.items()
+                    if not pos.is_closed and not is_sleeve_key(key)), Decimal("0"))
 
     def _overnight_order_options(self, market_fallback):
         return {"limit_attempts": self.overnight_limit_attempts, "market_fallback": market_fallback}
@@ -314,12 +330,10 @@ class WaveStrategyRunner:
         if overnight and not (self.overnight_holds and trade.overnight and intent.order == MOC):
             logger.info("WAVE not traded (overnight): %s", intent.message)
             return
-        open_positions = self.open_positions()
-        open_cost = sum((pos.entry_stock_price * pos.shares for pos in open_positions), Decimal("0"))
         free_slots = self.slots - self._slots_in_use()
         if free_slots < 1:
             return self._skip(intent, f"all {self.slots} slots in use")
-        free = self.balance - open_cost
+        free = self.balance - self._plan_cost()
         if free < self.per_trade:
             return self._skip(intent, f"free balance ${free:,.0f} < ${self.per_trade:,.0f}")
         # a sized-up drive long takes the free slots up to its size, as far as the free balance covers them
@@ -357,20 +371,25 @@ class WaveStrategyRunner:
                 self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action}: nothing filled")
                 return
             fill = self._fill_price(order) or fill
-        pos = ActivePosition(
-            ticker=trade.ticker, signal="BULLISH" if long else "BEARISH", option_symbol="", entry_order_id=order_id,
-            contracts=0, entry_stock_price=fill, or_high=fill, or_low=fill, or_range=_D("0"),
-            hard_stop_price=_D(str(trade.stop)) if trade.stop is not None else _D("0"), fallback_price=_D("0"),
-            trade_type="stock", shares=int(shares), entry_bar_time=trade.entry_time, entry_time=self.now(),
-            window_label=WINDOW_LABEL, slot_capital=budget,
-            simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
-        self.position_monitor.add_position(pos)
-        self.positions[trade_key(trade)] = pos
+        pos = self._add_position(trade_key(trade), trade.ticker, long, order_id, fill, shares, trade.entry_time,
+                                 budget, stop=trade.stop)
         self.slot_weights[trade_key(trade)] = slots
         self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares,
                      CLOSE_LIMIT if overnight else intent.order, signal_price=price, slots=slots)
         self._notify(f"{'[SIMULATE] ' if self.mock else ''}{intent.action} {trade.ticker} x{pos.shares} "
                      f"@ {fill:.2f} | {trade.setup}" + (f" | {slots} slots" if slots > 1 else ""))
+
+    def _add_position(self, key, ticker, long, order_id, fill, shares, bar_time, capital, stop=None):
+        pos = ActivePosition(
+            ticker=ticker, signal="BULLISH" if long else "BEARISH", option_symbol="", entry_order_id=order_id,
+            contracts=0, entry_stock_price=fill, or_high=fill, or_low=fill, or_range=_D("0"),
+            hard_stop_price=_D(str(stop)) if stop is not None else _D("0"), fallback_price=_D("0"),
+            trade_type="stock", shares=int(shares), entry_bar_time=bar_time, entry_time=self.now(),
+            window_label=WINDOW_LABEL, slot_capital=capital,
+            simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
+        self.position_monitor.add_position(pos)
+        self.positions[key] = pos
+        return pos
 
     def _exit(self, intent):
         pos = self.positions.get(trade_key(intent.trade))
@@ -393,12 +412,107 @@ class WaveStrategyRunner:
         order. The broker's share count wins over the position's (a split overnight changes it)."""
         overnight = self._overnight_keys()
         for key, pos in list(self.positions.items()):
-            if pos.is_closed or key not in overnight or pos.entry_time.date() >= self.strategy.session:
+            sleeve = is_sleeve_key(key)
+            if pos.is_closed or (key not in overnight and not sleeve) or pos.entry_time.date() >= self.strategy.session:
                 continue
             self._sync_overnight_shares(pos)
-            action = "SOLD" if pos.signal == "BULLISH" else "COVERED"
+            action = "SELL" if sleeve else "SOLD" if pos.signal == "BULLISH" else "COVERED"
             self._close(pos, EXIT_REASONS[MOO], None, action, OPEN_LIMIT, setup=key.split("|")[1],
                         order_options=self._overnight_order_options(market_fallback=True))
+            if sleeve:
+                self._notify_sleeve_sale(pos)
+
+    # --- QQQ sleeve --------------------------------------------------------
+
+    def _with_sleeve_ticker(self, setups_by_ticker, short_tickers, state_file):
+        """With the sleeve on (or one still held) QQQ is streamed as a ticker without setups, never shorted; it
+        cannot be a plan ticker too."""
+        if self.qqq_sleeve == qqq_sleeve.OFF and not qqq_sleeve.sleeve_held(state_file):
+            return setups_by_ticker, short_tickers
+        shorts = list(short_tickers) if short_tickers is not None else list(setups_by_ticker)
+        if setups_by_ticker.get(SLEEVE_TICKER) or SLEEVE_TICKER in shorts:
+            raise ValueError(f"{SLEEVE_TICKER} is a plan ticker; the QQQ sleeve needs it to itself")
+        return {**setups_by_ticker, SLEEVE_TICKER: []}, shorts
+
+    def _sleeve_positions(self, carried=False):
+        return [pos for key, pos in self.positions.items() if is_sleeve_key(key) and not pos.is_closed
+                and (not carried or pos.entry_time.date() < self.strategy.session)]
+
+    def _load_sleeve_closes(self):
+        if self.qqq_sleeve == qqq_sleeve.OFF:
+            return
+        try:
+            closes = self.strategy.daily_closes_loader([SLEEVE_TICKER], self.strategy.session)
+        except Exception:
+            logger.exception("QQQ sleeve daily closes failed")
+            closes = {}
+        self.sleeve_closes = list(closes.get(SLEEVE_TICKER, []))
+
+    def _buy_sleeve(self):
+        """At the close decision, after the overnight holds: with the filter on, QQQ with the cash free then."""
+        if self.qqq_sleeve == qqq_sleeve.OFF or self._sleeve_positions():
+            return
+        if self.strategy.half_day:
+            self._notify("qqq sleeve: not bought on an early-close day")
+            return
+        price = self.strategy.last_close(SLEEVE_TICKER)
+        if price is None:
+            self._system_alert(f"QQQ SLEEVE not bought: no {SLEEVE_TICKER} bar today")
+            return
+        on, why = qqq_sleeve.sleeve_rule(self.sleeve_closes, price)
+        if not on:
+            self._notify(f"qqq sleeve off: {why}")
+            return
+        free = self.balance - self._plan_cost()
+        fill = _D(str(price))
+        shares = int(free / fill)
+        if shares < 1:
+            self._notify(f"qqq sleeve: no free cash (${free:,.0f})")
+            return
+        bar_time = self.strategy.bars[SLEEVE_TICKER].index[-1]
+        key = f"{SLEEVE_TICKER}|{SLEEVE_SETUP}|{bar_time.isoformat()}"
+        order_id = f"mock-{key}"
+        if not self.mock:
+            try:
+                order = place_stock_order(self.client, SLEEVE_TICKER, shares, "BUY_OPEN", signal_price=price,
+                                          **self._overnight_order_options(market_fallback=False))
+            except Exception:
+                logger.exception("QQQ sleeve buy failed")
+                self._system_alert(f"QQQ SLEEVE BUY FAILED x{shares}")
+                return
+            order_id = order.get("order_id")
+            shares = int(order.get("total_filled_qty", shares))
+            if shares <= 0:
+                self._system_alert("QQQ SLEEVE BUY FAILED: nothing filled")
+                return
+            fill = self._fill_price(order) or fill
+        pos = self._add_position(key, SLEEVE_TICKER, True, order_id, fill, shares, bar_time, free)
+        self._record(SLEEVE_TICKER, SLEEVE_SETUP, "BUY", fill, pos.shares, CLOSE_LIMIT, signal_price=price)
+        self._notify(f"{'[SIMULATE] ' if self.mock else ''}BUY {SLEEVE_TICKER} x{pos.shares} @ {fill:.2f} | "
+                     f"{SLEEVE_SETUP}, ${free:,.0f} free | {why}")
+
+    def _sell_sleeve_at_open(self):
+        """Mock: a sleeve bought on an earlier session sells at QQQ's first bar's open."""
+        carried = self._sleeve_positions(carried=True)
+        bars = self.strategy.bars.get(SLEEVE_TICKER)
+        if not carried or bars is None or bars.empty:
+            return
+        today = bars[bars.index.date == self.strategy.session]
+        if today.empty:
+            return
+        price = float(today["open"].iloc[0])
+        for pos in carried:
+            self._close(pos, EXIT_REASONS[MOO], price, "SELL", OPEN_LIMIT, setup=SLEEVE_SETUP)
+            self._notify_sleeve_sale(pos)
+
+    def _notify_sleeve_sale(self, pos):
+        if pos.close_order_failed:
+            return
+        price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
+        pnl = self._pnl(pos, price)
+        self._notify(f"{'[SIMULATE] ' if self.mock else ''}SELL {SLEEVE_TICKER} x{pos.shares}"
+                     + (f" @ {float(price):.2f}" if price is not None else "") + f" | {SLEEVE_SETUP}"
+                     + (f" | ${pnl:+,.2f}" if pnl is not None else ""))
 
     def _sync_overnight_shares(self, pos):
         try:
@@ -549,13 +663,20 @@ class WaveStrategyRunner:
 
     def _session_summary(self):
         session = self.strategy.session
-        closed = [p for p in self.positions.values() if p.is_closed and p.exit_time is not None
-                  and p.exit_time.date() == session]
+        closed = {key: p for key, p in self.positions.items() if p.is_closed and p.exit_time is not None
+                  and p.exit_time.date() == session}
         if not closed:
             return
-        total = sum((self._pnl(p, p.simulated_exit_mid if self.mock else p.exit_fill_price) or Decimal("0")
-                     for p in closed), Decimal("0"))
-        self._notify(f"{session} wave engine: {len(closed)} trades closed, ${total:+,.2f}")
+        plan = [p for key, p in closed.items() if not is_sleeve_key(key)]
+        sleeve = [p for key, p in closed.items() if is_sleeve_key(key)]
+        text = f"{session} wave engine: {len(plan)} trades closed, ${self._total_pnl(plan):+,.2f}"
+        if sleeve:
+            text += f" | {SLEEVE_SETUP} ${self._total_pnl(sleeve):+,.2f}"
+        self._notify(text)
+
+    def _total_pnl(self, positions):
+        return sum((self._pnl(p, p.simulated_exit_mid if self.mock else p.exit_fill_price) or Decimal("0")
+                    for p in positions), Decimal("0"))
 
     def _system_alert(self, message, level=logging.WARNING):
         logger.log(level, "SYSTEM %s", message)
@@ -579,7 +700,8 @@ class WaveStrategyRunner:
             return
         positions = {key: ActivePosition.from_dict(d) for key, d in state.get("positions", {}).items()}
         if not self.strategy.restore(state):
-            held = self._overnight_keys() if self.overnight_holds else set()
+            held = (self._overnight_keys() if self.overnight_holds else set()) | {k for k in positions
+                                                                                  if is_sleeve_key(k)}
             failed = state.get("failed_closes", {})
             left = [p for key, p in positions.items() if (not p.is_closed or key in failed) and key not in held]
             if left:

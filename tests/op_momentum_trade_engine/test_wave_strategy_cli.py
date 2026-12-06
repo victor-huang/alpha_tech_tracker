@@ -145,6 +145,16 @@ class TestBuildWaveRunner:
         kwargs = runner_cls.call_args.kwargs
         assert (kwargs["drive_long_gate"], kwargs["drive_long_slots"]) == ("off", 2)
 
+    def test_passes_the_qqq_sleeve_to_the_runner(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+
+        wave_cli.build_wave_runner(_wave_args(config_file), execution_client=None, mock=True)
+        wave_cli.build_wave_runner(_wave_args(config_file, "--qqq-sleeve", "overnight"), execution_client=None,
+                                   mock=True)
+
+        assert [c.kwargs["qqq_sleeve_mode"] for c in runner_cls.call_args_list] == ["off", "overnight"]
+
     def test_the_drive_short_re_entry_is_on_unless_turned_off(self, config_file, mocker):
         runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")

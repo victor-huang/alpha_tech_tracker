@@ -54,7 +54,7 @@ Common to both modes:
 
 | Piece | Behaviour |
 |---|---|
-| Flags | `--qqq-sleeve off\|hold\|overnight` (default `off`), `--qqq-sleeve-size` (fraction of the balance for `hold`, default 0.4 = $8k of $20k), `--qqq-sleeve-limit-attempts` (default `--overnight-limit-attempts`) |
+| Flags | `--qqq-sleeve off\|hold\|overnight` (default `off`), `--qqq-sleeve-size` (fraction of the balance for `hold`, default 0.4 = $8k of $20k); the sleeve uses `--overnight-limit-attempts` |
 | Filter | at the close decision (~15:50, after the 15:45 bar): QQQ's latest price above the 200-day MA of the 199 previous daily closes plus that price, and above the close 10 sessions back (Finding 50's 15:55 rule, ~5 minutes earlier so the limit orders have time) |
 | Data | QQQ streamed as a non-traded ticker (bars only, no setups run on it); daily closes from the trend-filter loader |
 | Cash | the sleeve is outside the slots; the plan's free-balance check ignores it (it is sold down for a plan entry) |
@@ -84,9 +84,9 @@ Common to both modes:
 
 | # | Step | Status |
 |---|---|---|
-| D1 | Gate + drive long slots: `drive_gate.py`, slot weights, sizing, state, flags, alert + tests | done (uncommitted) |
-| D2 | Gate check: mock replay on the 2026-11-02..11 baseline with `--drive-long-gate picks`; gate values against a one-off recompute from the setup report | done (uncommitted): sums equal the setup report's drive long `eod` net % to the cent (baseline tickers 11-02..11, December picks 11-24..12-07, all on; the 5 bps cost had to be added); replay 18 two-slot drive longs, +$1,047 vs +$580, parity differs only on 11-03 where the five 2-slot drives filled the 10 slots (SNPS short, MRNA pullback skipped); harness `run --drive-long-gate` | 
-| D3 | QQQ sleeve `overnight`: QQQ stream, filter, buy at the close decision, sell from the open, state, broker check, CSV + tests | planned |
+| D1 | Gate + drive long slots: `drive_gate.py`, slot weights, sizing, state, flags, alert + tests | done (e1d3864) |
+| D2 | Gate check: mock replay on the 2026-11-02..11 baseline with `--drive-long-gate picks`; gate values against a one-off recompute from the setup report | done (e1d3864): sums equal the setup report's drive long `eod` net % to the cent (baseline tickers 11-02..11, December picks 11-24..12-07, all on; the 5 bps cost had to be added); replay 18 two-slot drive longs, +$1,047 vs +$580, parity differs only on 11-03 where the five 2-slot drives filled the 10 slots (SNPS short, MRNA pullback skipped); harness `run --drive-long-gate` | 
+| D3 | QQQ sleeve `overnight`: QQQ stream, filter, buy at the close decision, sell from the open, state, broker check, CSV + tests | done (uncommitted): `wave_strategy/qqq_sleeve.py`, `--qqq-sleeve off\|overnight`; the sleeve is a position keyed `QQQ\|qqq sleeve\|...` outside the slots; it reuses `--overnight-limit-attempts` (no separate flag); early-close days buy nothing; a config or short ticker QQQ is refused; filter off every session 10-30..12-04 on daily closes |
 | D4 | QQQ sleeve `hold`: target buy / top-up, filter-off sale, partial sells, sell-down after plan entries + tests | planned |
 | D5 | Harness: QQQ bars in the replay bundle (fetch if missing), `run --engine` with the new flags, a sleeve P&L line; replays | planned |
 | D6 | Docs: engine guide (options, sizing, the sleeve), this plan, recommendations 43 / 44 marked "in the engine" | planned |
