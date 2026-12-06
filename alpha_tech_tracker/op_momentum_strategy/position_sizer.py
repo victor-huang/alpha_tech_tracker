@@ -132,7 +132,10 @@ class PositionSizer:
         window_budget: Optional[Decimal] = None,
         mock: bool = False,
         fractional: bool = False,
+        max_overfill=None,
     ) -> tuple:
+        """max_overfill: round to the nearest whole share instead of down when that costs at most this fraction over
+        the budget (0.15 = 15%), so whole shares fill the budget on average; None rounds down."""
         account_buying_power = None
 
         if window_budget is not None:
@@ -159,6 +162,10 @@ class PositionSizer:
             return frac_shares, limit_price
 
         raw_shares = int(budget / mid)
+        if max_overfill:
+            nearest = int((budget / mid).quantize(_D("1"), rounding=ROUND_HALF_UP))
+            if nearest > raw_shares and nearest * mid <= budget * (1 + _D(str(max_overfill))):
+                raw_shares = nearest
         if raw_shares == 0 and window_budget is not None:
             raise InsufficientSlotBudgetError(
                 "Insufficient slot budget for %s stock: need $%.2f/share, slot=$%.2f"

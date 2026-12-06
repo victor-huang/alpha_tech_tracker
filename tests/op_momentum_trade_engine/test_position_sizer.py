@@ -1,8 +1,10 @@
+import pytest
+
 from alpha_tech_tracker.op_momentum_strategy.config import (
     MAX_CAPITAL_PERCENTAGE_PER_SYMBOL_IN_WINDOW,
     RANK_WEIGHTS,
 )
-from alpha_tech_tracker.op_momentum_strategy.position_sizer import PositionSizer
+from alpha_tech_tracker.op_momentum_strategy.position_sizer import InsufficientSlotBudgetError, PositionSizer
 
 from conftest import _D, _make_alpaca_client, _make_option_quote
 
@@ -327,6 +329,42 @@ class TestComputeStock:
 
         sizer = PositionSizer(client)
         shares, _ = sizer.compute_stock("NVDA", _D("100"), window_budget=_D("20000"))
+
+        assert shares == 2
+
+
+class TestComputeStockMaxOverfill:
+    def _shares(self, price, max_overfill=_D("0.15")):
+        sizer = PositionSizer(_make_alpaca_client())
+        shares, _ = sizer.compute_stock("MPC", _D(price), window_budget=_D("1000"), mock=True,
+                                        max_overfill=max_overfill)
+        return shares
+
+    def test_rounds_up_to_the_nearest_share_within_the_cap(self):
+        assert self._shares("378") == 3
+
+    def test_rounds_down_when_the_nearest_share_is_lower(self):
+        assert self._shares("150") == 7
+
+    def test_rounds_down_when_the_nearest_share_exceeds_the_cap(self):
+        assert self._shares("600") == 1
+
+    def test_buys_one_share_of_a_stock_priced_just_above_the_budget(self):
+        assert self._shares("1075") == 1
+
+    def test_raises_for_a_stock_priced_above_the_cap(self):
+        with pytest.raises(InsufficientSlotBudgetError):
+            self._shares("1200")
+
+    def test_no_overfill_rounds_down(self):
+        assert self._shares("378", max_overfill=None) == 2
+
+    def test_buying_power_still_caps_the_shares(self):
+        client = _make_alpaca_client()
+        client.get_accounts.return_value = {"buying_power": 800.0}
+        sizer = PositionSizer(client)
+
+        shares, _ = sizer.compute_stock("MPC", _D("378"), window_budget=_D("1000"), max_overfill=_D("0.15"))
 
         assert shares == 2
 

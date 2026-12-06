@@ -52,10 +52,10 @@ matched, the only differences the 10 known monitor-restart exits.
 | # | Step | Status |
 |---|---|---|
 | C0 | Paper test, Monday 2026-12-07 (user's OK given): 1-share limit buy at ~15:50 (a NYSE and a Nasdaq ticker), limit sells at 09:30:0x the next morning; fill times / prices vs the mid, the 15:55 close and the 09:30 open | planned |
-| C1 | Limit-only option in `place_stock_order` + tests | done (uncommitted) |
-| C2 | Runner: buy, hold, carry over, sell from the open, split sync, broker check, CLI flags, ticker carry over + tests | done (uncommitted) |
-| C3 | Harness: `run --engine --overnight-holds`, `parity --overnight` + tests; replays above | done (uncommitted) |
-| C4 | Docs: engine guide "Overnight holds", this plan | done (uncommitted) |
+| C1 | Limit-only option in `place_stock_order` + tests | done (1d1d0fc) |
+| C2 | Runner: buy, hold, carry over, sell from the open, split sync, broker check, CLI flags, ticker carry over + tests | done (1d1d0fc) |
+| C3 | Harness: `run --engine --overnight-holds`, `parity --overnight` + tests; replays above | done (1d1d0fc) |
+| C4 | Docs: engine guide "Overnight holds", this plan | done (1d1d0fc) |
 | C5 | Rollout (crontab, each with the user's OK) | after C0 |
 
 ## Rollout

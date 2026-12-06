@@ -62,6 +62,7 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 | `--wave-config` | `logs/wave_setup_monitor_config.json` | Tickers and setups (the monitor's config file) |
 | `--wave-balance` | 20000 | Capital the engine trades with |
 | `--wave-slots` | 10 | Most positions open at once; each trade gets balance / slots ($2,000) |
+| `--wave-max-overfill` | 0.15 | Round a trade to the nearest whole share when that costs at most this much over its slot (0 = always round down) |
 | `--wave-state-file` | `logs/wave_strategy_engine_state.json` | State for restarts and the overnight holds |
 | `--workers` | 0 | Setup evaluations inline (0) or in a process pool of N |
 | `--close-decision-bar` | 15:45 | Bar after which open trades get the close decision |
@@ -81,7 +82,11 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 ## How it trades
 
 - **Entries:** each BUY / SHORT intent of an intraday setup. Shares = $balance / slots ÷ price
-  (`PositionSizer.compute_stock`). Skipped (logged `WAVE skipped (...)`) when every slot is taken, when the balance
+  (`PositionSizer.compute_stock`), rounded to the nearest whole share when that costs at most `--wave-max-overfill`
+  (15%) over the slot, else rounded down: a $1,000 slot buys 3 × $378 ($1,134) instead of 2 ($756), and 1 × $1,075
+  instead of skipping it; a $1,200 stock is still skipped. Over-filling needs a free balance of a slot + 15%, so the
+  open positions never cost more than the balance; with most slots full an over-filled trade can leave the last slot
+  short of the balance (peak use was 8 of 10 slots in the replays). Skipped (logged `WAVE skipped (...)`) when every slot is taken, when the balance
   less the open positions' cost is below one slot, or when the broker's buying power is short.
 - **Exits:** the strategy's SELL / COVER intents (stop, target, give-back, close decision) close the position through
   `PositionMonitor._close_position`; the OR engine's own exit rules (hard stop arming, trailing MA, re-entry watchers)

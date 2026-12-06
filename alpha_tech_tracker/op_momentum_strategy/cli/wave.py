@@ -55,7 +55,8 @@ def build_wave_runner(args, execution_client, mock):
         short_gate=args.short_gate, short_tickers=(args.short_tickers or list(setups)) if short_setups else [],
         drive_trail=args.drive_trail, drive_reentry=args.drive_reentry, trend_filters=args.trend_filters,
         drive_short_reentry=not args.no_drive_short_reentry, overnight_holds=args.overnight_holds,
-        overnight_limit_attempts=args.overnight_limit_attempts, overnight_short_gate=args.overnight_short_gate)
+        overnight_limit_attempts=args.overnight_limit_attempts, overnight_short_gate=args.overnight_short_gate,
+        max_overfill=args.wave_max_overfill)
 
 
 def run_wave_strategy(args, execution_client, mock):

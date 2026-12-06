@@ -762,6 +762,9 @@ def _add_wave_arguments(parser):
     wave.add_argument("--wave-balance", type=float, default=20000,
                       help="Total balance; each trade gets balance / slots (default: 20000)")
     wave.add_argument("--wave-slots", type=int, default=10, help="Open positions at most (default: 10)")
+    wave.add_argument("--wave-max-overfill", type=float, default=0.15,
+                      help="Round a trade to the nearest whole share when that costs at most this fraction over its "
+                      "slot, else round down (default: 0.15; 0 = always round down)")
     wave.add_argument("--wave-state-file", default=WAVE_STATE, help=f"Default: {WAVE_STATE}")
     wave.add_argument("--workers", type=int, default=0,
                       help="Processes evaluating setups (default: 0 = in the main process)")

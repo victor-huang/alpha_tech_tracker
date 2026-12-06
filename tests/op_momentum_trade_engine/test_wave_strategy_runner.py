@@ -139,6 +139,36 @@ class TestEntries:
 
         assert runner.open_positions() == []
 
+    def test_rounds_to_the_nearest_share_up_to_the_overfill_cap(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, balance=10000, slots=10)
+
+        _enter(runner, _trade(entry=378.0))
+
+        assert runner.open_positions()[0].shares == 3
+
+    def test_buys_one_share_of_a_ticker_priced_just_above_the_slot(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, balance=10000, slots=10)
+
+        _enter(runner, _trade(entry=1075.0))
+
+        assert runner.open_positions()[0].shares == 1
+
+    def test_no_overfill_rounds_down(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, balance=10000, slots=10, max_overfill=0)
+
+        _enter(runner, _trade(entry=378.0))
+
+        assert runner.open_positions()[0].shares == 2
+
+    def test_rounds_down_when_the_free_balance_cannot_cover_an_overfill(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, tickers=("AMD", "APP"), balance=2000, slots=2)
+        _enter(runner, _trade(ticker="AMD", entry=10.0))
+        runner.open_positions()[0].entry_stock_price = Decimal("9.0")  # 100 shares cost 900, 1,100 free
+
+        _enter(runner, _trade(ticker="APP", entry=378.0))
+
+        assert runner.open_positions()[1].shares == 2
+
     def test_overnight_entries_are_not_traded(self, tmp_path, mocker):
         runner, _ = _runner(tmp_path, mocker)
 

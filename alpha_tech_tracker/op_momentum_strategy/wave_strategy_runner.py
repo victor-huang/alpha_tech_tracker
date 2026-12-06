@@ -67,6 +67,8 @@ WINDOW_LABEL = "WAVE"
 EXIT_REASONS = {STOP: "wave_stop", TARGET: "wave_target", BAR_CLOSE: "wave_giveback", MOC: "wave_close",
                 MOO: "wave_open"}
 DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS = 2
+# whole shares leave part of a slot idle on high-priced tickers: round to the nearest share up to this much over it
+DEFAULT_MAX_OVERFILL = 0.15
 CLOSE_LIMIT, OPEN_LIMIT = "close_limit", "open_limit"
 END_OF_DAY = "end_of_day"
 # price: the fill (the strategy's price in mock); signal_price: the strategy's price, which the monitor alerts
@@ -104,7 +106,8 @@ class WaveStrategyRunner:
                  trend_daily_loader=None, evaluate_fn=None, close_decision_bar=DEFAULT_CLOSE_DECISION_BAR,
                  short_setups=DEFAULT_SHORT_SETUPS, short_gate="qqq-ma50", short_tickers=None, drive_trail=False,
                  drive_reentry=False, trend_filters=(), drive_short_reentry=True, overnight_holds=False,
-                 overnight_limit_attempts=DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS, overnight_short_gate=None):
+                 overnight_limit_attempts=DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS, overnight_short_gate=None,
+                 max_overfill=DEFAULT_MAX_OVERFILL):
         if not mock and execution_client is None:
             raise ValueError("live execution needs an execution client")
         self.mock = mock
@@ -114,6 +117,7 @@ class WaveStrategyRunner:
         self.per_trade = self.balance / self.slots
         self.overnight_holds = overnight_holds
         self.overnight_limit_attempts = int(overnight_limit_attempts)
+        self.max_overfill = _D(str(max_overfill or 0))
         self.state_file = Path(state_file)
         self.trades_dir = Path(trades_dir)
         self.executor = executor or InlineExecutor()
@@ -288,8 +292,12 @@ class WaveStrategyRunner:
         if self.balance - open_cost < self.per_trade:
             return self._skip(intent, f"free balance ${self.balance - open_cost:,.0f} < ${self.per_trade:,.0f}")
         price = _D(str(intent.price))
+        # over-filling a slot only while the free balance covers it, so the open positions never cost more than it
+        free = self.balance - open_cost
+        overfill = self.max_overfill if free >= self.per_trade * (1 + self.max_overfill) else None
         try:
-            shares, _ = self.sizer.compute_stock(trade.ticker, price, window_budget=self.per_trade, mock=self.mock)
+            shares, _ = self.sizer.compute_stock(trade.ticker, price, window_budget=self.per_trade, mock=self.mock,
+                                                 max_overfill=overfill)
         except InsufficientSlotBudgetError as error:
             return self._skip(intent, str(error))
         except InsufficientBuyingPowerError as error:
