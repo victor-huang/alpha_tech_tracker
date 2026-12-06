@@ -238,8 +238,11 @@ planned; `overnight` is built:
   shares, the `--overnight-limit-attempts` limit orders and no market order. Early-close days buy nothing. CSV
   `QQQ`, setup `qqq sleeve`, `BUY`, order `close_limit`; alert `BUY QQQ x16 @ 690.12 | qqq sleeve, $11,300 free |
   QQQ 690.12, above ...`.
+  A QQQ bar older than the decision bar (a lagging feed) buys nothing and is alerted.
 - **Sell** from the next open with the holds: limit orders, then a market order (CSV `SELL`, `open_limit`); mock at
-  QQQ's first bar's open. The alert carries the P&L.
+  QQQ's first bar's open. The alert carries the P&L. It sells the shares the engine bought, not the broker's QQQ
+  count (no split adjustment), so other QQQ in the account is left alone. A sale that still failed is alerted at the
+  next start (`still open in the state file`) and QQQ stays in the broker check.
 - **Outside the plan:** the sleeve takes no slot and the plan's free-balance check ignores it. QQQ is streamed as a
   ticker without setups and never shorted; the engine refuses a config (or `--short-tickers`) with QQQ in it. A held
   sleeve carries over in the state file (QQQ is streamed for it even with the sleeve turned off), `BROKER NOT FLAT`

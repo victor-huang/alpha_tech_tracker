@@ -52,6 +52,14 @@ class TestSleeveHeld:
 
         assert not qqq_sleeve.sleeve_held(path)
 
+    def test_a_sleeve_whose_sale_failed_is_held(self, tmp_path):
+        path = self._state(tmp_path, {"QQQ|qqq sleeve|t": {"is_closed": True}})
+        state = json.loads(path.read_text())
+        state["failed_closes"] = {"QQQ|qqq sleeve|t": 1}
+        path.write_text(json.dumps(state))
+
+        assert qqq_sleeve.sleeve_held(path)
+
     def test_plan_positions_are_not_the_sleeve(self, tmp_path):
         path = self._state(tmp_path, {"AMD|drive long|t": {"is_closed": False}})
 

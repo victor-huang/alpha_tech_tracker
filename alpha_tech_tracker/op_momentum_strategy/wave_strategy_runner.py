@@ -188,6 +188,7 @@ class WaveStrategyRunner:
                 self.done["close"] = True
                 self.strategy.on_close_decision()
                 self._buy_sleeve()
+                self._save_state()
             if not self.mock and now.time() >= MARKET_OPEN:
                 self._sell_overnight_holds()
             if not self.done["final_retry"] and now.time() >= self._final_retry_at():
@@ -415,7 +416,8 @@ class WaveStrategyRunner:
             sleeve = is_sleeve_key(key)
             if pos.is_closed or (key not in overnight and not sleeve) or pos.entry_time.date() >= self.strategy.session:
                 continue
-            self._sync_overnight_shares(pos)
+            if not sleeve:
+                self._sync_overnight_shares(pos)
             action = "SELL" if sleeve else "SOLD" if pos.signal == "BULLISH" else "COVERED"
             self._close(pos, EXIT_REASONS[MOO], None, action, OPEN_LIMIT, setup=key.split("|")[1],
                         order_options=self._overnight_order_options(market_fallback=True))
@@ -458,6 +460,11 @@ class WaveStrategyRunner:
         price = self.strategy.last_close(SLEEVE_TICKER)
         if price is None:
             self._system_alert(f"QQQ SLEEVE not bought: no {SLEEVE_TICKER} bar today")
+            return
+        last_bar = self.strategy.bars[SLEEVE_TICKER].index[-1]
+        if last_bar.time() < self.strategy.close_decision_bar:
+            self._system_alert(f"QQQ SLEEVE not bought: {SLEEVE_TICKER}'s last bar is {last_bar:%H:%M}, before the "
+                               f"{self.strategy.close_decision_bar:%H:%M} decision bar")
             return
         on, why = qqq_sleeve.sleeve_rule(self.sleeve_closes, price)
         if not on:
@@ -700,9 +707,9 @@ class WaveStrategyRunner:
             return
         positions = {key: ActivePosition.from_dict(d) for key, d in state.get("positions", {}).items()}
         if not self.strategy.restore(state):
-            held = (self._overnight_keys() if self.overnight_holds else set()) | {k for k in positions
-                                                                                  if is_sleeve_key(k)}
             failed = state.get("failed_closes", {})
+            held = (self._overnight_keys() if self.overnight_holds else set()) | {
+                k for k in positions if is_sleeve_key(k) and k not in failed}
             left = [p for key, p in positions.items() if (not p.is_closed or key in failed) and key not in held]
             if left:
                 self._system_alert("positions from an earlier session are still open in the state file, check the "

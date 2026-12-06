@@ -934,6 +934,14 @@ class TestQqqSleeveBuy:
         assert _sleeve(runner) == []
         assert "QQQ SLEEVE not bought" in notes[-1]
 
+    def test_a_qqq_bar_before_the_decision_bar_is_alerted(self, tmp_path, mocker):
+        runner, notes = _sleeve_runner(tmp_path, mocker, qqq_bars=_bars({"2026-10-06 15:40": 500.0}))
+
+        runner._buy_sleeve()
+
+        assert _sleeve(runner) == []
+        assert "QQQ's last bar is 15:40, before the 15:45 decision bar" in notes[-1]
+
     def test_the_sleeve_is_bought_once(self, tmp_path, mocker):
         runner, _ = _sleeve_runner(tmp_path, mocker)
 
@@ -949,6 +957,15 @@ class TestQqqSleeveBuy:
         runner.tick()
 
         assert len(_sleeve(runner)) == 1
+
+    def test_the_close_decision_saves_the_sleeve_at_once(self, tmp_path, mocker):
+        runner, _ = _sleeve_runner(tmp_path, mocker)
+        mocker.patch.object(runner.feed, "watchdog")
+
+        runner.tick()
+
+        state = json.loads((tmp_path / "state.json").read_text())
+        assert (state["done"]["close"], [k.split("|")[1] for k in state["positions"]]) == (True, ["qqq sleeve"])
 
     def test_the_sleeve_takes_no_slot(self, tmp_path, mocker):
         runner, _ = _sleeve_runner(tmp_path, mocker, balance=10000, slots=10)
@@ -1021,6 +1038,33 @@ class TestQqqSleeveSell:
         assert close.call_args.kwargs["order_options"] == {"limit_attempts": 2, "market_fallback": True}
         row = _rows(tmp_path)[-1]
         assert (row["setup"], row["action"], row["order"]) == ("qqq sleeve", "SELL", "open_limit")
+
+    def test_a_live_sale_ignores_qqq_the_engine_did_not_buy(self, tmp_path, mocker):
+        runner, notes = _carried_sleeve(tmp_path, mocker, live=True)
+        runner.client.get_open_positions.return_value = {"QQQ": {"qty": 100.0}}
+        _close_outcomes(mocker, runner, [True])
+        mocker.patch.object(runner.feed, "watchdog")
+
+        runner.tick()
+
+        assert _sleeve(runner)[0].shares == 40
+        assert not any("SHARES CHANGED" in n for n in notes)
+
+    def test_a_failed_sale_is_alerted_on_the_next_session(self, tmp_path, mocker):
+        runner, _ = _carried_sleeve(tmp_path, mocker, live=True)
+        _close_outcomes(mocker, runner, [False])
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.tick()
+        runner._save_state()
+        state = json.loads((tmp_path / "state.json").read_text())
+        state["session"] = "2026-10-05"
+        (tmp_path / "state.json").write_text(json.dumps(state))
+        later, notes = _sleeve_runner(tmp_path, mocker, qqq_bars=_bars({}), now="2026-10-06 09:31")
+
+        later._load_state()
+
+        assert _sleeve(later) == []
+        assert "still open in the state file, check the broker: QQQ x40" in notes[-1]
 
     def test_the_broker_check_expects_the_sleeve(self, tmp_path, mocker):
         runner, notes = _carried_sleeve(tmp_path, mocker, live=True)

@@ -34,10 +34,12 @@ def is_sleeve_key(key):
 
 
 def sleeve_held(state_file):
-    """True when the state file has a sleeve position still open (QQQ must be streamed to sell it)."""
+    """True when the state file has a sleeve position still open or whose sale failed (QQQ is streamed and checked
+    at the broker for it)."""
     try:
         state = json.loads(Path(state_file).read_text())
     except (OSError, ValueError):
         return False
-    return any(is_sleeve_key(key) and not pos.get("is_closed", False)
+    failed = state.get("failed_closes", {})
+    return any(is_sleeve_key(key) and (not pos.get("is_closed", False) or key in failed)
                for key, pos in state.get("positions", {}).items())
