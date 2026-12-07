@@ -3,6 +3,9 @@
 Written 2026-12-06. Follows `WAVE_ENGINE_OVERNIGHT_PLAN.md`. Builds the ticker-tuning doc's recommendations 43 and
 44 (Findings 49 and 50) into the wave strategy engine (`op_momentum_trade_engine --strategy wave-setups`).
 
+**Status (2026-12-06):** the gate (`--drive-long-gate`) and the overnight QQQ sleeve (`--qqq-sleeve overnight`) are in
+the engine and the replay harness, off by default; the `hold` sleeve (D4) is paused; paper (D7) is next.
+
 ## Goal
 
 The plan has only ~$9–11k of $20k at work on an average day. Put the idle part to work in two ways:
@@ -89,7 +92,7 @@ Common to both modes:
 | D3 | QQQ sleeve `overnight`: QQQ stream, filter, buy at the close decision, sell from the open, state, broker check, CSV + tests | done (f03106c, review fixes 5ab6848): `wave_strategy/qqq_sleeve.py`, `--qqq-sleeve off\|overnight`; the sleeve is a position keyed `QQQ\|qqq sleeve\|...` outside the slots; it reuses `--overnight-limit-attempts` (no separate flag); early-close days buy nothing; a config or short ticker QQQ is refused; filter off every session 10-30..12-04 on daily closes |
 | D4 | QQQ sleeve `hold`: target buy / top-up, filter-off sale, partial sells, sell-down after plan entries + tests | paused (user, 2026-12-06): not needed for now |
 | D5 | Harness: QQQ bars in the replay bundle (fetch if missing), `run --engine` with the new flags, a sleeve P&L line; replays | done (uncommitted): `run --engine --qqq-sleeve overnight`, an `engine P&L: plan / qqq sleeve` line, `parity` leaves the sleeve out; a bundle without QQQ is refused (re-fetch; `fetch` adds QQQ by default) rather than fetched. Replay 2026-10-06..16: 6 sleeve buys / sales equal a recompute from the bars to the cent, sleeve −$445.93, plan +$756.74, parity 78 / 78 with and without the sleeve |
-| D6 | Docs: engine guide (options, sizing, the sleeve), this plan, recommendations 43 / 44 marked "in the engine" | planned |
+| D6 | Docs: engine guide (options, sizing, the sleeve), this plan, recommendations 43 / 44 marked "in the engine" | done (uncommitted) |
 | D7 | Paper (each crontab change with the user's OK): gate first, then the sleeve | after D2 / D5 |
 
 ## Rollout
@@ -97,8 +100,9 @@ Common to both modes:
 1. Deploy (push): nothing changes without the flags.
 2. Paper: add `--drive-long-gate picks` to the 04:00 paper line; check the daily alert and the 2-slot entries against
    the research rule for a week or two.
-3. Paper: add `--qqq-sleeve hold` (or `overnight`); check the evening buys, the sell-downs and the broker holdings
-   each day.
+3. Paper: add `--qqq-sleeve overnight` (`hold` once D4 is built); check the evening buys, the morning sales and the
+   broker holdings each day. The filter has been off since 2026-10-30 (QQQ below its 200-day MA), so expect alerts
+   only until QQQ recovers.
 4. Live after the intraday engine is live and both paper runs are clean.
 
 ## Risks and open points

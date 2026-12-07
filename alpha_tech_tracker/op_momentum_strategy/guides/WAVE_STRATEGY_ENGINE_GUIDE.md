@@ -233,8 +233,8 @@ With `--overnight-holds` the engine trades the config's overnight setups (and th
 ## QQQ sleeve (`--qqq-sleeve`)
 
 Finding 50 / recommendation 44: the plan's idle cash in QQQ while QQQ trends up. Assumes a margin account
-(`dev/active/WAVE_ENGINE_IDLE_CASH_PLAN.md`). The `hold` mode (held through the day, sold down for plan entries) is
-planned; `overnight` is built:
+(`dev/active/WAVE_ENGINE_IDLE_CASH_PLAN.md`). `overnight` is built; the `hold` mode (an $8,000 sleeve held through
+the day, sold down for plan entries) is paused:
 
 - **Filter** at the close decision (~15:50, after the 15:45 bar): QQQ's latest price above the 200-day MA of the 199
   previous daily closes plus that price, and above the close 10 sessions back (Finding 50's 15:55 rule, ~5 minutes

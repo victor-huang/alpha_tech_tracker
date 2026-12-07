@@ -3176,15 +3176,19 @@ sleeve or holding the Mag 7 looks better only with hindsight.
 43. **Fill idle slots only with a gated 2× drive long (Finding 49, Nov 26 2026):** in a cash account, size the opening
     drive long at $4,000 (two slots) when this month's picks' drive long net % over the last 21 sessions (15 is about
     as good) is above zero; keep the drive short and every other trade at $2,000. Expect about +$5–7k over nine years
-    at a slightly deeper drawdown, not a better return per dollar at work; don't stack it on full 3×/2× margin. Not
-    applied; the monitor and the wave strategy engine would need the gate and two-slot sizing.
+    at a slightly deeper drawdown, not a better return per dollar at work; don't stack it on full 3×/2× margin. In the
+    wave strategy engine since Dec 6 2026 (`--drive-long-gate picks`, `--drive-long-slots 2`, off by default; the gate
+    equals the setup report's drive long net % to the cent); not on paper or live yet. See
+    `guides/WAVE_STRATEGY_ENGINE_GUIDE.md` and `dev/active/WAVE_ENGINE_IDLE_CASH_PLAN.md`.
 
 44. **Hold idle cash in QQQ while it trends up (Finding 50, Nov 26 2026):** beside recommendation 43, keep an $8,000
     QQQ sleeve from 15:55 to 15:55 while the 15:55 price is above QQQ's 200-day MA and above the close 10 sessions
     back; when a plan entry needs the cash, sell just enough QQQ at that bar and buy back at 15:55. Simpler
     alternative: QQQ from 15:55 to the next open with the cash free at 15:55, same filter. The rest of the idle cash
     in T-bills. With margin, 2× intraday / 2× overnight and a $16,000 sleeve; not the full 3×. Keep QQQ rather
-    than a Mag 7 basket. Not applied; it needs a QQQ sleeve in the engine (or a manual order at 15:55).
+    than a Mag 7 basket. The simpler alternative is in the wave strategy engine since Dec 6 2026 (`--qqq-sleeve
+    overnight`, off by default, margin account assumed; decided at the close decision, ~15:50, from the 15:45 bar);
+    the $8,000 sleeve with the sell-down is planned but paused. Not on paper or live yet.
 
 ## Reproduction
 
