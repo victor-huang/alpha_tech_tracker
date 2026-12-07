@@ -173,6 +173,11 @@ $M run --engine --bundle $B/bundle --out $OUT/engine -- --short-setups drive --s
 $M parity $OUT/prod $OUT/engine
 ```
 
+A new bundle (`$M fetch --config ... --start ... --end ... --bundle DIR`) has no cached evaluations: run
+`$M warm --bundle DIR --workers 14` first (parallel; ~8 min per session single-process otherwise). An engine run
+prints `engine P&L: plan $..., qqq sleeve $...`; `run --engine --qqq-sleeve overnight` needs QQQ's 5-min and daily
+bars in the bundle (`fetch` adds QQQ by default), and `parity` leaves the sleeve's rows out.
+
 On the 2026-11-02..11 baseline every monitor entry / exit was traded (prod flags 140 / 140 rows; all options on
 132 / 132, plus 10 exits the monitor drops after a mid-session restart). With overnight holds (2026-12-05): without
 the trend filter (so the holds fire) 222 / 222 rows, 44 holds bought and 38 sold (6 still held after the last
@@ -248,7 +253,10 @@ planned; `overnight` is built:
   sleeve carries over in the state file (QQQ is streamed for it even with the sleeve turned off), `BROKER NOT FLAT`
   expects its shares, and the close summary adds `| qqq sleeve $+...`.
 - **Check (2026-12-06):** on QQQ's daily closes the filter has been off every session since 10-30 (QQQ below its
-  200-day MA, ~685, or down over 10 sessions).
+  200-day MA, ~685, or down over 10 sessions). Mock replay of 2026-10-06..16 (the baseline tickers, prod flags):
+  filter on 10-06..13, off from 10-14; 6 buys of 26 shares at the 15:45 close with $20,000 free, each sold at the
+  next 09:30 open, sleeve −$445.93 (a falling week) beside the plan's +$756.74; every buy, sale and P&L equals a
+  recompute from the bundle's bars, and parity with the monitor still matches (78 / 78 rows).
 
 Not built yet: TradeStation execution, protective stop orders at the broker.
 

@@ -286,3 +286,41 @@ class TestEngineReplay:
         state = json.loads((out / f"state_{SESSION}.json").read_text())
         assert state["positions"] == {}
         enable.assert_called_once()
+
+    def test_the_qqq_sleeve_is_bought_and_carried_in_the_state(self, tmp_path, config, no_signals):
+        engine = replay.SimpleNamespace(balance=20000, slots=10, overnight_holds=False, qqq_sleeve="overnight")
+
+        out = replay.run_replay(_bundle(), [SESSION], ["--config", str(config), "--no-short-setups"], tmp_path / "out",
+                                engine=engine)
+
+        state = json.loads((out / f"state_{SESSION}.json").read_text())
+        assert [key.split("|")[:2] for key in state["positions"]] == [["QQQ", "qqq sleeve"]]
+
+    def test_the_qqq_sleeve_needs_qqq_in_the_bundle(self, tmp_path, config):
+        bundle = _bundle()
+        del bundle.bars["QQQ"]
+        engine = replay.SimpleNamespace(balance=20000, slots=10, overnight_holds=False, qqq_sleeve="overnight")
+
+        with pytest.raises(ValueError, match="no QQQ 5-min bars"):
+            replay.run_replay(bundle, [SESSION], ["--config", str(config)], tmp_path / "out", engine=engine)
+
+
+class TestEngineParityWithQqqSleeve:
+    def test_leaves_the_sleeve_out(self, tmp_path):
+        _write_csv(tmp_path / "monitor" / "wave_setup_alerts_2026-11-11.csv", MONITOR_HEADER, [])
+        _write_csv(tmp_path / "engine" / "wave_strategy_engine_trades_2026-11-11.csv", ENGINE_HEADER, [
+            ["2026-11-11T15:50:31", "QQQ", "qqq sleeve", "BUY", "600.0000", "33", "close_limit", ""],
+        ])
+
+        assert replay.engine_parity(tmp_path / "monitor", tmp_path / "engine") == ([], 0, 0)
+
+
+class TestEnginePnl:
+    def test_splits_the_plan_and_the_sleeve(self, tmp_path):
+        _write_csv(tmp_path / "wave_strategy_engine_trades_2026-11-11.csv", ENGINE_HEADER, [
+            ["2026-11-11T09:35:02", "AMD", "drive long", "BUY", "100.5000", "19", "bar_close", ""],
+            ["2026-11-11T09:40:02", "AMD", "drive long", "SOLD", "99.0000", "19", "stop", "-28.50"],
+            ["2026-11-11T09:30:04", "QQQ", "qqq sleeve", "SELL", "605.0000", "33", "open_limit", "165.00"],
+        ])
+
+        assert replay.engine_pnl(tmp_path) == (-28.5, 165.0)

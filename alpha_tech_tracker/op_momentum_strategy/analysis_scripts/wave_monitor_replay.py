@@ -61,6 +61,7 @@ import pandas as pd
 from alpha_tech_tracker.op_momentum_strategy import wave_setup_monitor as wsm
 from alpha_tech_tracker.op_momentum_strategy.config import disable_notifications, enable_notifications
 from alpha_tech_tracker.op_momentum_strategy.short_setups import GATE_TICKER
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.qqq_sleeve import SLEEVE_SETUP, SLEEVE_TICKER
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import RETRY, WaveStrategyRunner
 
 logger = logging.getLogger(__name__)
@@ -415,7 +416,8 @@ def build_runner(args, bundle, clock, client, out_dir, notify, evaluate, engine)
         drive_short_reentry=not args.no_drive_short_reentry, overnight_holds=engine.overnight_holds,
         overnight_short_gate=args.overnight_short_gate, drive_long_gate=getattr(engine, "drive_long_gate", "off"),
         drive_long_gate_sessions=getattr(engine, "drive_long_gate_sessions", 21),
-        drive_long_slots=getattr(engine, "drive_long_slots", 2))
+        drive_long_slots=getattr(engine, "drive_long_slots", 2),
+        qqq_sleeve_mode=getattr(engine, "qqq_sleeve", "off"))
 
 
 def run_replay(bundle, sessions, monitor_argv, out_dir, restarts=(), start_time=DEFAULT_START_TIME, cache=None,
@@ -423,6 +425,12 @@ def run_replay(bundle, sessions, monitor_argv, out_dir, restarts=(), start_time=
     """Replay `sessions` in order through fresh monitors sharing one state file; returns the output folder.
 
     `engine` (balance, slots) replays the trade engine's wave runner instead of the monitor."""
+    if engine is not None and getattr(engine, "qqq_sleeve", "off") != "off":
+        missing = [kind for kind, data in (("5-min", bundle.bars), ("daily", bundle.daily))
+                   if SLEEVE_TICKER not in data]
+        if missing:
+            raise ValueError(f"the bundle has no {SLEEVE_TICKER} {' / '.join(missing)} bars for the QQQ sleeve; "
+                             f"fetch it again with --extra-tickers {SLEEVE_TICKER}")
     out_dir = Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -487,12 +495,13 @@ OVERNIGHT_EXITS = {"SELL": "SOLD", "COVER": "COVERED"}
 
 
 def _trade_rows(path, overnight=False):
-    """(session, ticker, setup, action, price) per entry / exit. Overnight rows only with `overnight`: the entries at
+    """(session, ticker, setup, action, price) per entry / exit; the QQQ sleeve is the engine's own (no monitor
+    alert), left out. Overnight rows only with `overnight`: the entries at
     their price, the exits as SOLD / COVERED without a price (the monitor's 09:25 SELL alert has none and a live
     engine sells at its fill), the monitor's unpriced 09:25 alerts dropped in favour of its SOLD rows."""
     with open(path, newline="") as handle:
         for row in csv.DictReader(handle):
-            if row["action"] not in TRADE_ACTIONS or row.get("order") == RETRY:
+            if row["action"] not in TRADE_ACTIONS or row.get("order") == RETRY or row["setup"] == SLEEVE_SETUP:
                 continue
             if "overnight" in row["setup"]:
                 if not overnight or (row["action"] in OVERNIGHT_EXITS and not row["price"]):
@@ -515,6 +524,21 @@ def engine_parity(monitor_dir, engine_dir, overnight=False):
     problems = [f"only in the monitor: {r}" for r in monitor if r not in engine]
     problems += [f"only in the engine: {r}" for r in engine if r not in monitor]
     return problems, len(monitor), len(engine)
+
+
+def engine_pnl(engine_dir):
+    """(plan P&L, QQQ sleeve P&L) summed over an engine run's trades CSVs."""
+    plan = sleeve = 0.0
+    for path in sorted(Path(engine_dir).glob("wave_strategy_engine_trades_*.csv")):
+        with open(path, newline="") as handle:
+            for row in csv.DictReader(handle):
+                if not row.get("pnl"):
+                    continue
+                if row["setup"] == SLEEVE_SETUP:
+                    sleeve += float(row["pnl"])
+                else:
+                    plan += float(row["pnl"])
+    return plan, sleeve
 
 
 # ---------------------------------------------------------------------------
@@ -567,6 +591,8 @@ def parse_args(argv=None):
                      "which may be shorter than the sessions asked for)")
     run.add_argument("--drive-long-gate-sessions", type=int, default=21)
     run.add_argument("--drive-long-slots", type=int, default=2)
+    run.add_argument("--qqq-sleeve", choices=["off", "overnight"], default="off",
+                     help="Engine: idle cash in QQQ while it trends up (needs QQQ in the bundle)")
     compare = sub.add_parser("compare", help="Byte-compare two replay output folders")
     compare.add_argument("left")
     compare.add_argument("right")
@@ -616,12 +642,17 @@ def main(argv=None):
     engine = SimpleNamespace(balance=args.balance, slots=args.slots, overnight_holds=args.overnight_holds,
                              drive_long_gate=args.drive_long_gate,
                              drive_long_gate_sessions=args.drive_long_gate_sessions,
-                             drive_long_slots=args.drive_long_slots) if args.engine else None
+                             drive_long_slots=args.drive_long_slots,
+                             qqq_sleeve=args.qqq_sleeve) if args.engine else None
     out = run_replay(Bundle.load(bundle_dir), sessions, monitor_argv, args.out, restarts, cache=cache, engine=engine)
     pattern = "wave_strategy_engine_trades_*.csv" if args.engine else "wave_setup_alerts_*.csv"
     alerts = sum(max(0, len(p.read_text().splitlines()) - 1) for p in out.glob(pattern))
     cached = f"; evaluation cache {cache.hits} hits, {cache.misses} misses" if cache is not None else ""
     print(f"{len(sessions)} sessions replayed, {alerts} alert rows -> {out}{cached}")
+    if args.engine:
+        plan, sleeve = engine_pnl(out)
+        sleeve_text = f", {SLEEVE_SETUP} ${sleeve:+,.2f}" if args.qqq_sleeve != "off" else ""
+        print(f"engine P&L: plan ${plan:+,.2f}{sleeve_text}")
 
 
 if __name__ == "__main__":
