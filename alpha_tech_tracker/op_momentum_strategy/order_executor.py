@@ -37,8 +37,15 @@ _ENTRY_ORDER_ACTIONS = frozenset({"SELL_SHORT", "BUY_OPEN"})
 # order leaves them, so the next order waits (other brokers report "open" and keep the old behaviour)
 _WORKING_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_filled", "pending_cancel",
                                "pending_replace", "accepted_for_bidding", "held"})
-_CANCEL_SETTLE_POLLS = 10
+_CANCEL_SETTLE_POLLS = 60
 _CANCEL_SETTLE_SECONDS = 0.5
+# Alpaca (paper at least) can hold an order 2-20 s before routing it at the open and around the close; a step's fill
+# wait starts once it is routed
+_ROUTE_WAIT_POLLS = 60
+_ROUTE_WAIT_SECONDS = 0.5
+# 2 s checks of an entry's market order before it is cancelled (an exit's stays working)
+_ENTRY_MARKET_FILL_POLLS = 15
+_EXIT_MARKET_FILL_POLLS = 3
 
 
 def _shrink_shares_for_insufficient_buying_power(
@@ -762,6 +769,8 @@ def place_stock_order(
       Step 2: cancel unfilled -> re-fetch quote -> limit at ask (buy) or bid (sell).
               Up to 3 attempts, 10s each.
       Step 3: cancel unfilled -> market order.
+    Each step's wait starts once the broker has routed the order (Alpaca holds some for seconds at the open), and a
+    cancelled order is waited on until the broker has finished it.
     order_action: "BUY_OPEN", "SELL_CLOSE", "SELL_SHORT", or "BUY_COVER"
       BUY_OPEN   — buy to open a long position
       SELL_CLOSE — sell to close a long position
@@ -907,6 +916,25 @@ def place_stock_order(
                 partial, _shares_remaining[0], order_id,
             )
 
+    def _wait_until_routed(placed_order: dict):
+        """A placement response with submitted_at None (Alpaca) is waited on until the broker has routed the order."""
+        if "submitted_at" not in placed_order or placed_order.get("submitted_at") is not None:
+            return
+        order_id = placed_order.get("order_id")
+        for poll in range(_ROUTE_WAIT_POLLS):
+            try:
+                status = client.order_status(order_id)
+            except Exception:
+                return
+            if status.get("submitted_at") is not None or status.get("status") not in _WORKING_STATUSES:
+                if poll:
+                    logger.info("STOCK FILL_ESC %s %s: order %s routed after %.1fs", order_action, ticker, order_id,
+                                poll * _ROUTE_WAIT_SECONDS)
+                return
+            time.sleep(_ROUTE_WAIT_SECONDS)
+        logger.warning("STOCK FILL_ESC %s %s: order %s not routed after %ds", order_action, ticker, order_id,
+                       _ROUTE_WAIT_POLLS * _ROUTE_WAIT_SECONDS)
+
     def _cancel_and_settle(order_id: str, step: str, attempt: int, filled_seen: int) -> bool:
         """Cancel the order and wait until the broker has finished it, absorbing fills that landed meanwhile. False
         when it is still working: another order could then double the position or find the shares held."""
@@ -987,6 +1015,7 @@ def place_stock_order(
         order_id = order.get("order_id")
         placed[0] += 1
         logger.info("STOCK FILL_ESC step1 attempt=%d order placed: id=%s", attempt, order_id)
+        _wait_until_routed(order)
 
         time.sleep(2)
         fill_status, filled_qty = _check_fill_status(order_id)
@@ -1051,6 +1080,7 @@ def place_stock_order(
 
         order_id = order.get("order_id")
         logger.info("STOCK FILL_ESC step2 attempt=%d order placed: id=%s", attempt, order_id)
+        _wait_until_routed(order)
 
         time.sleep(10)
         fill_status, filled_qty = _check_fill_status(order_id)
@@ -1080,6 +1110,7 @@ def place_stock_order(
     order = _place_market()
     order_id = order.get("order_id")
     logger.info("STOCK FILL_ESC step3 market order placed: id=%s", order_id)
+    _wait_until_routed(order)
     # Market orders fill asynchronously — the placement response above has no
     # real fill data yet. Poll for the actual outcome instead of assuming a
     # full fill: blindly crediting _total_filled_qty here previously let a
@@ -1090,7 +1121,7 @@ def place_stock_order(
     # what actually filled rather than retrying further.
     fill_status = None
     filled_qty = 0
-    for _ in range(3):
+    for _ in range(_EXIT_MARKET_FILL_POLLS if is_exit else _ENTRY_MARKET_FILL_POLLS):
         time.sleep(2)
         fill_status, filled_qty = _check_fill_status(order_id)
         if fill_status is not False:

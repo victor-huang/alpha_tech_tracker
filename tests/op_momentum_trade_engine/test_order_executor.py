@@ -3375,3 +3375,75 @@ class TestPlaceStockOrderAvgFillPrice:
         result = self._place(client)
 
         assert result["avg_fill_price"] is None
+
+
+class TestPlaceStockOrderSlowRouting:
+    """Real-world failure (paper, 2026-12-07 09:35): Alpaca routed the orders 7-14 s after placing them, so each step
+    was cancelled before it reached the market and the cancel took longer than the settle wait; the escalation stopped
+    and the HPE, MPC and VLO drive longs were never bought."""
+
+    def _client(self, statuses_by_order, placed_submitted_at=None):
+        client = _make_stock_client(bid=44.52, ask=44.60)
+        ids = iter(["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8"])
+        client.place_stock_order.side_effect = lambda **kwargs: {
+            "order_id": next(ids), "status": "accepted", "submitted_at": placed_submitted_at}
+
+        def order_status(order_id):
+            queue = statuses_by_order.get(order_id, [{"status": "new", "filled_qty": 0, "submitted_at": "t"}])
+            return queue.pop(0) if len(queue) > 1 else queue[0]
+
+        client.order_status.side_effect = order_status
+        return client
+
+    def _place(self, client, action="BUY_OPEN"):
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            return place_stock_order(client=client, ticker="HPE", shares=45, order_action=action)
+
+    def test_the_step_waits_for_the_order_to_be_routed(self):
+        queued = {"status": "accepted", "filled_qty": 0, "submitted_at": None}
+        client = self._client({"o1": [queued] * 10 + [{"status": "filled", "filled_qty": 45, "submitted_at": "t"}]})
+
+        result = self._place(client)
+
+        assert (result["total_filled_qty"], client.cancel_order.call_count) == (45, 0)
+
+    def test_an_order_routed_on_placement_is_not_waited_on(self):
+        client = self._client({"o1": [{"status": "filled", "filled_qty": 45, "submitted_at": "t"}]},
+                              placed_submitted_at="t")
+
+        self._place(client)
+
+        assert client.order_status.call_count == 1
+
+    def test_a_cancel_that_settles_after_10_seconds_goes_on_escalating(self):
+        client = self._client({
+            "o1": [{"status": "new", "filled_qty": 0, "submitted_at": "t"}] * 2
+            + [{"status": "pending_cancel", "filled_qty": 0, "submitted_at": "t"}] * 20
+            + [{"status": "canceled", "filled_qty": 0, "submitted_at": "t"}],
+            "o2": [{"status": "filled", "filled_qty": 45, "submitted_at": "t"}],
+        })
+
+        result = self._place(client)
+
+        assert (client.place_stock_order.call_count, result["total_filled_qty"]) == (2, 45)
+
+    def test_an_entry_market_order_has_30_seconds_to_fill(self):
+        client = _make_stock_client(bid=99.9, ask=100.1)
+        ids = iter(range(100))
+        client.place_stock_order.side_effect = lambda **kwargs: {
+            "order_id": f"{kwargs['order_type']}-{next(ids)}", "status": "new"}
+        market_checks = []
+
+        def order_status(order_id):
+            if order_id.startswith("LIMIT"):
+                return {"status": "canceled", "filled_qty": 0}
+            market_checks.append(order_id)
+            return {"status": "filled" if len(market_checks) >= 10 else "new",
+                    "filled_qty": 10 if len(market_checks) >= 10 else 0}
+
+        client.order_status.side_effect = order_status
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            result = place_stock_order(client=client, ticker="VLO", shares=10, order_action="BUY_OPEN")
+
+        assert result["total_filled_qty"] == 10
+        assert not any(c.args[0].startswith("MARKET") for c in client.cancel_order.call_args_list)

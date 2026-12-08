@@ -330,7 +330,7 @@ class WaveStrategyRunner:
                 self.drive_long_gate, picks, self.strategy.session,
                 lambda tickers, start, end: self.feed.history("warmup", tickers, start, end),
                 self.drive_long_gate_sessions, self.drive_long_slots)
-        self._notify(self.drive_gate.message)
+        self._system_alert(self.drive_gate.message, logging.INFO)
 
     def _slots_wanted(self, trade, overnight):
         if overnight or trade.signal != drive_gate.DRIVE_LONG_SIGNAL or not (self.drive_gate and self.drive_gate.on):

@@ -102,8 +102,10 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
   sold only part of the shares counts as failed (the retry sells what the broker still holds), unless an order is
   still working (`PARTIAL CLOSE ... still working`: check it fills). An exit's market order is never cancelled.
 - **Fills:** an entry tracks the shares the broker filled and its average fill price over the escalation's orders.
-  A cancelled step of the fill escalation is waited on until Alpaca has finished it (it can still fill, and it holds
-  its shares), so the next step never doubles the position. A limit-only order (the overnight buy, the sleeve) never
+  A cancelled step of the fill escalation is waited on (up to 30 s) until Alpaca has finished it (it can still fill,
+  and it holds its shares), so the next step never doubles the position. At the open and around the close Alpaca
+  paper routes orders 2-20 s after they are placed (2026-12-07: every 09:35 drive long was lost to it), so each
+  step's fill wait starts once the order is routed, and an entry's market order has 30 s to fill. A limit-only order (the overnight buy, the sleeve) never
   falls back to a market order, not even when the quote fails. Before the open and after the close the engine checks the broker holds none of
   its tickers beyond the closes it knows failed, and alerts `BROKER NOT FLAT` otherwise.
 - **Errors:** live, an unexpected error in a bar or a tick is logged and alerted once per place (`ENGINE ERROR in

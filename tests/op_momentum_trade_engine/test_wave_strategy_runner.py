@@ -857,6 +857,13 @@ class TestDriveLongSlots:
 
         assert second._slots_wanted(_drive(), overnight=False) == 1
 
+    def test_the_gate_decision_is_logged(self, tmp_path, mocker, caplog):
+        caplog.set_level("INFO")
+
+        _gated_runner(tmp_path, mocker)
+
+        assert "SYSTEM drive long 2 slots: ON (gate always)" in caplog.text
+
     def test_the_gate_decision_is_notified(self, tmp_path, mocker):
         _, notes = _gated_runner(tmp_path, mocker)
 
