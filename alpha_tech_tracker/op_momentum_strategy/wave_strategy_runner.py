@@ -101,6 +101,10 @@ class _LatestBars:
                          name=bars.index[-1])
 
 
+def _positive(value):
+    return isinstance(value, (int, float, str, Decimal)) and float(value) > 0
+
+
 class WaveStrategyRunner:
     def __init__(self, setups_by_ticker, market_data_client, execution_client=None, mock=True,
                  balance=DEFAULT_BALANCE, slots=DEFAULT_SLOTS, state_file=DEFAULT_STATE, trades_dir=_LOG_DIR,
@@ -129,6 +133,7 @@ class WaveStrategyRunner:
         self.slot_weights = {}
         self.qqq_sleeve = qqq_sleeve_mode
         self.sleeve_closes = []
+        self.errors_alerted = set()
         setups_by_ticker, short_tickers = self._with_sleeve_ticker(setups_by_ticker, short_tickers, state_file)
         self.state_file = Path(state_file)
         self.trades_dir = Path(trades_dir)
@@ -234,7 +239,10 @@ class WaveStrategyRunner:
         session_over = False
         try:
             while self.now().time() < self.strategy.session_end:
-                self.tick()
+                try:
+                    self.tick()
+                except Exception:
+                    self._unexpected_error("tick")
                 time_module.sleep(poll_seconds)
             session_over = True
         finally:
@@ -245,6 +253,22 @@ class WaveStrategyRunner:
     # --- bars ------------------------------------------------------------
 
     def _on_bar(self, ticker, bar):
+        try:
+            self._handle_bar(ticker, bar)
+        except Exception:
+            self._unexpected_error(f"{ticker} bar")
+
+    def _unexpected_error(self, where):
+        """Live: an unexpected error is logged and alerted (once per place) and the session goes on, so the open
+        positions are still managed and closed. Mock (replay, tests) raises it."""
+        if self.mock:
+            raise
+        logger.exception("WAVE unexpected error in %s", where)
+        if where not in self.errors_alerted:
+            self.errors_alerted.add(where)
+            self._system_alert(f"ENGINE ERROR in {where}, the session goes on; check the log")
+
+    def _handle_bar(self, ticker, bar):
         if not self.strategy.add_bar(ticker, bar):
             return
         logger.info("5-min %-6s %s O=%.2f H=%.2f L=%.2f C=%.2f (%d min)", ticker, f"{bar['time']:%H:%M}",
@@ -587,12 +611,13 @@ class WaveStrategyRunner:
                          pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
 
     def _fill_price(self, order):
-        """The broker's average fill price of the order: the placement response comes back before the fill."""
-        for source in (order, self._order_status(order.get("order_id"))):
-            value = source.get("filled_avg_price")
-            if isinstance(value, (int, float, str, Decimal)) and float(value) > 0:
+        """The average fill price over the escalation's orders, else the broker's for its last order (the placement
+        response comes back before the fill)."""
+        for value in (order.get("avg_fill_price"), order.get("filled_avg_price")):
+            if _positive(value):
                 return _D(str(value))
-        return None
+        value = self._order_status(order.get("order_id")).get("filled_avg_price")
+        return _D(str(value)) if _positive(value) else None
 
     def _order_status(self, order_id):
         try:
@@ -708,8 +733,8 @@ class WaveStrategyRunner:
         positions = {key: ActivePosition.from_dict(d) for key, d in state.get("positions", {}).items()}
         if not self.strategy.restore(state):
             failed = state.get("failed_closes", {})
-            held = (self._overnight_keys() if self.overnight_holds else set()) | {
-                k for k in positions if is_sleeve_key(k) and k not in failed}
+            held = {k for k in (self._overnight_keys() if self.overnight_holds else set()) | {
+                k for k in positions if is_sleeve_key(k)} if k not in failed}
             left = [p for key, p in positions.items() if (not p.is_closed or key in failed) and key not in held]
             if left:
                 self._system_alert("positions from an earlier session are still open in the state file, check the "
@@ -720,7 +745,8 @@ class WaveStrategyRunner:
                 self.position_monitor.add_position(pos)
             return
         self.done.update(state.get("done", {}))
-        self.drive_gate = drive_gate.gate_from_state(state, self.strategy.session)
+        if self.drive_long_gate != drive_gate.OFF:
+            self.drive_gate = drive_gate.gate_from_state(state, self.strategy.session)
         self.slot_weights = dict(state.get("slot_weights", {}))
         for key, retries in state.get("failed_closes", {}).items():
             if key in positions:

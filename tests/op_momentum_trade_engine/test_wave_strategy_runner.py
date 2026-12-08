@@ -200,6 +200,13 @@ class TestEntries:
 
         assert runner.open_positions()[0].entry_fill_price == Decimal("100.12")
 
+    def test_live_entry_uses_the_average_fill_over_the_orders(self, tmp_path, mocker):
+        runner, _ = self._live_entry(tmp_path, mocker, {"order_id": "o2", "total_filled_qty": 20,
+                                                        "avg_fill_price": Decimal("100.05")},
+                                     {"filled_avg_price": 100.12})
+
+        assert runner.open_positions()[0].entry_fill_price == Decimal("100.05")
+
     def test_live_entry_tracks_the_shares_that_filled(self, tmp_path, mocker):
         runner, _ = self._live_entry(tmp_path, mocker, {"order_id": "o1", "total_filled_qty": 13},
                                      {"filled_avg_price": 100.0})
@@ -554,6 +561,54 @@ class TestRestart:
         assert "still open" in notes[-1] and "AMD x20" in notes[-1]
 
 
+class TestUnexpectedErrors:
+    def test_a_live_bar_error_is_alerted_and_not_raised(self, tmp_path, mocker):
+        runner, notes = _live_runner(tmp_path, mocker)
+        mocker.patch.object(runner.strategy, "add_bar", side_effect=RuntimeError("boom"))
+
+        runner._on_bar("AMD", {"time": _ts("2026-10-06 09:35")})
+
+        assert "ENGINE ERROR in AMD bar" in notes[-1]
+
+    def test_a_repeated_error_is_alerted_once(self, tmp_path, mocker):
+        runner, notes = _live_runner(tmp_path, mocker)
+        mocker.patch.object(runner.strategy, "add_bar", side_effect=RuntimeError("boom"))
+
+        runner._on_bar("AMD", {"time": _ts("2026-10-06 09:35")})
+        runner._on_bar("AMD", {"time": _ts("2026-10-06 09:40")})
+
+        assert sum("ENGINE ERROR" in n for n in notes) == 1
+
+    def test_a_mock_bar_error_is_raised(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker)
+        mocker.patch.object(runner.strategy, "add_bar", side_effect=RuntimeError("boom"))
+
+        with pytest.raises(RuntimeError):
+            runner._on_bar("AMD", {"time": _ts("2026-10-06 09:35")})
+
+    def test_a_live_tick_error_keeps_the_session_running_to_its_end(self, tmp_path, mocker):
+        runner, _ = _live_runner(tmp_path, mocker)
+        for name in ("prepare", "finish"):
+            mocker.patch.object(runner, name)
+        mocker.patch.object(runner.feed, "start_stream")
+        mocker.patch.object(runner.feed, "stop")
+        mocker.patch.object(runner_module.time_module, "sleep")
+
+        ticks = []
+
+        def tick():
+            ticks.append(runner.now.value)
+            if len(ticks) == 1:
+                raise RuntimeError("boom")
+            runner.now.value = _ts("2026-10-06 16:30")
+
+        mocker.patch.object(runner, "tick", side_effect=tick)
+
+        runner.run()
+
+        runner.finish.assert_called_once_with(True)
+
+
 def _hold():
     return _trade(setup="overnight always", stop=None, exit_mode="next open")
 
@@ -674,6 +729,23 @@ class TestOvernightHolds:
         assert (pos.shares, pos.entry_stock_price) == (160, Decimal("12.5"))
         assert any("SHARES CHANGED overnight AMD: 20 -> 160" in n for n in notes)
 
+    def test_a_hold_whose_sale_failed_is_alerted_next_session(self, tmp_path, mocker):
+        runner, _, _ = _carried_hold(tmp_path, mocker, live=True)
+        _close_outcomes(mocker, runner, [False])
+        mocker.patch.object(runner.feed, "watchdog")
+        runner.now.value = _ts("2026-10-06 09:30")
+        runner.tick()
+        runner._save_state()
+        state = json.loads((tmp_path / "state.json").read_text())
+        state["session"] = "2026-10-05"
+        (tmp_path / "state.json").write_text(json.dumps(state))
+        third, notes = _live_runner(tmp_path, mocker, overnight_holds=True)
+
+        third._load_state()
+
+        assert third.positions == {}
+        assert "still open" in notes[-1] and "AMD x20" in notes[-1]
+
     def test_the_broker_check_expects_the_holds(self, tmp_path, mocker):
         runner, notes, _ = _carried_hold(tmp_path, mocker, live=True)
         runner.client.get_open_positions.return_value = {"AMD": {"qty": 20.0}}
@@ -775,6 +847,15 @@ class TestDriveLongSlots:
         assert second.drive_gate.on is True
         history.assert_not_called()
         assert [p.ticker for p in second.open_positions()] == ["AMD"]
+
+    def test_a_restart_with_the_gate_off_does_not_reuse_the_saved_gate(self, tmp_path, mocker):
+        first, _ = _gated_runner(tmp_path, mocker)
+        first.finish(session_over=False)
+        second, _ = _runner(tmp_path, mocker)
+
+        second._load_state()
+
+        assert second._slots_wanted(_drive(), overnight=False) == 1
 
     def test_the_gate_decision_is_notified(self, tmp_path, mocker):
         _, notes = _gated_runner(tmp_path, mocker)

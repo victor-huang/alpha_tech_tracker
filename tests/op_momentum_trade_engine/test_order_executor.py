@@ -3285,3 +3285,93 @@ class TestPlaceStockOrderLimitAttempts:
         client, _ = self._place(bid=99.0, ask=100.0, limit_attempts=3, market_fallback=False)
 
         assert [c.kwargs["limit_price"] for c in client.place_stock_order.call_args_list] == [100.0] * 3
+
+    def test_a_failed_quote_without_market_fallback_places_no_market_order(self):
+        client = _make_stock_client(bid=99.9, ask=100.1, order_status="open")
+        client.get_stock_quote.side_effect = RuntimeError("quote down")
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            result = place_stock_order(client=client, ticker="AMD", shares=10, order_action="BUY_OPEN",
+                                       limit_attempts=2, market_fallback=False)
+
+        assert (client.place_stock_order.call_count, result["total_filled_qty"]) == (0, 0)
+
+    def test_a_failed_quote_after_a_partial_fill_reports_only_the_partial(self):
+        client = _make_stock_client(bid=99.9, ask=100.1)
+        client.place_stock_order.side_effect = lambda **kwargs: {"order_id": "o1", "status": "new"}
+        client.order_status.side_effect = [{"status": "open", "filled_qty": 4}, {"status": "canceled", "filled_qty": 4}]
+        client.get_stock_quote.side_effect = [client.get_stock_quote.return_value, RuntimeError("quote down")]
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            result = place_stock_order(client=client, ticker="AMD", shares=10, order_action="BUY_OPEN",
+                                       limit_attempts=2, market_fallback=False)
+
+        assert (client.place_stock_order.call_count, result["total_filled_qty"]) == (1, 4)
+
+
+class TestPlaceStockOrderStep3ExitLeftWorking:
+    """An exit's market order not filled within the checks stays working: cancelling it would leave the shares held."""
+
+    def _place(self, action):
+        client = _make_stock_client(bid=99.9, ask=100.1)
+        ids = iter(range(100))
+        client.place_stock_order.side_effect = lambda **kwargs: {
+            "order_id": f"{kwargs['order_type']}-{next(ids)}", "status": "new"}
+        client.order_status.side_effect = lambda order_id: {
+            "status": "canceled" if order_id.startswith("LIMIT") else "new", "filled_qty": 0}
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            result = place_stock_order(client=client, ticker="AMD", shares=10, order_action=action)
+        return client, result
+
+    def test_an_exit_market_order_is_not_cancelled(self):
+        client, _ = self._place("SELL_CLOSE")
+
+        cancelled = [c.args[0] for c in client.cancel_order.call_args_list]
+        assert not any(order_id.startswith("MARKET") for order_id in cancelled)
+
+    def test_an_exit_market_order_left_working_is_reported(self):
+        _, result = self._place("SELL_CLOSE")
+
+        assert (result["total_filled_qty"], result["still_working"]) == (0, True)
+
+    def test_an_entry_market_order_is_still_cancelled(self):
+        client, _ = self._place("BUY_OPEN")
+
+        cancelled = [c.args[0] for c in client.cancel_order.call_args_list]
+        assert any(order_id.startswith("MARKET") for order_id in cancelled)
+
+
+class TestPlaceStockOrderAvgFillPrice:
+    """avg_fill_price: the share-weighted price over every order that filled."""
+
+    def _client(self, statuses):
+        client = _make_stock_client(bid=99.9, ask=100.1)
+        ids = iter(["o1", "o2", "o3", "o4"])
+        client.place_stock_order.side_effect = lambda **kwargs: {"order_id": next(ids), "status": "new"}
+        client.order_status.side_effect = lambda order_id: statuses[order_id].pop(0) if len(
+            statuses[order_id]) > 1 else statuses[order_id][0]
+        return client
+
+    def _place(self, client):
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            return place_stock_order(client=client, ticker="AMD", shares=10, order_action="SELL_CLOSE")
+
+    def test_weights_the_fills_of_each_order(self):
+        client = self._client({
+            "o1": [{"status": "open", "filled_qty": 6, "filled_avg_price": 100.0},
+                   {"status": "canceled", "filled_qty": 6, "filled_avg_price": 100.0}],
+            "o2": [{"status": "filled", "filled_qty": 4, "filled_avg_price": 99.0}],
+        })
+
+        result = self._place(client)
+
+        assert result["avg_fill_price"] == Decimal("99.6")
+
+    def test_none_when_a_fill_price_is_unknown(self):
+        client = self._client({
+            "o1": [{"status": "open", "filled_qty": 6, "filled_avg_price": 100.0},
+                   {"status": "canceled", "filled_qty": 6, "filled_avg_price": 100.0}],
+            "o2": [{"status": "filled", "filled_qty": 4, "filled_avg_price": None}],
+        })
+
+        result = self._place(client)
+
+        assert result["avg_fill_price"] is None

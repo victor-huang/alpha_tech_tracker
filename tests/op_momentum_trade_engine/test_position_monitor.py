@@ -893,22 +893,46 @@ class TestStockClosePosition:
         assert pos.is_closed is True
         assert pos.exit_reason == "end_of_day"
 
-    def _close_with_escalation(self, mocker, sold):
+    def _close_with_escalation(self, mocker, sold, still_working=False, avg_fill_price=None, pos=None):
         client = _make_alpaca_client()
         client.get_open_positions.return_value = {"NVDA": {"qty": 30.0}}
         client.order_status.return_value = {"status": "filled", "filled_avg_price": 100.0}
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor.place_stock_order",
-                     return_value={"order_id": "stk-close-1", "total_filled_qty": sold})
+                     return_value={"order_id": "stk-close-1", "total_filled_qty": sold,
+                                   "still_working": still_working, "avg_fill_price": avg_fill_price})
         notify = mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor._notify")
         engine = _make_signal_engine_with_history("NVDA", _build_history_df([104.0], ma20=90.0, ma50=90.0, ma200=85.0))
         monitor = PositionMonitor(client, engine)
-        monitor._close_stock_position(_make_stock_position(signal="BULLISH", shares=30), "trailing_stop_ma20")
+        pos = pos or _make_stock_position(signal="BULLISH", shares=30)
+        monitor._close_stock_position(pos, "trailing_stop_ma20")
         return [c.args[0] for c in notify.call_args_list]
 
     def test_a_partially_filled_close_is_alerted(self, mocker):
         notes = self._close_with_escalation(mocker, sold=18)
 
         assert any("PARTIAL CLOSE NVDA: 18 of 30 shares filled, 12 still at the broker" in n for n in notes)
+
+    def test_a_partially_filled_close_is_marked_failed_for_the_retry(self, mocker):
+        pos = _make_stock_position(signal="BULLISH", shares=30)
+
+        self._close_with_escalation(mocker, sold=18, pos=pos)
+
+        assert pos.close_order_failed is True
+
+    def test_a_partial_close_with_its_order_still_working_is_not_retried(self, mocker):
+        pos = _make_stock_position(signal="BULLISH", shares=30)
+
+        notes = self._close_with_escalation(mocker, sold=0, still_working=True, pos=pos)
+
+        assert pos.close_order_failed is False
+        assert any("still working at the broker" in n for n in notes)
+
+    def test_the_exit_price_is_the_average_over_the_orders(self, mocker):
+        pos = _make_stock_position(signal="BULLISH", shares=30)
+
+        self._close_with_escalation(mocker, sold=30, avg_fill_price=_D("99.6"), pos=pos)
+
+        assert pos.exit_fill_price == _D("99.6")
 
     def test_a_fully_filled_close_is_not_alerted_as_partial(self, mocker):
         notes = self._close_with_escalation(mocker, sold=30)

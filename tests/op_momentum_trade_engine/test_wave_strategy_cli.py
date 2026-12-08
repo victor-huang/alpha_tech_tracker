@@ -95,6 +95,18 @@ class TestBuildWaveRunner:
                 kwargs["short_tickers"], kwargs["drive_trail"]) == (
             True, 10000, 4, ["drive"], "always", ["AMD", "APP"], True)
 
+    def test_a_held_ticker_the_config_dropped_is_not_shorted(self, config_file, tmp_path, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+        state = tmp_path / "state.json"
+        state.write_text(json.dumps({"trades": [{"ticker": "MU", "exit_mode": "next open", "status": "open"}]}))
+        args = _wave_args(config_file, "--short-setups", "drive", "--short-gate", "always", "--overnight-holds",
+                          "--wave-state-file", str(state))
+
+        wave_cli.build_wave_runner(args, execution_client=None, mock=True)
+
+        assert runner_cls.call_args.kwargs["short_tickers"] == ["AMD", "APP"]
+
     def test_passes_the_overnight_options_to_the_runner(self, config_file, mocker):
         runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")

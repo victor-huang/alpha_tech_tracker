@@ -98,11 +98,16 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 - **End of session:** anything still open is closed at its last close (`end_of_day`).
 - **Failed close orders** are retried on the ticker's next 3 bars, then a system alert asks for a manual close; 3
   minutes before the close a last market order is tried whatever the count. Nothing is sent after that (an order sent
-  after the close fills at the next open, unseen): a close still failed is alerted for a manual close.
-- **Fills:** an entry tracks the shares the broker filled and its average fill price. A cancelled step of the fill
-  escalation is waited on until Alpaca has finished it (it can still fill, and it holds its shares), so the next
-  step never doubles the position. Before the open and after the close the engine checks the broker holds none of
+  after the close fills at the next open, unseen): a close still failed is alerted for a manual close. A close that
+  sold only part of the shares counts as failed (the retry sells what the broker still holds), unless an order is
+  still working (`PARTIAL CLOSE ... still working`: check it fills). An exit's market order is never cancelled.
+- **Fills:** an entry tracks the shares the broker filled and its average fill price over the escalation's orders.
+  A cancelled step of the fill escalation is waited on until Alpaca has finished it (it can still fill, and it holds
+  its shares), so the next step never doubles the position. A limit-only order (the overnight buy, the sleeve) never
+  falls back to a market order, not even when the quote fails. Before the open and after the close the engine checks the broker holds none of
   its tickers beyond the closes it knows failed, and alerts `BROKER NOT FLAT` otherwise.
+- **Errors:** live, an unexpected error in a bar or a tick is logged and alerted once per place (`ENGINE ERROR in
+  ...`) and the session goes on, so the open positions are still managed and closed; mock raises it.
 - **Notifications** start with `[wave engine]`; mock order messages with `[SIMULATE]`. One summary at the close
   (trades closed, $ total).
 

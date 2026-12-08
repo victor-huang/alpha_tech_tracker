@@ -854,8 +854,20 @@ class PositionMonitor:
             sold = order.get("total_filled_qty")
             if sold is not None and sold < pos.shares:
                 logger.error("PARTIAL CLOSE %s: %d of %d shares filled", pos.ticker, sold, pos.shares)
-                _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, "
-                        f"{pos.shares - sold} still at the broker — close manually")
+                if order.get("still_working"):
+                    _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, order "
+                            f"{pos.exit_order_id} still working at the broker — check that it fills")
+                else:
+                    # the retry's pre-close sync sells what the broker still holds
+                    if not pos.close_order_reconciled:
+                        pos.close_order_failed = True
+                    _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, "
+                            f"{pos.shares - sold} still at the broker — retrying the close")
+                    return
+            avg_fill = order.get("avg_fill_price")
+            if avg_fill:
+                pos.exit_fill_price = _D(str(avg_fill))
+                return
             self._poll_exit_fill_price(pos)
         except Exception:
             logger.exception("Failed to place stock close order for %s", pos.ticker)

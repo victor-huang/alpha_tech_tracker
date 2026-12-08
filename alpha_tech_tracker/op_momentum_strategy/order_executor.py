@@ -770,8 +770,11 @@ def place_stock_order(
     signal_price: the stock price at signal time (from streaming bars); used as fallback
       mid when the broker quote has a spread > 3% (stale IEX snapshot).
     limit_attempts: limit orders in all (one at mid, the rest at ask / bid) instead of the default steps 1-2.
-    market_fallback: False ends after the limit orders without step 3; total_filled_qty says what filled.
-    Returns: {order_id, status, filled_qty, filled_avg_price}
+    market_fallback: False ends after the limit orders without step 3 (and without a market order when a quote
+      fails); total_filled_qty says what filled.
+    Returns: {order_id, status, filled_qty, filled_avg_price} plus total_filled_qty, avg_fill_price (the
+      share-weighted price over all its orders when each fill's price is known) and still_working (an order may
+      still fill: a cancel that did not settle, or an exit's market order not yet filled).
     """
     is_buy = order_action in ("BUY_OPEN", "BUY_COVER")
     is_exit = order_action in ("BUY_COVER", "SELL_CLOSE")
@@ -809,11 +812,45 @@ def place_stock_order(
 
     _shares_remaining = [shares]
     _total_filled = [0]
+    _still_working = [False]
+    _fills = {}
+
+    def _note_fill(order_id, status: dict):
+        try:
+            qty = int(status.get("filled_qty") or 0)
+            price = status.get("filled_avg_price")
+            price = _D(str(price)) if price not in (None, "", 0) else None
+        except (TypeError, ValueError, ArithmeticError):
+            return
+        if qty > 0:
+            _fills[order_id] = (qty, price)
+
+    def _avg_fill_price():
+        qty = sum(q for q, _ in _fills.values())
+        if not qty or qty != _total_filled[0] or any(price is None or price <= 0 for _, price in _fills.values()):
+            return None
+        return sum(q * price for q, price in _fills.values()) / _D(qty)
 
     def _enrich_result(order: dict) -> dict:
         result = dict(order)
         result["total_filled_qty"] = _total_filled[0]
+        result["avg_fill_price"] = _avg_fill_price()
+        result["still_working"] = _still_working[0]
         return result
+
+    def _quote_failed(step: str, attempt: int) -> dict:
+        if not market_fallback:
+            logger.warning(
+                "Could not fetch stock quote for %s attempt=%d %s, no market fallback — %d of %d shares filled",
+                step, attempt, ticker, _total_filled[0], shares, exc_info=True,
+            )
+            return _enrich_result(order)
+        logger.warning(
+            "Could not fetch stock quote for %s attempt=%d %s, falling back to market",
+            step, attempt, ticker, exc_info=True,
+        )
+        _total_filled[0] += _shares_remaining[0]
+        return _enrich_result(_place_market())
 
     def _place_limit(price) -> dict:
         rounded = float(price.quantize(_D("0.01"), rounding=ROUND_HALF_UP))
@@ -840,6 +877,7 @@ def place_stock_order(
         try:
             status = client.order_status(order_id)
             filled_qty = int(status.get("filled_qty") or 0)
+            _note_fill(order_id, status)
             return status.get("status") == "filled", filled_qty
         except Exception:
             logger.warning(
@@ -879,6 +917,7 @@ def place_stock_order(
                 status = client.order_status(order_id)
             except Exception:
                 continue
+            _note_fill(order_id, status)
             filled = int(status.get("filled_qty") or 0)
             if filled > filled_seen:
                 _absorb_partial(order_id, f"{step}-post-cancel", attempt, filled - filled_seen)
@@ -890,6 +929,7 @@ def place_stock_order(
             "with %d of %d shares filled",
             step, attempt, order_action, ticker, order_id, _total_filled[0], shares,
         )
+        _still_working[0] = True
         return False
 
     order = {"order_id": None}
@@ -908,12 +948,7 @@ def place_stock_order(
                 mid.quantize(_D("0.01"), rounding=ROUND_HALF_UP),
             )
         except Exception:
-            logger.warning(
-                "Could not fetch stock quote for step1 attempt=%d %s, falling back to market",
-                attempt, ticker, exc_info=True,
-            )
-            _total_filled[0] += _shares_remaining[0]
-            return _enrich_result(_place_market())
+            return _quote_failed("step1", attempt)
 
         if is_buy and (ask - bid) > _D("0.50"):
             logger.info(
@@ -985,12 +1020,7 @@ def place_stock_order(
                 aggressive_price.quantize(_D("0.01"), rounding=ROUND_HALF_UP),
             )
         except Exception:
-            logger.warning(
-                "Could not fetch stock quote for step2 attempt=%d %s, using market",
-                attempt, ticker, exc_info=True,
-            )
-            _total_filled[0] += _shares_remaining[0]
-            return _enrich_result(_place_market())
+            return _quote_failed("step2", attempt)
 
         try:
             order = _place_limit(aggressive_price)
@@ -1065,7 +1095,16 @@ def place_stock_order(
         fill_status, filled_qty = _check_fill_status(order_id)
         if fill_status is not False:
             break
-    if fill_status is False:
+    if fill_status is False and is_exit:
+        # an exit's market order stays working: cancelling it would leave the shares held
+        logger.error(
+            "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
+            "(filled_qty=%d of %d) — left working, order=%s",
+            order_action, ticker, filled_qty, _shares_remaining[0], order_id,
+        )
+        _total_filled[0] += min(filled_qty, _shares_remaining[0])
+        _still_working[0] = True
+    elif fill_status is False:
         logger.error(
             "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
             "(filled_qty=%d of %d) — cancelling order=%s",
