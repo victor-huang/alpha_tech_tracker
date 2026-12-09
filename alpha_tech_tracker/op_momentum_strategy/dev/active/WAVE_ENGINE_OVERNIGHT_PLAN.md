@@ -51,12 +51,13 @@ matched, the only differences the 10 known monitor-restart exits.
 
 | # | Step | Status |
 |---|---|---|
-| C0 | Paper test, Monday 2026-12-07 (user's OK given): 1-share limit buy at ~15:50 (a NYSE and a Nasdaq ticker), limit sells at 09:30:0x the next morning; fill times / prices vs the mid, the 15:55 close and the 09:30 open | planned |
+| C0 | Paper test: 1-share limit buy at ~15:50 (a NYSE and a Nasdaq ticker), limit sells at 09:30:0x the next morning; fill times / prices vs the mid, the 15:55 close and the 09:30 open | not run yet (planned for 2026-12-07; needs a new date and the user's OK on the day). Paper routes orders 2-20 s late at the open and ~15:50 (2026-12-02..08), so expect slower fills than live |
 | C1 | Limit-only option in `place_stock_order` + tests | done (1d1d0fc) |
 | C2 | Runner: buy, hold, carry over, sell from the open, split sync, broker check, CLI flags, ticker carry over + tests | done (1d1d0fc) |
 | C3 | Harness: `run --engine --overnight-holds`, `parity --overnight` + tests; replays above | done (1d1d0fc) |
 | C4 | Docs: engine guide "Overnight holds", this plan | done (1d1d0fc) |
-| C5 | Rollout (crontab, each with the user's OK) | after C0 |
+| C5 | Rollout (crontab, each with the user's OK) | after C0; holds would be skipped anyway while QQQ is below its 200-day MA (`--trend-filters overnight`) |
+| C6 | Mock sale order: from 09:30 a carried hold stops counting against the slots / balance, as live sells every hold before any entry; replay 222 / 222 unchanged | done (2026-12-09) |
 
 ## Rollout
 

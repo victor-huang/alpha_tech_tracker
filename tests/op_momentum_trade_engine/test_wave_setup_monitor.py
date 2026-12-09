@@ -1562,6 +1562,42 @@ class TestLateStart:
 
 
 class TestFinish:
+    def _open_drive(self, tmp_path, clock):
+        monitor, alerts = _monitor(tmp_path, {"AMD": ["drive long"]}, clock,
+                                   history={"AMD": _history([("2026-10-06 10:55", 102.0)])})
+        monitor.prepare()
+        monitor.trades.append(LiveTrade(ticker="AMD", setup="drive long", exit_mode="eod",
+                                        entry_time=_ts("2026-10-06 09:30"), side=1, entry=101.0, stop=100.0,
+                                        target=103.0, risk=1.0, status="open", last_bar=_ts("2026-10-06 09:30")))
+        return monitor, alerts
+
+    def test_a_stop_before_the_session_end_keeps_the_open_trades(self, tmp_path):
+        monitor, _ = self._open_drive(tmp_path, _Clock("2026-10-06 11:00"))
+
+        monitor.finish(session_over=False)
+
+        saved = json.loads((tmp_path / "state.json").read_text())
+        assert [t["status"] for t in saved["trades"]] == ["open"]
+
+    def test_the_session_end_closes_the_open_trades(self, tmp_path):
+        monitor, _ = self._open_drive(tmp_path, _Clock("2026-10-06 16:05"))
+
+        monitor.finish()
+
+        assert monitor.trades[0].status == "closed"
+
+    def test_an_interrupted_run_only_saves_the_state(self, tmp_path, mocker):
+        monitor, _ = _monitor(tmp_path, {"AMD": ["drive long"]}, _Clock("2026-10-06 11:00"))
+        for name in ("prepare", "start_stream", "finish"):
+            mocker.patch.object(monitor, name)
+        mocker.patch.object(monitor, "tick", side_effect=KeyboardInterrupt)
+        mocker.patch.object(monitor.feed, "stop")
+
+        with pytest.raises(KeyboardInterrupt):
+            monitor.run()
+
+        monitor.finish.assert_called_once_with(False)
+
     def test_state_is_saved_when_the_summary_notification_fails(self, tmp_path):
         clock = _Clock("2026-10-06 16:05")
         monitor, _ = _monitor(tmp_path, {"AMD": ["overnight always"]}, clock)

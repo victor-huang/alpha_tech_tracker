@@ -185,18 +185,18 @@ A new bundle (`$M fetch --config ... --start ... --end ... --bundle DIR`) has no
 prints `engine P&L: plan $..., qqq sleeve $...`; `run --engine --qqq-sleeve overnight` needs QQQ's 5-min and daily
 bars in the bundle (`fetch` adds QQQ by default), and `parity` leaves the sleeve's rows out.
 
-On the 2026-11-02..11 baseline every monitor entry / exit was traded (prod flags 140 / 140 rows; all options on
-132 / 132, plus 10 exits the monitor drops after a mid-session restart). With overnight holds (2026-12-05): without
-the trend filter (so the holds fire) 222 / 222 rows, 44 holds bought and 38 sold (6 still held after the last
-session); all options on, overnight shorts included, the same 10 restart exits and nothing else.
+On the 2026-11-02..11 baseline every monitor entry / exit was traded (prod flags 140 / 140 rows; all options on,
+with two mid-session restarts, 142 / 142 since the monitor's restart fix of 2026-12-09). With overnight holds
+(2026-12-05, again 2026-12-09): without the trend filter (so the holds fire) 222 / 222 rows, 44 holds bought and 38
+sold (6 still held after the last session).
 
 ## Differences from the monitor
 
 - **Overnight orders:** the monitor alerts MOC / MOO; the engine (`--overnight-holds`) uses limit orders at the close
   decision (~15:50) and from 09:30. Without the flag overnight setups are logged `WAVE not traded (overnight)`.
 - **Capital limits:** the monitor alerts every signal; the engine skips entries when the slots or the balance are used.
-- **Restarts:** a mid-session monitor restart loses its open trades' exit alerts (known monitor bug, see the plan);
-  the engine keeps the positions and their exits.
+- **Restarts:** a mid-session stop of either only saves the state; the restart restores the open trades (positions)
+  and alerts (trades) their exits.
 - **Live fills:** in paper / live the broker's fill goes on the position and the trades CSV, while the strategy keeps
   deciding on its reference prices, so P&L differs from the monitor's by the slippage.
 
@@ -233,7 +233,8 @@ With `--overnight-holds` the engine trades the config's overnight setups (and th
 - **Sell** from the first tick after 09:30 (the 09:25 alert only logs): the same limit orders, then a market order,
   for any hold bought on an earlier session (a restart during the morning still sells). The broker's share count
   wins over the position's (`SHARES CHANGED overnight`, e.g. a split). CSV `SOLD` / `COVERED`, order `open_limit`.
-  Mock sells at the first bar's open, the monitor's price.
+  Mock sells at the first bar's open, the monitor's price; from 09:30 a carried hold no longer counts against the
+  slots or the balance, as live sold it before any entry.
 - **Broker check:** `BROKER NOT FLAT` expects the open holds.
 - Early-close days skip the holds and earnings nights skip them (strategy rules); a Friday hold is sold Monday.
 

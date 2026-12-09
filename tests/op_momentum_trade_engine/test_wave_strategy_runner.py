@@ -746,6 +746,22 @@ class TestOvernightHolds:
         assert third.positions == {}
         assert "still open" in notes[-1] and "AMD x20" in notes[-1]
 
+    def test_a_mock_carried_hold_frees_its_slot_from_the_open(self, tmp_path, mocker):
+        runner, _, _ = _carried_hold(tmp_path, mocker, tickers=("AMD", "APP"), balance=2000, slots=1)
+        runner.now.value = _ts("2026-10-06 09:35")
+
+        _enter(runner, _trade(ticker="APP"))
+
+        assert sorted(p.ticker for p in runner.open_positions()) == ["AMD", "APP"]
+
+    def test_a_mock_carried_hold_takes_its_slot_before_the_open(self, tmp_path, mocker):
+        runner, _, _ = _carried_hold(tmp_path, mocker, tickers=("AMD", "APP"), balance=2000, slots=1)
+        runner.now.value = _ts("2026-10-06 09:20")
+
+        _enter(runner, _trade(ticker="APP"))
+
+        assert [p.ticker for p in runner.open_positions()] == ["AMD"]
+
     def test_the_broker_check_expects_the_holds(self, tmp_path, mocker):
         runner, notes, _ = _carried_hold(tmp_path, mocker, live=True)
         runner.client.get_open_positions.return_value = {"AMD": {"qty": 20.0}}

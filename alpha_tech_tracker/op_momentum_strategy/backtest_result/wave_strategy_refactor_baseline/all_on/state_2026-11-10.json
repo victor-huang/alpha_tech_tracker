@@ -177,12 +177,12 @@
    "stop": 408.65,
    "target": null,
    "risk": 5.134999999999991,
-   "peak": 384.4201,
+   "peak": 383.65,
    "target_reached": false,
    "status": "closed",
-   "last_bar": "2026-11-10T13:25:00-05:00",
-   "exit_time": "2026-11-10T13:25:00-05:00",
-   "exit_price": 385.71,
+   "last_bar": "2026-11-10T15:55:00-05:00",
+   "exit_time": "2026-11-10T15:55:00-05:00",
+   "exit_price": 395.44,
    "outcome": "close"
   },
   {
@@ -218,9 +218,9 @@
    "peak": 142.39,
    "target_reached": false,
    "status": "closed",
-   "last_bar": "2026-11-10T13:25:00-05:00",
-   "exit_time": "2026-11-10T13:25:00-05:00",
-   "exit_price": 143.415,
+   "last_bar": "2026-11-10T15:55:00-05:00",
+   "exit_time": "2026-11-10T15:55:00-05:00",
+   "exit_price": 146.59,
    "outcome": "close"
   },
   {
@@ -275,9 +275,9 @@
    "peak": 452.515,
    "target_reached": false,
    "status": "closed",
-   "last_bar": "2026-11-10T13:25:00-05:00",
-   "exit_time": "2026-11-10T13:25:00-05:00",
-   "exit_price": 455.05,
+   "last_bar": "2026-11-10T15:55:00-05:00",
+   "exit_time": "2026-11-10T15:55:00-05:00",
+   "exit_price": 459.92,
    "outcome": "close"
   },
   {
@@ -294,9 +294,9 @@
    "peak": 830.825,
    "target_reached": false,
    "status": "closed",
-   "last_bar": "2026-11-10T13:25:00-05:00",
-   "exit_time": "2026-11-10T13:25:00-05:00",
-   "exit_price": 841.45,
+   "last_bar": "2026-11-10T15:55:00-05:00",
+   "exit_time": "2026-11-10T15:55:00-05:00",
+   "exit_price": 859.7,
    "outcome": "close"
   },
   {

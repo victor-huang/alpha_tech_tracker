@@ -338,13 +338,22 @@ class WaveStrategyRunner:
         return self.drive_long_slots
 
     def _slots_in_use(self):
-        return sum(self.slot_weights.get(key, 1) for key, pos in self.positions.items()
-                   if not pos.is_closed and not is_sleeve_key(key))
+        return sum(self.slot_weights.get(key, 1) for key, pos in self._plan_positions())
 
     def _plan_cost(self):
         """What the plan's open positions cost (the sleeve is outside the slots and the free-balance check)."""
-        return sum((pos.entry_stock_price * pos.shares for key, pos in self.positions.items()
-                    if not pos.is_closed and not is_sleeve_key(key)), Decimal("0"))
+        return sum((pos.entry_stock_price * pos.shares for _, pos in self._plan_positions()), Decimal("0"))
+
+    def _plan_positions(self):
+        """The plan's open positions. Mock: from the open, a hold carried from an earlier session counts as sold, as
+        live sells every hold at 09:30 before any entry (the mock sale waits for the ticker's first bar's open)."""
+        selling = set()
+        if self.mock and self.now().time() >= MARKET_OPEN:
+            overnight = self._overnight_keys()
+            selling = {key for key, pos in self.positions.items()
+                       if key in overnight and pos.entry_time.date() < self.strategy.session}
+        return [(key, pos) for key, pos in self.positions.items()
+                if not pos.is_closed and not is_sleeve_key(key) and key not in selling]
 
     def _overnight_order_options(self, market_fallback):
         return {"limit_attempts": self.overnight_limit_attempts, "market_fallback": market_fallback}

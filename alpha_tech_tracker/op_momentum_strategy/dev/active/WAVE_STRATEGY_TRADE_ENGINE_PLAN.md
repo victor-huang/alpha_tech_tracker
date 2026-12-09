@@ -393,7 +393,8 @@ the monitor for about a week, comparing trades with the monitor's alert CSV dail
   restart restores them. Positions left open by an earlier session are alerted, not restored.
 - Parity commands: see "How to verify a monitor step" plus `run --engine ...` and `parity <monitor run> <engine run>`.
 
-**Monitor restart bug (found in B1, pre-existing, not fixed):** on SIGTERM / any stop mid-session the monitor's
+**Monitor restart bug (found in B1, pre-existing; fixed 2026-12-09, `finish(session_over)` as in the runner; the
+`all_on` baseline now has the 10 exit alerts, engine parity 142 / 142):** on SIGTERM / any stop mid-session the monitor's
 `run()` `finally` calls `finish()`, whose `close_leftovers()` marks every open intraday trade closed at the last bar and
 saves it; the restarted monitor then never alerts those trades' exits (baseline `all_on`, 2026-11-05 11:02 restart:
 AMD / MRNA / SHOP / SNDK / SNPS short drive and APP drive long re-entry get no COVER / SELL). Prod restarts at midnight

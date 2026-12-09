@@ -30,6 +30,10 @@ time,ticker,setup,action,price,stop,target,message
 2026-11-10T11:40:02-05:00,AMD,drive long,SELL,519.5,519.5,518.515,SELL AMD | drive long | stop hit on the 11:35 bar @ 519.50 | +1.90%
 2026-11-10T12:20:02-05:00,SHOP,reversal long_tail,LOW?,144.85,,,"LOW? SHOP | long tail + confirm | ~144.85 (12:15 bar close) | wave down 12.7 avg bars, low 143.67"
 2026-11-10T13:40:02-05:00,MRNA,reversal long_tail,HIGH?,255.67,,,"HIGH? MRNA | long tail + confirm | ~255.67 (13:35 bar close) | wave up 3.0 avg bars, high 260.44"
+2026-11-10T15:50:30-05:00,APP,short drive,COVER,395.0,408.65,,COVER APP | short drive | at the close (MOC) | +2.11% at 395.00
+2026-11-10T15:50:30-05:00,SHOP,short drive,COVER,146.3,151.2,,COVER SHOP | short drive | at the close (MOC) | +2.11% at 146.30
+2026-11-10T15:50:30-05:00,SNPS,short drive re-entry,COVER,459.73,,,COVER SNPS | short drive re-entry | at the close (MOC) | +0.61% at 459.73
+2026-11-10T15:50:30-05:00,SNDK,short drive re-entry,COVER,853.96,,,COVER SNDK | short drive re-entry | at the close (MOC) | +0.65% at 853.96
 2026-11-10T15:50:30-05:00,MRNA,overnight always,SKIP,252.49,,,"SKIP MRNA | overnight always | trend filter: QQQ 679.35, below its 200-day MA 681.17, -4.6% over 10 sessions"
 2026-11-10T15:50:30-05:00,SNDK,overnight always,SKIP,853.96,,,"SKIP SNDK | overnight always | trend filter: QQQ 679.35, below its 200-day MA 681.17, -4.6% over 10 sessions"
 2026-11-10T15:50:30-05:00,APP,overnight always,SKIP,395.0,,,"SKIP APP | overnight always | trend filter: QQQ 679.35, below its 200-day MA 681.17, -4.6% over 10 sessions"

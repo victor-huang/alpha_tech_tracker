@@ -426,7 +426,8 @@ The config lists setup names from the setup report. Each uses the scan's options
 - **State:** `logs/wave_setup_monitor_state.json` keeps alerted signals, open trades and
   overnight holds, so a restart neither repeats alerts nor forgets a hold. On restart it replays
   today's bars through the open trades, so a stop hit while it was down is caught. Signals that
-  fired while it was down are not alerted.
+  fired while it was down are not alerted. A stop during the session (restart, SIGTERM, crash)
+  only saves the state: the open trades are not closed, and the restart alerts their exits.
 
 ## Differences from the backtest
 

@@ -403,9 +403,16 @@ class WaveSetupMonitor:
                 self.strategy.on_close_decision()
         self.feed.watchdog(now)
 
-    def finish(self):
-        """End of session: close anything still open at the last close, summarize, save."""
+    def finish(self, session_over=True):
+        """End of session: close anything still open at the last close, summarize, save. A stop before the session
+        ends (restart, SIGTERM, crash) only saves the state: the next process restores the open trades and alerts
+        their exits."""
         with self.lock:
+            if not session_over:
+                logger.warning("Stopped before the end of the session; %d open trades kept for the restart",
+                               sum(t.status != "closed" for t in self.strategy.trades))
+                self._save_state()
+                return
             self.strategy.close_leftovers()
             try:
                 self._session_summary()
@@ -429,12 +436,14 @@ class WaveSetupMonitor:
             self._system_alert(f"{self.short_gate_text} ({', '.join(self.short_setups)} on "
                                f"{', '.join(self.short_tickers)})"
                                + (f" | {self.overnight_short_text}" if separate else ""), level=logging.INFO)
+        session_over = False
         try:
             while self.now().time() < self.session_end:
                 self.tick()
                 time_module.sleep(poll_seconds)
+            session_over = True
         finally:
-            self.finish()
+            self.finish(session_over)
             self.feed.stop()
             self.executor.shutdown(wait=False)
 

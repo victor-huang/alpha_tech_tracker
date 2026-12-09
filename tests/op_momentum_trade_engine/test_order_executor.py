@@ -3447,3 +3447,25 @@ class TestPlaceStockOrderSlowRouting:
 
         assert result["total_filled_qty"] == 10
         assert not any(c.args[0].startswith("MARKET") for c in client.cancel_order.call_args_list)
+
+
+class TestPlaceStockOrderQuoteFailMarketFill:
+    """A failed quote with the market fallback places a market order credited with what really fills (it used to
+    assume a full fill)."""
+
+    def _place(self, market_status):
+        client = _make_stock_client()
+        client.get_stock_quote.side_effect = RuntimeError("quote down")
+        client.order_status.return_value = market_status
+        with patch(f"{_MODULE}.time.sleep", lambda _: None):
+            return place_stock_order(client=client, ticker="AMD", shares=10, order_action="BUY_OPEN")
+
+    def test_an_unfilled_market_order_reports_nothing_filled(self):
+        result = self._place({"status": "canceled", "filled_qty": 0})
+
+        assert result["total_filled_qty"] == 0
+
+    def test_a_filled_market_order_reports_the_full_fill(self):
+        result = self._place({"status": "filled", "filled_qty": 10, "filled_avg_price": 100.0})
+
+        assert result["total_filled_qty"] == 10

@@ -858,8 +858,7 @@ def place_stock_order(
             "Could not fetch stock quote for %s attempt=%d %s, falling back to market",
             step, attempt, ticker, exc_info=True,
         )
-        _total_filled[0] += _shares_remaining[0]
-        return _enrich_result(_place_market())
+        return _market_step()
 
     def _place_limit(price) -> dict:
         rounded = float(price.quantize(_D("0.01"), rounding=ROUND_HALF_UP))
@@ -959,6 +958,48 @@ def place_stock_order(
         )
         _still_working[0] = True
         return False
+
+    def _market_step() -> dict:
+        """Step 3 (and a failed quote with the market fallback): a market order, credited with what really fills."""
+        order = _place_market()
+        order_id = order.get("order_id")
+        logger.info("STOCK FILL_ESC step3 market order placed: id=%s", order_id)
+        _wait_until_routed(order)
+        # Market orders fill asynchronously — the placement response above has no
+        # real fill data yet. Poll for the actual outcome instead of assuming a
+        # full fill: blindly crediting _total_filled_qty here previously let a
+        # canceled/0-fill market order (e.g. 2026-08-17 META) masquerade as a
+        # full fill downstream, since trade_engine._enter_position trusts
+        # total_filled_qty over the separately-polled real fill status. This is
+        # the final escalation step, so on confirmed non-fill we record only
+        # what actually filled rather than retrying further.
+        fill_status = None
+        filled_qty = 0
+        for _ in range(_EXIT_MARKET_FILL_POLLS if is_exit else _ENTRY_MARKET_FILL_POLLS):
+            time.sleep(2)
+            fill_status, filled_qty = _check_fill_status(order_id)
+            if fill_status is not False:
+                break
+        if fill_status is False and is_exit:
+            # an exit's market order stays working: cancelling it would leave the shares held
+            logger.error(
+                "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
+                "(filled_qty=%d of %d) — left working, order=%s",
+                order_action, ticker, filled_qty, _shares_remaining[0], order_id,
+            )
+            _total_filled[0] += min(filled_qty, _shares_remaining[0])
+            _still_working[0] = True
+        elif fill_status is False:
+            logger.error(
+                "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
+                "(filled_qty=%d of %d) — cancelling order=%s",
+                order_action, ticker, filled_qty, _shares_remaining[0], order_id,
+            )
+            _absorb_partial(order_id, "step3", 1, filled_qty)
+            _cancel_and_settle(order_id, "step3", 1, filled_qty)
+        else:
+            _total_filled[0] += _shares_remaining[0]
+        return _enrich_result(order)
 
     order = {"order_id": None}
     placed = [0]
@@ -1107,42 +1148,4 @@ def place_stock_order(
         )
         return _enrich_result(order)
     logger.info("STOCK FILL_ESC step3 %s %s: placing market order", order_action, ticker)
-    order = _place_market()
-    order_id = order.get("order_id")
-    logger.info("STOCK FILL_ESC step3 market order placed: id=%s", order_id)
-    _wait_until_routed(order)
-    # Market orders fill asynchronously — the placement response above has no
-    # real fill data yet. Poll for the actual outcome instead of assuming a
-    # full fill: blindly crediting _total_filled_qty here previously let a
-    # canceled/0-fill market order (e.g. 2026-08-17 META) masquerade as a
-    # full fill downstream, since trade_engine._enter_position trusts
-    # total_filled_qty over the separately-polled real fill status. This is
-    # the final escalation step, so on confirmed non-fill we record only
-    # what actually filled rather than retrying further.
-    fill_status = None
-    filled_qty = 0
-    for _ in range(_EXIT_MARKET_FILL_POLLS if is_exit else _ENTRY_MARKET_FILL_POLLS):
-        time.sleep(2)
-        fill_status, filled_qty = _check_fill_status(order_id)
-        if fill_status is not False:
-            break
-    if fill_status is False and is_exit:
-        # an exit's market order stays working: cancelling it would leave the shares held
-        logger.error(
-            "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
-            "(filled_qty=%d of %d) — left working, order=%s",
-            order_action, ticker, filled_qty, _shares_remaining[0], order_id,
-        )
-        _total_filled[0] += min(filled_qty, _shares_remaining[0])
-        _still_working[0] = True
-    elif fill_status is False:
-        logger.error(
-            "STOCK FILL_ESC step3 %s %s: market order not filled after retries "
-            "(filled_qty=%d of %d) — cancelling order=%s",
-            order_action, ticker, filled_qty, _shares_remaining[0], order_id,
-        )
-        _absorb_partial(order_id, "step3", 1, filled_qty)
-        _cancel_and_settle(order_id, "step3", 1, filled_qty)
-    else:
-        _total_filled[0] += _shares_remaining[0]
-    return _enrich_result(order)
+    return _market_step()
