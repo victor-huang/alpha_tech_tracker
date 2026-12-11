@@ -28,6 +28,7 @@ from alpaca.data.timeframe import TimeFrame
 from alpaca.trading.enums import QueryOrderStatus
 from alpaca.trading.requests import GetOrdersRequest
 
+from alpha_tech_tracker.op_momentum_strategy.cli.clients import _build_sip_quote_client
 from alpha_tech_tracker.op_momentum_strategy.config import _load_config, build_execution_client
 from alpha_tech_tracker.op_momentum_strategy.models import _stock_bid_ask
 from alpha_tech_tracker.op_momentum_strategy.order_executor import place_stock_order
@@ -48,11 +49,16 @@ def _now():
 
 
 def _quote(client, ticker):
+    """(bid, ask, last): TradeStation's SIP quote when the client has it (as the engine runs), else Alpaca IEX's,
+    which has no last trade."""
     try:
-        return _stock_bid_ask(client.get_stock_quote(ticker))
+        raw = client.get_stock_quote(ticker)
+        bid, ask = _stock_bid_ask(raw)
+        last = raw["QuoteResponse"]["QuoteData"][0]["All"].get("last")
+        return bid, ask, float(last) if last else None
     except Exception:
         logger.warning("quote failed for %s", ticker, exc_info=True)
-        return None, None
+        return None, None, None
 
 
 def _write_row(row):
@@ -60,7 +66,7 @@ def _write_row(row):
     path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not path.exists()
     with path.open("a", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=COLUMNS)
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, extrasaction="ignore")
         if is_new:
             writer.writeheader()
         writer.writerow(row)
@@ -75,19 +81,22 @@ def read_rows():
 
 def trade(client, ticker, shares, action, now=_now):
     """One order sequence the way the engine's overnight entry (BUY_OPEN, no market order) or exit (SELL_CLOSE,
-    market order last) sends it; the row is written whatever filled."""
-    bid, ask = _quote(client, ticker)
+    market order last) sends it; the row is written whatever filled. The SIP last trade stands in for the engine's
+    signal price (the latest 5-min bar close from the TradeStation stream)."""
+    bid, ask, last = _quote(client, ticker)
     mid = (bid + ask) / 2 if bid and ask else None
+    signal_price = last or mid
     started = now()
     market_fallback = action == "SELL_CLOSE"
     try:
-        result = place_stock_order(client, ticker, shares, action, signal_price=mid, limit_attempts=LIMIT_ATTEMPTS,
-                                   market_fallback=market_fallback)
+        result = place_stock_order(client, ticker, shares, action, signal_price=signal_price,
+                                   limit_attempts=LIMIT_ATTEMPTS, market_fallback=market_fallback)
     except Exception:
         logger.exception("%s %s failed", action, ticker)
         result = {}
     row = {"time": started.isoformat(timespec="seconds"), "ticker": ticker, "action": action, "shares": shares,
-           "bid": bid, "ask": ask, "mid": mid, "filled_qty": int(result.get("total_filled_qty") or 0),
+           "bid": bid, "ask": ask, "mid": mid, "signal_price": signal_price,
+           "filled_qty": int(result.get("total_filled_qty") or 0),
            "avg_fill_price": result.get("avg_fill_price"), "order_id": result.get("order_id"),
            "still_working": bool(result.get("still_working")),
            "seconds": round((now() - started).total_seconds(), 1)}
@@ -201,7 +210,10 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(OUT_DIR / "overnight_fill_test.log")])
     _load_config()
-    client = build_execution_client(is_paper=True, broker="alpaca")
+    sip_quote_client = _build_sip_quote_client(argparse.Namespace(feed="iex"))
+    if sip_quote_client is None:
+        logger.warning("C0: no TradeStation SIP quote client; quotes come from Alpaca IEX")
+    client = build_execution_client(is_paper=True, broker="alpaca", sip_quote_client=sip_quote_client)
     if args.command == "buy":
         run_buy(client, args.tickers, args.shares)
     elif args.command == "sell":

@@ -9,8 +9,8 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET
 MODULE = "alpha_tech_tracker.op_momentum_strategy.analysis_scripts.overnight_fill_test"
 
 
-def _quote(bid, ask):
-    return {"QuoteResponse": {"QuoteData": [{"All": {"bid": bid, "ask": ask}}]}}
+def _quote(bid, ask, last=None):
+    return {"QuoteResponse": {"QuoteData": [{"All": {"bid": bid, "ask": ask, "last": last}}]}}
 
 
 def _row(ticker, action, filled_qty):
@@ -34,6 +34,15 @@ class TestTrade:
 
         place.assert_called_once_with(client, "ORCL", 1, "BUY_OPEN", signal_price=100.0, limit_attempts=2,
                                       market_fallback=False)
+
+    def test_signal_price_is_the_sip_last_trade(self, mocker, fills_csv):
+        client = mocker.MagicMock()
+        client.get_stock_quote.return_value = _quote(96.96, 100.10, last=97.02)
+        place = mocker.patch(f"{MODULE}.place_stock_order", return_value={"total_filled_qty": 1})
+
+        c0.trade(client, "ORCL", 1, "BUY_OPEN")
+
+        assert place.call_args.kwargs["signal_price"] == 97.02
 
     def test_sell_ends_with_a_market_order(self, mocker, fills_csv):
         client = mocker.MagicMock()
