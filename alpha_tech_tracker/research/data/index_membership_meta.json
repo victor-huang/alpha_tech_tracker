@@ -1,0 +1,14 @@
+{
+ "SP500": {
+  "source": "https://raw.githubusercontent.com/fja05680/sp500/master/S%26P%20500%20Historical%20Components%20%26%20Changes%20(Updated).csv",
+  "first_date": "1996-01-02",
+  "last_date": "2026-08-18",
+  "refreshed": "2026-12-12"
+ },
+ "NDX100": {
+  "source": "https://raw.githubusercontent.com/floyds1995/Auto-Index-Constituents-Tracker/main/NDX100/Nasdaq%20100%20Historical%20Components%20%26%20Changes.csv",
+  "first_date": "2007-02-01",
+  "last_date": "2026-10-09",
+  "refreshed": "2026-12-12"
+ }
+}
