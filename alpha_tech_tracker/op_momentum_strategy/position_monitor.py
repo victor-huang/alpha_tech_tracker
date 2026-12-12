@@ -490,18 +490,10 @@ class PositionMonitor:
                 exit_reason = None
 
         if exit_reason:
-            override = None
-            if exit_reason == "hard_stop":
-                if pos.signal == "BULLISH":
-                    override = pos.hard_stop_price if high >= pos.hard_stop_price else bar_open
-                else:
-                    override = pos.hard_stop_price if low <= pos.hard_stop_price else bar_open
-            elif exit_reason == "fallback_20pct":
-                if pos.signal == "BEARISH":
-                    override = pos.fallback_price if low <= pos.fallback_price else bar_open
-                elif high >= pos.fallback_price:
-                    override = pos.fallback_price
-            return (exit_reason, override)
+            # Every exit is decided on the bar close, so no exit price override: replay fills at
+            # that bar's close (as the selector backtest does) and live sends the order from the
+            # quote. Filling a hard stop at the stop price was a look-ahead the live fills don't get.
+            return (exit_reason, None)
         else:
             if bar_time is not None and bar_time == pos.last_evaluated_bar_time:
                 return None  # same bar repeated poll — don't double-count

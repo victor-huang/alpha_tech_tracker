@@ -276,9 +276,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--dynamic-ev-gate",
         action="store_true",
-        default=True,
+        default=False,
         dest="dynamic_ev_gate",
-        help="Apply regime-adaptive EV filter based on daily pool vote (default: on). "
+        help="Apply regime-adaptive EV filter based on daily pool vote (default: off, as in the trade engine). "
         "Mode 'percentile' (default): exclude bottom N%% of pool by EV, adapts with market. "
         "Mode 'threshold': fixed WR/W/L floors per regime tier.",
     )
@@ -286,7 +286,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-dynamic-ev-gate",
         action="store_false",
         dest="dynamic_ev_gate",
-        help="Disable the regime-adaptive EV filter (reverts to baseline behavior).",
+        help="Disable the regime-adaptive EV filter (the default).",
     )
     parser.add_argument(
         "--dg-mode",
@@ -322,16 +322,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--adaptive-lookback",
         action="store_true",
-        default=True,
+        default=False,
         dest="adaptive_lookback",
         help="Shorten lookback window in bull regimes (more responsive) and lengthen in bear regimes "
-        "(require more evidence). Uses same pool-vote signal as --dynamic-ev-gate (default: on).",
+        "(require more evidence). Uses same pool-vote signal as --dynamic-ev-gate (default: off, as in the trade engine).",
     )
     parser.add_argument(
         "--no-adaptive-lookback",
         action="store_false",
         dest="adaptive_lookback",
-        help="Disable adaptive lookback (uses fixed --lookback window for all regimes).",
+        help="Disable adaptive lookback (the default: fixed --lookback window for all regimes).",
     )
     parser.add_argument("--al-bull-threshold", type=int, default=10, dest="al_bull_threshold",
                         help="Pool vote count for bull regime in adaptive lookback. Default: 10.")
@@ -597,16 +597,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--direction-split-ev",
         action="store_true",
-        default=True,
+        default=False,
         dest="direction_split_ev_gate",
         help="Apply EV gate per signal direction (BULLISH/BEARISH separately). "
-        "Excludes tickers with negative directional EV even if combined EV is positive. Default: on.",
+        "Excludes tickers with negative directional EV even if combined EV is positive. "
+        "Default: off, as in the trade engine.",
     )
     parser.add_argument(
         "--no-direction-split-ev",
         action="store_false",
         dest="direction_split_ev_gate",
-        help="Disable direction-split EV gate (uses combined EV for both directions).",
+        help="Disable direction-split EV gate (the default: combined EV for both directions).",
     )
     parser.add_argument("--ds-bull-min-ev", type=float, default=0.0, dest="ds_bull_min_ev",
                         help="Min directional EV required in bull regime (pool_vote >= bull_threshold). Default: 0.0.")
@@ -617,11 +618,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--qqq-or-weight",
         type=float,
-        default=0.30,
+        default=0.0,
         dest="qqq_or_weight",
         help="Scoring weight for QQQ opening-range alignment (9:30-9:45). "
              "Positive values boost tickers whose signal direction matches QQQ OR; penalise opposing. "
-             "Default: 0.30 (confirmed optimal across 2019-2026).",
+             "Default: 0 (off), as in the trade engine; 0.30 was the earlier backtest default.",
     )
     parser.add_argument(
         "--qqq-regime-weight",
@@ -718,7 +719,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="qqq_regime_bearish_ev_only",
         help=(
             "On full-bear days (QQQ regime factor = 1.0), bypass the combined EV gate for BEARISH "
-            "signals — only require ev_trade_bearish >= 0 (via --direction-split-ev, which is on by default). "
+            "signals — only require ev_trade_bearish >= 0 (via --direction-split-ev, off by default). "
             "Allows tickers whose bearish-specific EV is positive even when the combined 90d EV is negative. "
             "Requires --qqq-regime-ma200 + --qqq-regime-full-only. Default: off."
         ),

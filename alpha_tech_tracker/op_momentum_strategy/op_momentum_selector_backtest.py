@@ -2791,7 +2791,8 @@ if __name__ == "__main__":
 
     multi_window = n_windows > 1
     _print_daily_table(
-        trade_rows, n=args.top, weights=weights, multi_window=multi_window
+        trade_rows, n=args.top, weights=weights, multi_window=multi_window,
+        initial_capital=args.capital,
     )
     _print_summary(
         trade_rows,

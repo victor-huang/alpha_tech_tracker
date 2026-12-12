@@ -1084,6 +1084,30 @@ class TestSlippageBpsArg:
         assert _parse_args(["--start", "2026-01-02", "--slippage-bps", "0"]).slippage_bps == 0.0
 
 
+class TestEngineAlignedDefaults:
+    @staticmethod
+    def _defaults():
+        return _parse_args(["--start", "2026-01-02"])
+
+    def test_dynamic_ev_gate_off(self):
+        assert self._defaults().dynamic_ev_gate is False
+
+    def test_adaptive_lookback_off(self):
+        assert self._defaults().adaptive_lookback is False
+
+    def test_direction_split_ev_gate_off(self):
+        assert self._defaults().direction_split_ev_gate is False
+
+    def test_qqq_or_weight_zero(self):
+        assert self._defaults().qqq_or_weight == 0.0
+
+    def test_gates_can_still_be_turned_on(self):
+        args = _parse_args(["--start", "2026-01-02", "--dynamic-ev-gate", "--adaptive-lookback",
+                            "--direction-split-ev", "--qqq-or-weight", "0.3"])
+        assert (args.dynamic_ev_gate, args.adaptive_lookback, args.direction_split_ev_gate, args.qqq_or_weight) == \
+            (True, True, True, 0.3)
+
+
 class TestApplyOpportunityPool:
     def test_deploys_pool_on_dd_eligible_winner(self):
         row = _opp_row("M1", pnl_pct=0.10)
@@ -1382,6 +1406,15 @@ def _dd_trade_row(or_close_min, bars_held, exit_reason, dd_fire_min, signal="BUL
         "dd_freed_ranks": [2],
         "dd_fire_min": dd_fire_min,
     }
+
+
+class TestDailyTableCapitalReturn:
+    def test_day_return_pct_uses_given_capital(self, capsys):
+        row = _dd_trade_row(or_close_min=585, bars_held=7, exit_reason="trailing_stop_ma20", dd_fire_min=595)
+        row["cap_pnl"] = 150.0
+        _print_daily_table([row], n=1, multi_window=False, initial_capital=15000.0)
+        out = capsys.readouterr().out
+        assert "cap: +$150.00 (+1.00%)  portfolio: $15150.00" in out
 
 
 class TestDDSubrowTimes:
