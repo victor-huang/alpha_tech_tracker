@@ -2186,6 +2186,40 @@ class TestBearishReversal:
 # pnl formula: BULLISH → exit − entry; BEARISH → entry − exit
 
 
+class TestHeldToCloseExitPrice:
+    """A trade held to the close exits at the last bar's close, even past the OR midpoint (100)."""
+
+    _BULL_POST = [
+        ("09:45", 102, 102, 101, 101.8, _BULL_MA20, _BULL_MA50, _MA200),
+        ("09:50", 101, 101, 99, 99.5, _BULL_MA20, _BULL_MA50, _MA200),
+        ("09:55", 99.5, 99.6, 98.8, 99.0, _BULL_MA20, _BULL_MA50, _MA200),
+    ]
+    _BEAR_POST = [
+        ("09:45", 98.5, 99, 98, 98.2, _BEAR_MA20, _BEAR_MA50, _MA200),
+        ("09:50", 99, 101, 99, 100.5, _BEAR_MA20, _BEAR_MA50, _MA200),
+        ("09:55", 100.5, 101.2, 100.4, 101.0, _BEAR_MA20, _BEAR_MA50, _MA200),
+    ]
+
+    def test_bullish_exit_below_midpoint_is_not_floored(self):
+        df = _make_bars("2025-01-02", _BULLISH_OPENING + self._BULL_POST)
+        row = compute_signals_with_backtest(df, opening_bars=3, stop_pct=5.0, trailing_ma="none").iloc[0]
+        assert row["exit_reason"] == "end_of_day"
+        assert row["exit_price"] == pytest.approx(99.0)
+
+    def test_bearish_exit_above_midpoint_is_not_capped(self):
+        df = _make_bars("2025-01-02", _BEARISH_OPENING + self._BEAR_POST)
+        row = compute_signals_with_backtest(df, opening_bars=3, stop_pct=5.0, trailing_ma="none").iloc[0]
+        assert row["exit_reason"] == "end_of_day"
+        assert row["exit_price"] == pytest.approx(101.0)
+
+    def test_bullish_exit_inside_min_hold_is_not_floored(self):
+        df = _make_bars("2025-01-02", _BULLISH_OPENING + self._BULL_POST)
+        row = compute_signals_with_backtest(df, opening_bars=3, stop_pct=5.0, trailing_ma="none",
+                                            min_hold_bars=10).iloc[0]
+        assert row["exit_reason"] == "end_of_day"
+        assert row["exit_price"] == pytest.approx(99.0)
+
+
 class TestExitAtBarClose:
     # ── BEARISH hard_stop ────────────────────────────────────────────────────
 

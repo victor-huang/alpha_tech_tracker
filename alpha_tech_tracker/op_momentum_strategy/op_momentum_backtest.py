@@ -621,10 +621,7 @@ def compute_signals_with_backtest(
             if bar_idx < min_hold_bars:
                 bars_held += 1
                 max_favorable_move = max(max_favorable_move, move)
-                if signal == "BULLISH":
-                    exit_price = max(bar_close, midpoint)
-                else:
-                    exit_price = min(bar_close, midpoint)
+                exit_price = bar_close
                 exit_reason = "end_of_day"
                 continue
 
@@ -720,10 +717,9 @@ def compute_signals_with_backtest(
             else:
                 bars_held += 1
                 max_favorable_move = max(max_favorable_move, move)
-                if signal == "BULLISH":
-                    exit_price = max(bar_close, midpoint)
-                else:
-                    exit_price = min(bar_close, midpoint)
+                # A trade held to the close exits at the last bar's close: no floor at the OR
+                # midpoint, which the engine replay and live trading never get.
+                exit_price = bar_close
                 exit_reason = "end_of_day"
 
                 # Stale-cut: exit if trade is flat after stale_cut_mins minutes.
