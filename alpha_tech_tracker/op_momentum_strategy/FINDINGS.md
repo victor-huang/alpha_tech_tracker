@@ -13,6 +13,12 @@
 > [`research/findings/wave_risk_reward_strategy_ticker_params_tunning.md`](research/findings/wave_risk_reward_strategy_ticker_params_tunning.md)
 > for its full-year 2026 SNDK vs META results and META parameter tuning (ticker-specific;
 > 3-month tuning does not hold out of sample).
+>
+> See [`research/findings/op_engine_search_2020_2026.md`](research/findings/op_engine_search_2020_2026.md)
+> for the 2020–2026 search over the OR engine's configurations (~1,900 backtests, 5 bps): the stock
+> strategy loses after cost; the only strong result, 29 leveraged ETFs at 09:30 / 6 bars with the
+> QQQ MA8 regime filter (+$74k on $15k), comes almost entirely from shorting inverse ETFs that
+> Alpaca can't short (≈ +$2k without them). Root cause: BULLISH and BEARISH entry rules are not mirror images.
 
 ## Finding 1 — Opening Window Start Time & Width (2026-03-01 → 2026-03-28)
 

@@ -167,12 +167,18 @@ op_momentum_strategy/
 **BULLISH** — all true after OR closes:
 - Close > midpoint (price in top 50% of OR)
 - Close > MA20
-- Close > MA200 (optional, `--bearish-ma200`)
+- Close > MA200 (always required)
 
 **BEARISH** — all true:
 - Close ≤ OR Low + 20% × OR range (bottom 20% of OR)
 - Close < MA20
-- Close < MA200 (optional, `--bearish-ma200` flag)
+- Close < MA200 (only with the `--bearish-ma200` flag; off by default)
+
+The two rules are not mirror images: a long takes a weaker close (top 50%) but must be above MA200; a short
+needs a strong close (bottom 20%) and no MA200 test. On bull / inverse ETF pairs this is why shorting the
+inverse made far more than buying the bull twin (`research/findings/op_engine_search_2020_2026.md`).
+`--close-top-pct` makes the close test symmetric but also moves the hard stop to the far end of the OR.
+MAs are on 5-min bars (`op_momentum_backtest.py` `compute_signals_with_backtest`, `signal_engine.py`).
 
 **Exit rules**:
 - Hard stop: `--stop-pct` (default 0.15) as fraction of OR range from the breakout side; arms after one bar confirms
