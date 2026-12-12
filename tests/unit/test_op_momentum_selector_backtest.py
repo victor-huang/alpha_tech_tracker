@@ -5,10 +5,12 @@ import pandas as pd
 import pytest
 import pytz
 
+from alpha_tech_tracker.op_momentum_strategy.backtest.args import _parse_args
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_selector_backtest import (
     _annotate_doubledown_addon,
     _apply_capital_flow,
     _apply_opportunity_pool,
+    _apply_trade_cost,
     _build_qqq_scoring_regime,
     _compute_bear_ctp_dates,
     _compute_rolling_stats,
@@ -909,6 +911,21 @@ class TestAnnotateDoubledownAddon:
         assert winner["dd_addon_effective_exit"] == pytest.approx(65.0)
         assert winner["dd_addon_pnl_pct"] == pytest.approx((65.0 - 55.0) / 55.0)
 
+    def test_addon_pnl_pct_pays_trade_cost(self):
+        bars = _make_intraday_bars_ohlc(_DD_DATE_STR, [
+            ("09:45", 50.0, 101.0, 99.0),
+            ("09:50", 55.0, 101.0, 99.0),
+            ("09:55", 65.0, 66.0, 54.0),
+        ])
+        winner = _dd_winner_row(exit_price=65.0, bars_held=2)
+        rows = [winner, _dd_stopout_row()]
+        _annotate_doubledown_addon(
+            rows, {"NVDA": {_DD_DATE: bars}},
+            self._WINDOW_OPENING_TIMES, self._OPENING_BARS_BY_LABEL,
+            doubledown_start_min=5, slippage_bps=5.0,
+        )
+        assert winner["dd_addon_pnl_pct"] == pytest.approx((65.0 - 55.0) / 55.0 - 0.0005 * (55.0 + 65.0) / 55.0)
+
     def test_bullish_stop_breached_uses_stop_price(self):
         bars = _make_intraday_bars_ohlc(_DD_DATE_STR, [
             ("09:45", 50.0, 101.0, 99.0),
@@ -1022,6 +1039,49 @@ def _opp_row(window, bars_held=3, pnl_pct=0.10, exit_reason="end_of_day", d=_D1)
         "dd_freed_ranks": [2],
         "dd_addon_pnl_pct": pnl_pct,
     }
+
+
+class TestApplyTradeCost:
+    @staticmethod
+    def _pick(**legs):
+        pick = {"entry_price": 100.0, "exit_price": 102.0, "pnl": 2.0}
+        for prefix in ("rev_", "br_", "bru_"):
+            pick.update({f"{prefix}entry_price": 0.0, f"{prefix}exit_price": 0.0, f"{prefix}pnl": 0.0})
+        pick.update(legs)
+        return pick
+
+    def test_long_primary_pays_cost_on_both_sides(self):
+        pick = self._pick()
+        _apply_trade_cost(pick, 5.0)
+        assert pick["pnl"] == pytest.approx(2.0 - 0.0005 * (100.0 + 102.0))
+
+    def test_short_primary_pays_cost_on_both_sides(self):
+        pick = self._pick(exit_price=98.0, pnl=2.0)
+        _apply_trade_cost(pick, 5.0)
+        assert pick["pnl"] == pytest.approx(2.0 - 0.0005 * (100.0 + 98.0))
+
+    def test_sub_trade_leg_pays_cost(self):
+        pick = self._pick(bru_entry_price=50.0, bru_exit_price=49.0, bru_pnl=-1.0)
+        _apply_trade_cost(pick, 5.0)
+        assert pick["bru_pnl"] == pytest.approx(-1.0 - 0.0005 * (50.0 + 49.0))
+
+    def test_leg_that_never_entered_is_untouched(self):
+        pick = self._pick()
+        _apply_trade_cost(pick, 5.0)
+        assert pick["rev_pnl"] == 0.0
+
+    def test_zero_bps_leaves_pnl_unchanged(self):
+        pick = self._pick()
+        _apply_trade_cost(pick, 0.0)
+        assert pick["pnl"] == 2.0
+
+
+class TestSlippageBpsArg:
+    def test_defaults_to_five_bps(self):
+        assert _parse_args(["--start", "2026-01-02"]).slippage_bps == 5.0
+
+    def test_accepts_custom_value(self):
+        assert _parse_args(["--start", "2026-01-02", "--slippage-bps", "0"]).slippage_bps == 0.0
 
 
 class TestApplyOpportunityPool:

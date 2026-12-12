@@ -208,6 +208,18 @@ class TestTradeEngineTickerSetArg:
         assert args.tickers == ["TSLA"]
 
 
+class TestSlippageBpsArg:
+    def test_defaults_to_5_bps(self, monkeypatch):
+        monkeypatch.setattr(sys, "argv", ["engine", "run", "--window", "M1", "09:30", "3"])
+        assert parse_args().slippage_bps == 5.0
+
+    def test_accepts_override(self, monkeypatch):
+        monkeypatch.setattr(
+            sys, "argv", ["engine", "run", "--slippage-bps", "0", "--window", "M1", "09:30", "3"]
+        )
+        assert parse_args().slippage_bps == 0.0
+
+
 class TestWarnReplayFeedMismatch:
     def _make_args(self, live_data_dir=None, live_data_feed=None, market_data_source=None):
         args = Mock()

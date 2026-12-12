@@ -1056,6 +1056,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exit at the intrabar stop/fallback price instead of bar close. "
         "Default: exit at bar close (matches live engine behaviour).",
     )
+    parser.add_argument(
+        "--slippage-bps",
+        type=float,
+        default=5.0,
+        dest="slippage_bps",
+        help="Trade cost charged against every fill, in basis points per side "
+        "(buys fill higher, sells lower), matching the trade engine replay. "
+        "Applies to primary, reversal, re-entry and double-down legs. "
+        "Default: 5. Use 0 for frictionless results.",
+    )
     _PARSER = parser
     return parser
 

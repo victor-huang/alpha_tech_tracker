@@ -53,6 +53,17 @@ def parse_args(argv=None):
         help="Simulate order fills at mid bid/ask — no real orders placed",
     )
     parser.add_argument(
+        "--slippage-bps",
+        type=float,
+        default=5.0,
+        dest="slippage_bps",
+        help=(
+            "Trade friction for simulated stock fills (--mock-trade-execution and replay), in basis "
+            "points per side: each entry and exit fills this much worse than the bar close / quote "
+            "(default 5 = 10 bps round trip). 0 turns it off. No effect on real orders or options."
+        ),
+    )
+    parser.add_argument(
         "--no-notify",
         action="store_true",
         default=False,

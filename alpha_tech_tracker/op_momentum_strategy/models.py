@@ -8,6 +8,18 @@ def _D(x) -> Decimal:
     return Decimal(str(x))
 
 
+def apply_slippage(price, is_buy: bool, slippage_bps) -> Decimal:
+    """Move a simulated fill price against the trade by slippage_bps basis points.
+
+    Buys (long entry, short cover) fill higher; sells (long exit, short entry) fill lower.
+    """
+    price = _D(price)
+    if not slippage_bps:
+        return price
+    factor = _D(slippage_bps) / _D("10000")
+    return price * (_D("1") + factor) if is_buy else price * (_D("1") - factor)
+
+
 def _stock_bid_ask(quote: dict) -> tuple:
     """Extract (bid, ask) floats from AlpacaAPIClient.get_stock_quote() response.
 

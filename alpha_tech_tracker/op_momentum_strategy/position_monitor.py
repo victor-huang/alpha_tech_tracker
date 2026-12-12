@@ -21,7 +21,7 @@ from .config import (
     _notify,
     _fmt_option,
 )
-from .models import ActivePosition, ReentryWatcher, _D, _stock_bid_ask
+from .models import ActivePosition, ReentryWatcher, _D, _stock_bid_ask, apply_slippage
 from .order_executor import place_option_order_in_tranches, place_stock_order
 from .replay import _now_et, is_replay_mode
 
@@ -131,8 +131,10 @@ class PositionMonitor:
         trailing_ma_switch_factor: float = TRAILING_MA_SWITCH_FACTOR,
         trailing_ma_switch_period: int = TRAILING_MA_SWITCH_PERIOD,
         min_hold_minutes: Optional[int] = None,
+        slippage_bps: float = 0.0,
     ):
         self._client = alpaca_client
+        self._slippage_bps = slippage_bps
         self._signal_engine = signal_engine
         self._mock_trade_execution = mock_trade_execution
         self._trailing_ma = trailing_ma
@@ -803,6 +805,8 @@ class PositionMonitor:
                 if mid is not None
                 else _D("0")
             )
+            if mid is not None:
+                sim_mid = apply_slippage(sim_mid, is_buy=is_short, slippage_bps=self._slippage_bps)
             pos.simulated_exit_mid = sim_mid
             logger.info(
                 "SIMULATE %s %s shares=%d simulated_fill=%.2f (no order placed)",

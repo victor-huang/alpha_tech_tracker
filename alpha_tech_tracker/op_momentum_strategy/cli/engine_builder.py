@@ -58,6 +58,7 @@ def build_engine(
             lookback_days=args.lookback,
             min_ev=args.min_ev,
             replay_capital=args.capital,
+            slippage_bps=args.slippage_bps,
             ws_reconnect_timeout=args.ws_reconnect_timeout,
             alpaca_feed=DataFeed.IEX if args.feed == "iex" else DataFeed.SIP,
             score_feed=DataFeed.IEX if args.score_feed == "iex" else DataFeed.SIP if args.score_feed == "sip" else None,

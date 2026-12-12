@@ -1,5 +1,3 @@
-import argparse
-import math
 import os
 import random
 import threading
@@ -20,7 +18,6 @@ from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import (
     fetch_bars,
     fetch_daily_bars,
 )
-from alpha_tech_tracker.op_momentum_strategy.config import EOD_EXIT_TIME
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_selector import (
     ACTIVELY_TRADE_TICKERS,
     DEFAULT_TICKERS,
@@ -269,6 +266,21 @@ def _apply_doubledown_window(rows: list) -> float:
     winner["success"] = winner["pnl_pct"] > 0
 
     return addon_cap_pnl
+
+
+def _apply_trade_cost(pick: dict, slippage_bps: float) -> None:
+    """Charge slippage_bps per side against each leg's per-share pnl (primary, REV, BR, BRU).
+
+    Matches the engine's simulated fills (models.apply_slippage): buys fill higher and sells
+    lower, so a long or short round trip loses slippage × (entry + exit) per share.
+    """
+    if not slippage_bps:
+        return
+    factor = slippage_bps / 10000.0
+    for prefix in ("", "rev_", "br_", "bru_"):
+        entry = pick.get(f"{prefix}entry_price", 0.0)
+        if entry:
+            pick[f"{prefix}pnl"] -= factor * (entry + pick[f"{prefix}exit_price"])
 
 
 def _compute_primary_cap_pnl(row: dict, slot_capital: float) -> float:
@@ -601,6 +613,7 @@ def _annotate_doubledown_addon(
     window_opening_times: dict,
     opening_bars_by_label: dict,
     doubledown_start_min: int = DOUBLEDOWN_START_MIN,
+    slippage_bps: float = 0.0,
 ) -> None:
     """
     For each (date, window) group where rank-2+ positions stopped out before
@@ -713,6 +726,7 @@ def _annotate_doubledown_addon(
             effective_exit = stop_price if stop_breached else min(exit_price, stop_price)
             raw_pct = (addon_entry - effective_exit) / addon_entry
 
+        raw_pct -= slippage_bps / 10000.0 * (addon_entry + effective_exit) / addon_entry
         winner["dd_addon_pnl_pct"] = raw_pct
         winner["dd_addon_entry"] = addon_entry
         winner["dd_addon_stop_price"] = stop_price
@@ -1089,6 +1103,7 @@ def run_selector_backtest(
     stale_cut_mins: int = 0,
     stale_cut_threshold: float = 0.0,
     exit_at_bar_close: bool = True,
+    slippage_bps: float = 0.0,
     only_dates: set = None,
     regime_adaptive: bool = False,
     random_picks: bool = False,
@@ -2056,6 +2071,7 @@ def run_selector_backtest(
                 picks_today = scored[:n]
             for rank, pick in enumerate(picks_today, 1):
                 picked_today.add(pick["ticker"])
+                _apply_trade_cost(pick, slippage_bps)
                 primary_pnl_pct = pick["pnl"] / pick["entry_price"] * 100
                 rev_pnl_pct = (
                     pick["rev_pnl"] / pick["rev_entry_price"] * 100
@@ -2143,6 +2159,7 @@ def run_selector_backtest(
         _annotate_doubledown_addon(
             trade_rows, bars_by_date, window_opening_times, opening_bars_by_label,
             doubledown_start_min=doubledown_start_min,
+            slippage_bps=slippage_bps,
         )
 
     return trade_rows, all_window_results, trading_days
@@ -2466,6 +2483,7 @@ if __name__ == "__main__":
     if args.score_gap_weight > 0:
         print(f"  Overnight gap : weight={args.score_gap_weight:.3f}  (gap aligned with signal direction)")
     print(f"  Stop pct     : {args.stop_pct}")
+    print(f"  Trade cost   : {args.slippage_bps:g} bps per side")
     print(f"  Trailing MA  : {args.trailing_ma}")
     print(
         f"  Max loss pct : {f'{args.max_loss_pct * 100:.1f}%' if args.max_loss_pct else 'disabled'}"
@@ -2674,6 +2692,7 @@ if __name__ == "__main__":
         stale_cut_mins=args.stale_cut_mins,
         stale_cut_threshold=args.stale_cut_threshold,
         exit_at_bar_close=args.exit_at_bar_close,
+        slippage_bps=args.slippage_bps,
         only_dates=only_dates,
         regime_adaptive=args.regime_adaptive,
         random_picks=args.random_picks,

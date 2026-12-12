@@ -1260,6 +1260,28 @@ class TestStockTradeEntry:
         pos = captured_positions[0]
         assert pos.simulated_entry_mid == _D("105")
 
+    def _replay_entry_mid(self, signal, slippage_bps):
+        engine = self._make_stock_engine()
+        engine._slippage_bps = slippage_bps
+        captured_positions = []
+        engine._monitor.add_position.side_effect = captured_positions.append
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(20, _D("99.50"))), \
+             patch(_NOTIFY_PATH), \
+             patch("alpha_tech_tracker.op_momentum_strategy.trade_engine.is_replay_mode", return_value=True):
+            engine._enter_position(_make_signal_event("NVDA", signal=signal))
+
+        return captured_positions[0].simulated_entry_mid
+
+    def test_stock_entry_slippage_raises_long_entry_price(self):
+        assert self._replay_entry_mid("BULLISH", 5) == _D("105.0525")
+
+    def test_stock_entry_slippage_lowers_short_entry_price(self):
+        assert self._replay_entry_mid("BEARISH", 5) == _D("104.9475")
+
+    def test_stock_entry_without_slippage_uses_bar_price(self):
+        assert self._replay_entry_mid("BULLISH", 0) == _D("105")
+
     def test_stock_entry_simulated_mid_uses_live_quote_in_mock_live_mode(self):
         engine = self._make_stock_engine()
         captured_positions = []

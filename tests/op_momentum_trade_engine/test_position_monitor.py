@@ -1264,6 +1264,35 @@ class TestStockClosePosition:
         client.place_stock_order.assert_not_called()
 
 
+class TestMockStockExitSlippage:
+    def _mock_exit_mid(self, signal, slippage_bps):
+        client = _make_alpaca_client()
+        client.get_stock_quote.return_value = {
+            "QuoteResponse": {
+                "QuoteData": [{"All": {"bid": 99.0, "ask": 101.0, "bid_size": 1, "ask_size": 1, "last": None}}]
+            }
+        }
+        pos = _make_stock_position(signal=signal, shares=30)
+        df = _build_history_df([104.0], ma20=90.0, ma50=90.0, ma200=85.0)
+        engine = _make_signal_engine_with_history("NVDA", df)
+        monitor = PositionMonitor(client, engine, mock_trade_execution=True, slippage_bps=slippage_bps)
+        monitor.add_position(pos)
+
+        monitor.close_all(reason="end_of_day")
+
+        client.place_stock_order.assert_not_called()
+        return pos.simulated_exit_mid
+
+    def test_long_exit_fills_below_mid(self):
+        assert self._mock_exit_mid("BULLISH", 5) == _D("99.95")
+
+    def test_short_cover_fills_above_mid(self):
+        assert self._mock_exit_mid("BEARISH", 5) == _D("100.05")
+
+    def test_no_slippage_by_default(self):
+        assert self._mock_exit_mid("BULLISH", 0) == _D("100.00")
+
+
 class TestCloseOrderRetry:
     @pytest.fixture(autouse=True)
     def patch_sleep(self, monkeypatch):

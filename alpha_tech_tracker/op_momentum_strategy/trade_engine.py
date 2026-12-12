@@ -56,7 +56,7 @@ from .config import (
 )
 from .bar_recorder import BarRecorder
 from .contract_selector import MockContractSelector, ITMOptionContractSelector, _is_nyse_holiday
-from .models import ActivePosition, ReentryWatcher, SignalEvent, WindowConfig, _D, _stock_bid_ask
+from .models import ActivePosition, ReentryWatcher, SignalEvent, WindowConfig, _D, _stock_bid_ask, apply_slippage
 from .option_price_monitor import OptionPriceMonitor
 from .order_executor import place_option_order_in_tranches, place_stock_order
 from .position_monitor import PositionMonitor
@@ -126,6 +126,7 @@ class OpMomentumTradeEngine:
         enable_bullish_reentry: bool = False,
         bullish_reentry_max_bars: int = 5,
         replay_capital: Optional[float] = None,
+        slippage_bps: float = 0.0,
         or_bar_lookback: int = 3,
         ws_reconnect_timeout: int = WS_RECONNECT_TIMEOUT_SECONDS,
         alpaca_feed: DataFeed = DataFeed.SIP,
@@ -259,6 +260,7 @@ class OpMomentumTradeEngine:
         self._enable_bullish_reentry = enable_bullish_reentry
         self._bullish_reentry_max_bars = bullish_reentry_max_bars
         self._replay_capital = replay_capital
+        self._slippage_bps = slippage_bps
         self._initial_capital: Optional[_D] = None
         self._or_bar_lookback = or_bar_lookback
         self._ws_reconnect_timeout = ws_reconnect_timeout
@@ -458,7 +460,11 @@ class OpMomentumTradeEngine:
         try:
             entry_order_action = "SELL_SHORT" if event.signal == "BEARISH" else "BUY_OPEN"
             if self._mock_trade_execution:
-                sim_mid = event.stock_price if is_replay_mode() else limit_price
+                sim_mid = apply_slippage(
+                    event.stock_price if is_replay_mode() else limit_price,
+                    is_buy=event.signal == "BULLISH",
+                    slippage_bps=self._slippage_bps,
+                )
                 logger.info(
                     "SIMULATE %s stock %s shares=%d simulated_fill=%.2f (no order placed)",
                     entry_order_action,
@@ -2717,6 +2723,7 @@ class OpMomentumTradeEngine:
             trailing_ma_switch_factor=self._trailing_ma_switch_factor,
             trailing_ma_switch_period=self._trailing_ma_switch_period,
             min_hold_minutes=self._min_hold_minutes,
+            slippage_bps=self._slippage_bps,
         )
 
         if self._option_price_monitor:
@@ -2810,6 +2817,7 @@ class OpMomentumTradeEngine:
         set_replay_clock(lambda: replay_open)
 
         logger.info("Market data feed: replay (cache)")
+        logger.info("Simulated stock fill slippage: %s bps per side", self._slippage_bps)
         all_tickers = tickers_override or TICKERS
         first_window = self._windows[0]
 
@@ -2901,6 +2909,7 @@ class OpMomentumTradeEngine:
             trailing_ma_switch_factor=self._trailing_ma_switch_factor,
             trailing_ma_switch_period=self._trailing_ma_switch_period,
             min_hold_minutes=self._min_hold_minutes,
+            slippage_bps=self._slippage_bps,
         )
 
         # In replay mode signals are drained synchronously in _on_bar (no background threads)
