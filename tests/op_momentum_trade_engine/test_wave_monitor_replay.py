@@ -275,6 +275,15 @@ class TestEngineParityWithBrokerFills:
 
         assert replay.engine_parity(self._monitor(tmp_path), tmp_path / "engine") == ([], 2, 2)
 
+    def test_a_late_fill_row_is_not_another_exit(self, tmp_path):
+        _write_csv(tmp_path / "engine" / "wave_strategy_engine_trades_2026-11-11.csv", self.HEADER, [
+            ["2026-11-11T09:35:02", "AMD", "drive long", "BUY", "100.5300", "19", "bar_close", "", "100.5000"],
+            ["2026-11-11T09:40:02", "AMD", "drive long", "SOLD", "99.0000", "19", "stop", "-28.69", "99.0000"],
+            ["2026-11-11T09:45:02", "AMD", "drive long", "SELL", "98.8000", "19", "LATE_FILL", "-32.87", ""],
+        ])
+
+        assert replay.engine_parity(self._monitor(tmp_path), tmp_path / "engine") == ([], 2, 2)
+
 class TestEngineReplay:
     def test_writes_the_engines_trades_and_turns_notifications_back_on(self, tmp_path, config, no_signals, mocker):
         enable = mocker.spy(replay, "enable_notifications")

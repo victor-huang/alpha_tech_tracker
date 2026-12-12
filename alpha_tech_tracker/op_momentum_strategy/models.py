@@ -116,6 +116,9 @@ class ActivePosition:
     reconcile_pending_count: int = 0
     closed_contracts: int = 0
     close_alert_sent: bool = False
+    exit_fill_pending: bool = False
+    exit_partial_qty: int = 0
+    exit_partial_price: Optional[Decimal] = None
     use_ma_fast: bool = False
     max_favorable_move: Decimal = Decimal("0")
     timed_exit_minutes: Optional[int] = None
@@ -167,6 +170,9 @@ class ActivePosition:
             "max_favorable_move": _ser_dec(self.max_favorable_move),
             "timed_exit_minutes": self.timed_exit_minutes,
             "disable_ma_stop": self.disable_ma_stop,
+            "exit_fill_pending": self.exit_fill_pending,
+            "exit_partial_qty": self.exit_partial_qty,
+            "exit_partial_price": _ser_dec(self.exit_partial_price),
         }
 
     @classmethod
@@ -216,6 +222,9 @@ class ActivePosition:
             max_favorable_move=_dec(d.get("max_favorable_move")) or Decimal("0"),
             timed_exit_minutes=d.get("timed_exit_minutes", None),
             disable_ma_stop=d.get("disable_ma_stop", False),
+            exit_fill_pending=d.get("exit_fill_pending", False),
+            exit_partial_qty=d.get("exit_partial_qty", 0),
+            exit_partial_price=_dec(d.get("exit_partial_price")),
         )
 
 

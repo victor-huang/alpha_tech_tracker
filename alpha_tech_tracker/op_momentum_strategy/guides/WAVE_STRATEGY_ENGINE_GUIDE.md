@@ -100,7 +100,10 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
   minutes before the close a last market order is tried whatever the count. Nothing is sent after that (an order sent
   after the close fills at the next open, unseen): a close still failed is alerted for a manual close. A close that
   sold only part of the shares counts as failed (the retry sells what the broker still holds), unless an order is
-  still working (`PARTIAL CLOSE ... still working`: check it fills). An exit's market order is never cancelled.
+  still working (`PARTIAL CLOSE ... still working`). An exit's market order is never cancelled: the ticker's next
+  bars (and the end of the session) check it at the broker; once filled, a `LATE_FILL` row records the exit price over
+  all the exit's fills (`LATE FILL` notice), one that ended short of the shares becomes a failed close, and one still
+  working after the session is alerted (`EXIT STILL WORKING`).
 - **Fills:** an entry tracks the shares the broker filled and its average fill price over the escalation's orders.
   A cancelled step of the fill escalation is waited on (up to 30 s) until Alpaca has finished it (it can still fill,
   and it holds its shares), so the next step never doubles the position. At the open and around the close Alpaca
@@ -155,7 +158,8 @@ when the broadcaster restarts. Keep its flags in step with the monitor's crontab
 **Daily check** (on the node, after the close): the engine should have traded every intraday entry / exit the monitor
 alerted, at the same prices, except entries it skipped for slots or balance (see `WAVE skipped` in its log). On paper
 parity matches on `signal_price`; `price` minus `signal_price` is the fill slippage. Retry rows (`order` RETRY) are
-skipped; the FAILED row before them stands for the exit.
+skipped; the FAILED row before them stands for the exit. `LATE_FILL` rows are skipped too: the exit row before them
+stands for the exit, the `LATE_FILL` row has its real price.
 
 ```bash
 cd ~/alpha_tech_tracker && D=$(mktemp -d) && day=$(date +%F)

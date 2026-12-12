@@ -464,6 +464,95 @@ class TestFailedCloses:
         assert (pos.close_order_failed, pos.close_retry_count) == (True, 0)
 
 
+def _pending_exit(tmp_path, mocker, settle_outcome):
+    """A live runner whose AMD exit order is left working; settle_pending_exit returns settle_outcome (filled at 98.5
+    when EXIT_FILLED)."""
+    runner, notes = _live_runner(tmp_path, mocker)
+    trade = _trade()
+    _enter(runner, trade)
+
+    def close(pos, reason, exit_stock_price_override=None, order_options=None):
+        pos.exit_order_id, pos.exit_fill_pending = "mkt-1", True
+
+    def settle(pos):
+        if settle_outcome == runner_module.EXIT_FILLED:
+            pos.exit_fill_price, pos.exit_fill_pending = Decimal("98.5"), False
+        elif settle_outcome == runner_module.EXIT_UNFILLED:
+            pos.close_order_failed, pos.exit_fill_pending = True, False
+        return settle_outcome
+
+    mocker.patch.object(runner.position_monitor, "_close_stock_position", side_effect=close)
+    settle_mock = mocker.patch.object(runner.position_monitor, "settle_pending_exit", side_effect=settle)
+    _exit(runner, trade, 99.0)
+    return runner, notes, settle_mock
+
+
+class TestPendingExits:
+    def test_a_late_fill_is_recorded_with_its_price(self, tmp_path, mocker):
+        runner, _, _ = _pending_exit(tmp_path, mocker, runner_module.EXIT_FILLED)
+
+        runner._settle_pending_exits("AMD")
+
+        assert {k: _rows(tmp_path)[-1][k] for k in ("action", "price", "order", "pnl")} == {
+            "action": "SELL", "price": "98.5000", "order": "LATE_FILL", "pnl": "-30.00"}
+
+    def test_a_late_fill_is_notified(self, tmp_path, mocker):
+        runner, notes, _ = _pending_exit(tmp_path, mocker, runner_module.EXIT_FILLED)
+
+        runner._settle_pending_exits("AMD")
+
+        assert "LATE FILL AMD x20 @ 98.50" in notes[-1]
+
+    def test_an_order_still_working_records_nothing(self, tmp_path, mocker):
+        runner, _, _ = _pending_exit(tmp_path, mocker, None)
+        rows_before = len(_rows(tmp_path))
+
+        runner._settle_pending_exits("AMD")
+
+        assert len(_rows(tmp_path)) == rows_before
+
+    def test_an_order_ended_unfilled_is_alerted_for_the_retry(self, tmp_path, mocker):
+        runner, notes, _ = _pending_exit(tmp_path, mocker, runner_module.EXIT_UNFILLED)
+
+        runner._settle_pending_exits("AMD")
+
+        assert "CLOSE FAILED AMD" in notes[-1] and "ended unfilled" in notes[-1]
+
+    def test_another_tickers_bar_does_not_check(self, tmp_path, mocker):
+        runner, _, settle = _pending_exit(tmp_path, mocker, None)
+
+        runner._settle_pending_exits("MU")
+
+        settle.assert_not_called()
+
+    def test_the_tickers_bar_checks_before_retrying_closes(self, tmp_path, mocker):
+        runner, _, settle = _pending_exit(tmp_path, mocker, None)
+        runner.strategy.add_bar = mocker.Mock(return_value=True)
+        for name in ("on_bar_exits", "on_bar_shorts", "takes_entries"):
+            setattr(runner.strategy, name, mocker.Mock(return_value=False))
+
+        runner._handle_bar("AMD", {"time": _ts("2026-10-06 09:40"), "open": 99.0, "high": 99.0, "low": 99.0,
+                                   "close": 99.0})
+
+        settle.assert_called_once()
+
+    def test_the_end_of_the_session_alerts_an_exit_still_working(self, tmp_path, mocker):
+        runner, notes, _ = _pending_exit(tmp_path, mocker, None)
+        mocker.patch.object(runner, "_check_broker_flat")
+
+        runner.finish(session_over=True)
+
+        assert any("EXIT STILL WORKING AMD" in n for n in notes)
+
+    def test_a_pending_exit_survives_a_restart(self, tmp_path, mocker):
+        runner, _, _ = _pending_exit(tmp_path, mocker, None)
+
+        runner.finish(session_over=False)
+
+        saved = json.loads((tmp_path / "state.json").read_text())["positions"]
+        assert [p["exit_fill_pending"] for p in saved.values()] == [True]
+
+
 class TestBrokerFlatCheck:
     def _check(self, tmp_path, mocker, held, failed_close=False):
         runner, notes = _live_runner(tmp_path, mocker)

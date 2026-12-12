@@ -29,7 +29,7 @@ from alpha_tech_tracker.op_momentum_strategy.cli.daemon import _LOG_DIR
 from alpha_tech_tracker.op_momentum_strategy.config import _notify
 from alpha_tech_tracker.op_momentum_strategy.models import ActivePosition, _D
 from alpha_tech_tracker.op_momentum_strategy.order_executor import place_stock_order
-from alpha_tech_tracker.op_momentum_strategy.position_monitor import PositionMonitor
+from alpha_tech_tracker.op_momentum_strategy.position_monitor import EXIT_FILLED, EXIT_UNFILLED, PositionMonitor
 from alpha_tech_tracker.op_momentum_strategy.position_sizer import (
     InsufficientBuyingPowerError,
     InsufficientSlotBudgetError,
@@ -78,6 +78,7 @@ TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order"
 MAX_CLOSE_RETRIES = 3
 FAILED = "FAILED"
 RETRY = "RETRY"
+LATE_FILL = "LATE_FILL"  # the fill of an exit order that was still working when the close returned
 # the last retry of failed closes runs before the close: a market order sent after it waits for the next open
 FINAL_RETRY_LEAD = timedelta(minutes=3)
 
@@ -219,6 +220,7 @@ class WaveStrategyRunner:
                 last = self.strategy.last_close(pos.ticker)
                 price = last if last is not None else pos.entry_stock_price
                 self._close(pos, END_OF_DAY, price, "SELL" if pos.signal == "BULLISH" else "COVER", MOC)
+            self._settle_pending_exits()
             self._alert_unclosed()
             self._check_broker_flat("after the close")
             try:
@@ -279,6 +281,7 @@ class WaveStrategyRunner:
             self.strategy.submit_evaluations(ticker, bar["time"])
         if self.mock and ticker == SLEEVE_TICKER:
             self._sell_sleeve_at_open()
+        self._settle_pending_exits(ticker)
         self._retry_failed_closes(ticker)
         self._save_state()
 
@@ -619,6 +622,24 @@ class WaveStrategyRunner:
             self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
                          pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
 
+    def _settle_pending_exits(self, ticker=None):
+        """Exit orders left working at the broker (a slow market order): once filled, the exit price over all the
+        exit's fills is recorded (LATE_FILL row); one that ended short of the shares becomes a failed close."""
+        if self.mock:
+            return
+        for key, pos in list(self.positions.items()):
+            if not pos.exit_fill_pending or (ticker is not None and pos.ticker != ticker):
+                continue
+            outcome = self.position_monitor.settle_pending_exit(pos)
+            if outcome == EXIT_FILLED:
+                self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER",
+                             pos.exit_fill_price, pos.shares, LATE_FILL, pnl=self._pnl(pos, pos.exit_fill_price))
+                self._notify(f"LATE FILL {pos.ticker} x{pos.shares} @ {pos.exit_fill_price:.2f} | "
+                             f"{key.split('|')[1]}")
+            elif outcome == EXIT_UNFILLED:
+                self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: the working exit order "
+                                   f"{pos.exit_order_id} ended unfilled; retrying the close")
+
     def _fill_price(self, order):
         """The average fill price over the escalation's orders, else the broker's for its last order (the placement
         response comes back before the fill)."""
@@ -646,6 +667,9 @@ class WaveStrategyRunner:
             if pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
                 self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: still open at the broker after the "
                                    f"close; close it manually before the next open")
+            elif pos.exit_fill_pending:
+                self._system_alert(f"EXIT STILL WORKING {pos.ticker} x{pos.shares}: order {pos.exit_order_id} not "
+                                   f"filled by the end of the session; check it at the broker")
 
     def _check_broker_flat(self, when):
         """Outside the session the broker should hold none of the engine's tickers beyond its open positions (the

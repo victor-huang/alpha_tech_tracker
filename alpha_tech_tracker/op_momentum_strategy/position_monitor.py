@@ -63,6 +63,8 @@ def _emit_raw(line: str):
 
 ET = pytz.timezone("America/New_York")
 
+EXIT_FILLED, EXIT_UNFILLED = "filled", "unfilled"
+ENDED_ORDER_STATUSES = ("filled", "canceled", "cancelled", "expired", "rejected", "done_for_day")
 _QUICK_EXIT_MAX_SECONDS = 360  # positions held < 6 min trigger entry-price-first sell
 _QUICK_EXIT_STOCK_TOLERANCE_PCT = _D("0.003")  # stock must be within 0.3% of entry price
 
@@ -859,6 +861,10 @@ class PositionMonitor:
             if sold is not None and sold < pos.shares:
                 logger.error("PARTIAL CLOSE %s: %d of %d shares filled", pos.ticker, sold, pos.shares)
                 if order.get("still_working"):
+                    pos.exit_fill_pending = True
+                    pos.exit_partial_qty = sold
+                    avg_sold = order.get("avg_fill_price")
+                    pos.exit_partial_price = _D(str(avg_sold)) if sold and avg_sold else None
                     _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, order "
                             f"{pos.exit_order_id} still working at the broker — check that it fills")
                 else:
@@ -1649,6 +1655,33 @@ class PositionMonitor:
             for o in orders
         ]
         return self._consume_fill_orders(pool, pos_qty)
+
+    def settle_pending_exit(self, pos: ActivePosition):
+        """An exit order left working at the broker (exit_fill_pending): once it has ended, the exit price over all
+        the exit's fills (EXIT_FILLED) or, when it ended short of the shares, a failed close for the close retries
+        (EXIT_UNFILLED); None while it still works or its status cannot be read."""
+        try:
+            status = self._client.order_status(pos.exit_order_id)
+        except Exception:
+            logger.warning("order_status failed for the working exit %s of %s", pos.exit_order_id, pos.ticker,
+                           exc_info=True)
+            return None
+        remaining = pos.shares - pos.exit_partial_qty
+        filled = int(float(status.get("filled_qty") or 0))
+        price = status.get("filled_avg_price")
+        if filled >= remaining and price:
+            sold = pos.exit_partial_qty * (pos.exit_partial_price or _D("0")) + filled * _D(str(price))
+            pos.exit_fill_price = sold / (pos.exit_partial_qty + filled)
+            pos.exit_fill_pending = False
+            logger.info("EXIT FILLED LATE %s: %d shares, exit price %s", pos.ticker, pos.shares, pos.exit_fill_price)
+            return EXIT_FILLED
+        if status.get("status", "") in ENDED_ORDER_STATUSES:
+            pos.exit_fill_pending = False
+            pos.close_order_failed = True
+            logger.error("EXIT ORDER ENDED %s: %s with %d of %d shares filled", pos.ticker, status.get("status"),
+                         pos.exit_partial_qty + filled, pos.shares)
+            return EXIT_UNFILLED
+        return None
 
     def _poll_exit_fill_price(self, pos: ActivePosition, max_attempts: int = 3, interval: float = 5.0):
         """Poll order status after placing an exit order to set pos.exit_fill_price.

@@ -62,7 +62,7 @@ from alpha_tech_tracker.op_momentum_strategy import wave_setup_monitor as wsm
 from alpha_tech_tracker.op_momentum_strategy.config import disable_notifications, enable_notifications
 from alpha_tech_tracker.op_momentum_strategy.short_setups import GATE_TICKER
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.qqq_sleeve import SLEEVE_SETUP, SLEEVE_TICKER
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import RETRY, WaveStrategyRunner
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import LATE_FILL, RETRY, WaveStrategyRunner
 
 logger = logging.getLogger(__name__)
 
@@ -501,7 +501,8 @@ def _trade_rows(path, overnight=False):
     engine sells at its fill), the monitor's unpriced 09:25 alerts dropped in favour of its SOLD rows."""
     with open(path, newline="") as handle:
         for row in csv.DictReader(handle):
-            if row["action"] not in TRADE_ACTIONS or row.get("order") == RETRY or row["setup"] == SLEEVE_SETUP:
+            if (row["action"] not in TRADE_ACTIONS or row.get("order") in (RETRY, LATE_FILL)
+                    or row["setup"] == SLEEVE_SETUP):
                 continue
             if "overnight" in row["setup"]:
                 if not overnight or (row["action"] in OVERNIGHT_EXITS and not row["price"]):

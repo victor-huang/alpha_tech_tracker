@@ -4,6 +4,8 @@ import pytest
 from unittest.mock import MagicMock, patch
 
 from alpha_tech_tracker.op_momentum_strategy.position_monitor import (
+    EXIT_FILLED,
+    EXIT_UNFILLED,
     PositionMonitor,
     _QUICK_EXIT_MAX_SECONDS,
     _quick_exit_entry_price,
@@ -938,6 +940,61 @@ class TestStockClosePosition:
         notes = self._close_with_escalation(mocker, sold=30)
 
         assert not any("PARTIAL CLOSE" in n for n in notes)
+
+    def test_a_close_still_working_is_marked_pending_with_what_sold(self, mocker):
+        pos = _make_stock_position(signal="BULLISH", shares=30)
+
+        self._close_with_escalation(mocker, sold=10, still_working=True, avg_fill_price=_D("99.5"), pos=pos)
+
+        assert (pos.exit_fill_pending, pos.exit_partial_qty, pos.exit_partial_price) == (True, 10, _D("99.5"))
+
+    def test_a_fully_filled_close_is_not_pending(self, mocker):
+        pos = _make_stock_position(signal="BULLISH", shares=30)
+
+        self._close_with_escalation(mocker, sold=30, pos=pos)
+
+        assert pos.exit_fill_pending is False
+
+
+class TestSettlePendingExit:
+    def _settle(self, status, partial_qty=0, partial_price=None, shares=30):
+        client = _make_alpaca_client()
+        if isinstance(status, Exception):
+            client.order_status.side_effect = status
+        else:
+            client.order_status.return_value = status
+        engine = _make_signal_engine_with_history("NVDA", _build_history_df([104.0], ma20=90.0, ma50=90.0, ma200=85.0))
+        monitor = PositionMonitor(client, engine)
+        pos = _make_stock_position(signal="BULLISH", shares=shares)
+        pos.exit_order_id = "mkt-1"
+        pos.exit_fill_pending, pos.exit_partial_qty, pos.exit_partial_price = True, partial_qty, partial_price
+        return monitor.settle_pending_exit(pos), pos
+
+    def test_a_filled_order_sets_the_exit_price(self):
+        outcome, pos = self._settle({"status": "filled", "filled_qty": 30, "filled_avg_price": 98.0})
+
+        assert (outcome, pos.exit_fill_price, pos.exit_fill_pending) == (EXIT_FILLED, _D("98.0"), False)
+
+    def test_the_exit_price_averages_the_shares_sold_before(self):
+        outcome, pos = self._settle({"status": "filled", "filled_qty": 20, "filled_avg_price": 98.0},
+                                    partial_qty=10, partial_price=_D("101.0"))
+
+        assert pos.exit_fill_price == _D("99")
+
+    def test_an_order_still_working_stays_pending(self):
+        outcome, pos = self._settle({"status": "accepted", "filled_qty": 0, "filled_avg_price": None})
+
+        assert (outcome, pos.exit_fill_pending) == (None, True)
+
+    def test_an_order_ended_unfilled_becomes_a_failed_close(self):
+        outcome, pos = self._settle({"status": "canceled", "filled_qty": 5, "filled_avg_price": 98.0})
+
+        assert (outcome, pos.close_order_failed, pos.exit_fill_pending) == (EXIT_UNFILLED, True, False)
+
+    def test_an_unreadable_status_stays_pending(self):
+        outcome, pos = self._settle(RuntimeError("timeout"))
+
+        assert (outcome, pos.exit_fill_pending) == (None, True)
 
     def test_stock_simulate_sets_exit_mid_from_bar_close_in_replay_mode(self):
         client = _make_alpaca_client()

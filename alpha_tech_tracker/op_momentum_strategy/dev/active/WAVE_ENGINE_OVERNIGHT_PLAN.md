@@ -51,7 +51,7 @@ matched, the only differences the 10 known monitor-restart exits.
 
 | # | Step | Status |
 |---|---|---|
-| C0 | Paper test: 1-share limit buy at ~15:50 (a NYSE and a Nasdaq ticker), limit sells at 09:30:0x the next morning; fill times / prices vs the mid, the 15:55 close and the 09:30 open | scheduled (user OK 2026-12-10): `analysis_scripts/overnight_fill_test.py` buys 1 ORCL (NYSE) + 1 AMD (Nasdaq) at 15:50 ET 2026-12-10 and sells them from 09:30:00 ET 2026-12-11 (one-off `at` jobs on EC2), `report` for the results. Paper routes orders 2-20 s late at the open and ~15:50 (2026-12-02..08), so expect slower fills than live |
+| C0 | Paper test: 1-share limit buy at ~15:50 (a NYSE and a Nasdaq ticker), limit sells at 09:30:0x the next morning; fill times / prices vs the mid, the 15:55 close and the 09:30 open | done on paper 2026-12-10 / 11 (`analysis_scripts/overnight_fill_test.py`, TradeStation SIP quotes as the engine): the 15:50 buys filled on the first limit (ORCL 97.04 in 5.5 s, AMD 414.21 in 16.8 s); at the 09:30 open every order routed 10-21 s late, both limit sells were cancelled unfilled and the market sells filled ~2 min later (AMD 404.45, ORCL 97.86). User decision 2026-12-11: accept this on paper; repeat C0 on the real account to test routing and the waits at the open. A market exit still working is now settled from the broker on the next bars (`LATE_FILL` row) |
 | C1 | Limit-only option in `place_stock_order` + tests | done (1d1d0fc) |
 | C2 | Runner: buy, hold, carry over, sell from the open, split sync, broker check, CLI flags, ticker carry over + tests | done (1d1d0fc) |
 | C3 | Harness: `run --engine --overnight-holds`, `parity --overnight` + tests; replays above | done (1d1d0fc) |
