@@ -3,6 +3,7 @@ from datetime import datetime
 import pytest
 from unittest.mock import MagicMock, patch
 
+from alpha_tech_tracker.op_momentum_strategy.trade_engine import OpMomentumTradeEngine
 from alpha_tech_tracker.op_momentum_strategy.position_monitor import (
     EXIT_FILLED,
     EXIT_UNFILLED,
@@ -3844,6 +3845,25 @@ class TestPreCloseBrokerQtySync:
         assert partial.exit_reason == "manual_close"
         assert partial.is_closed is True
 
+    def test_option_partial_close_splits_slot_capital_by_contracts_closed(self):
+        close_cb = MagicMock()
+        monitor, client, engine, pos = self._make_live_monitor(contracts=6)
+        pos.slot_capital = _D("4800")
+        monitor._close_callback = close_cb
+        client.get_open_positions.return_value = {pos.option_symbol: {"qty": 4.0}}
+        client.get_filled_orders.return_value = [
+            {"order_id": "manual1", "side": "sell", "filled_avg_price": 12.50,
+             "filled_qty": 2.0, "filled_at": None},
+        ]
+        with \
+                patch(self._REPLAY_PATH, return_value=False), \
+                patch(self._PLACE_OPTION_PATH, return_value=({"order_id": "x"}, 4)), \
+                patch(self._NOTIFY_PATH):
+            monitor._close_option_position(pos, "trailing_stop_ma20")
+
+        assert close_cb.call_args[0][0].slot_capital == _D("1600")
+        assert pos.slot_capital == _D("3200")
+
     def test_option_partial_close_stored_in_qty_sync_closes(self):
         monitor, client, engine, pos = self._make_live_monitor(contracts=6)
         client.get_open_positions.return_value = {pos.option_symbol: {"qty": 4.0}}
@@ -3995,6 +4015,29 @@ class TestPreCloseBrokerQtySync:
         assert partial.exit_fill_price == _D("115.00")
         assert partial.exit_reason == "manual_close"
         assert partial.is_closed is True
+
+    def test_stock_partial_close_splits_slot_capital_by_shares_closed(self):
+        close_cb = MagicMock()
+        client = _make_alpaca_client()
+        df = _build_history_df([114.0], ma20=118.0, ma50=118.0, ma200=120.0)
+        engine = _make_signal_engine_with_history("NVDA", df)
+        monitor = PositionMonitor(client, engine, mock_trade_execution=False, close_callback=close_cb)
+        pos = _make_stock_position(signal="BEARISH", shares=104)
+        pos.entry_fill_price = _D("120.00")
+        pos.slot_capital = _D("10400")
+        client.get_open_positions.return_value = {"NVDA": {"qty": -50.0}}
+        client.get_filled_orders.return_value = [
+            {"order_id": "manual1", "side": "buy", "filled_avg_price": 115.00,
+             "filled_qty": 54.0, "filled_at": None},
+        ]
+        with \
+                patch(self._REPLAY_PATH, return_value=False), \
+                patch(self._PLACE_STOCK_PATH, return_value={"order_id": "stk"}), \
+                patch(self._NOTIFY_PATH):
+            monitor._close_stock_position(pos, "hard_stop")
+
+        assert close_cb.call_args[0][0].slot_capital == _D("5400")
+        assert pos.slot_capital == _D("5000")
 
     def test_stock_partial_close_no_fill_price_does_not_fire_close_callback(self):
         close_cb = MagicMock()
@@ -5035,6 +5078,42 @@ class TestQtySyncPartialManualClose:
         assert closed.exit_fill_price == _D("210.50")
         assert closed.is_closed is True
         assert closed.exit_reason == "manual_close"
+
+    def _sync_partial_stock_close(self, close_callback):
+        pos = self._make_stock_pos(shares=100)
+        pos.slot_capital = _D("20000")
+        monitor, client = self._make_monitor(pos, close_callback=close_callback)
+        client.get_open_positions.return_value = {pos.ticker: {"qty": 60}}
+        client.get_filled_orders.return_value = [
+            {
+                "side": "sell",
+                "filled_avg_price": "210.50",
+                "order_id": "manual-sell-stk-1",
+                "filled_at": None,
+            }
+        ]
+        monitor._sync_open_position_qtys()
+        return pos
+
+    def test_partial_stock_close_splits_slot_capital_by_shares_closed(self):
+        closed_positions = []
+
+        pos = self._sync_partial_stock_close(closed_positions.append)
+
+        assert closed_positions[0].slot_capital == _D("8000")
+        assert pos.slot_capital == _D("12000")
+
+    def test_engine_realized_pnl_for_partial_close_and_remainder_equals_share_pnl(self):
+        engine = OpMomentumTradeEngine(alpaca_client=_make_alpaca_client(), mock_trade_execution=True)
+
+        pos = self._sync_partial_stock_close(engine._on_position_closed)
+        pos.exit_fill_price = _D("205.00")
+        pos.is_closed = True
+        engine._on_position_closed(pos)
+
+        manual_close_pnl = 40 * (_D("210.50") - _D("200.00"))
+        remainder_pnl = 60 * (_D("205.00") - _D("200.00"))
+        assert engine._daily_realized_pnl == manual_close_pnl + remainder_pnl
 
     def test_partial_stock_close_reduces_remaining_shares_on_original_pos(self):
         pos = self._make_stock_pos(shares=100)

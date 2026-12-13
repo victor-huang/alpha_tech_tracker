@@ -19,6 +19,15 @@
 > strategy loses after cost; the only strong result, 29 leveraged ETFs at 09:30 / 6 bars with the
 > QQQ MA8 regime filter (+$74k on $15k), comes almost entirely from shorting inverse ETFs that
 > Alpaca can't short (≈ +$2k without them). Root cause: BULLISH and BEARISH entry rules are not mirror images.
+>
+> **Read older findings with care.** Its section "Why older findings look better" reruns Finding 10: 2025 M1 drops
+> from +122.84% to +17.84% with the bar-close stop fill (default since 2026-05-17), −7% with 5 bps cost, and −45% on a
+> ticker list picked at the start of 2025 instead of V2. Results here dated before 2026-05-17 that rely on stops are
+> overstated, results before 2026-12-11 have no cost, and V2-pool results carry hindsight.
+>
+> **What makes a stock list work.** Its section "Follow-through selector": the only stock trait linked to OR P&L is how
+> often the opening move carries to the close. A 120-day follow-through rate persists for months (a 20-day streak
+> reverses); a monthly top-17 list beats random by $25–30k over 2021–2026 but still loses $9.4k after 5 bps cost.
 
 ## Finding 1 — Opening Window Start Time & Width (2026-03-01 → 2026-03-28)
 
@@ -539,6 +548,10 @@ For M1 filtering in live options: the 2026 analysis (reduce_small_trade_noise.md
 ---
 
 ## Finding 10 — Per-Year Backtest Sweep (2021–2026 YTD) with V2 Pool + Current Best Config
+
+> **Superseded (2026-12-12).** Rerun on current code, 2025 M1 is +17.84% before cost and −7.04% at 5 bps, not
+> +122.84%: this run used the old stop-at-stop-price fill, no cost and the hindsight V2 pool. See
+> [`research/findings/op_engine_search_2020_2026.md`](research/findings/op_engine_search_2020_2026.md#why-older-findings-look-better).
 
 **Date**: 2026-04-03
 
