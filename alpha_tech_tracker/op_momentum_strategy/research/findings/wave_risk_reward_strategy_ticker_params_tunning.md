@@ -155,6 +155,14 @@ earlier findings: [`WAVE_RISK_REWARD_FINDINGS.md`](WAVE_RISK_REWARD_FINDINGS.md)
   −$3.7k, never past $20k. Intraday dip-buys of QQQ don't pay. On margin, 2× intraday / 2× overnight with a $16k
   sleeve makes +$96.5k (worst drawdown −$7.7k). Compounded at 1× it is +743% (27.1% a year) against QQQ held
   +307% (17.1%) and the Mag 7 held +988% (30.7%, with a −57% drawdown and hindsight in the pick).
+- **A rotation fallback for the QQQ sleeve doesn't pay (Finding 51):** on the days QQQ's filter is off, holding the
+  top trending ETF of 13 (SPY, QQQ, sectors, GLD, TLT) adds +$3.6k over nine years but only ~$300 a year beyond
+  T-bills, wins 5 of 9 years and deepens the worst drawdown (−$4.2k against −$3.7k). The account uses ~45% of its
+  cash on an average minute (peak ~73%, overnight ~46%).
+- **Switching between 3× and 2× intraday doesn't beat 2× (Finding 52):** on margin, 3× only while the plan made money
+  over the last 21 sessions makes +$112.5k (worst drawdown −47%), a 20% drawdown brake +$114.7k (−49%), against
+  +$96.5k (−38%) at 2× and +$124.0k (−53%) at 3×; both earn less per $ of drawdown than 2×. 3×'s bad years (2020,
+  2021) were up years for QQQ. Compounded with 40% tax on each year's gain, $20k becomes $77k at 1×, $228k at 2×/2×.
 - **A ticker's intraday vs overnight split doesn't pick its setup (Finding 36):** within a window it always matches the
   better family, but measured on the previous 63 or 126 sessions it chose next month's winner 52–53% of the time
   (16 tickers, Jul 2025 – Oct 2026). Overnight holds won in H2 2025 and drive long in 2026 across the board; running
@@ -3016,6 +3024,122 @@ at 2× intraday / 2× overnight with a $16k sleeve (+$96.5k, worst drawdown −$
 it compounds at ~27% a year against QQQ's 17%, every year positive, at about half QQQ's worst drawdown; a Mag 7
 sleeve or holding the Mag 7 looks better only with hindsight.
 
+## Finding 51 — A rotation fallback for the QQQ sleeve (2018–2026): other ETFs when QQQ's filter is off (negative)
+
+**Question.** Finding 50's QQQ sleeve sits in cash whenever QQQ's trend filter is off: about 45% of sessions, and
+nearly all of 2022 (on 6 days) and late 2026. The account has about 55% of its cash idle on an average minute (plan
+~26% and sleeve ~20% in use; daily peak ~73%, overnight ~46%). Does holding another trending ETF on those days
+earn more than T-bills?
+
+**What was run.** Finding 50's combined test (the prod plan without the drive short's re-entry, the picks-21 gated
+2× drive long, the $8,000 sleeve with sell-down, 0.5 bp a side, $20,000, 2018–2025 to Dec 31 and 2026 to Nov 25),
+with the sleeve's holding chosen at each 15:55 from 13 ETFs: SPY, QQQ, XLB, XLE, XLF, XLI, XLK, XLP, XLU, XLV, XLY,
+GLD and TLT. An ETF is eligible when its 15:55 price is above its 200-day MA (the 199 previous closes plus that price)
+and above its close 126 sessions earlier; the highest 126-session return wins, none eligible = cash. The rules were
+fixed before the run. Sell-down as in Finding 50, at the held ETF's 5-min close; a switch sells the whole sleeve and
+buys $8,000 of the new ETF at 15:55.
+
+| Variant | Holds |
+|---|---|
+| QQQ sleeve | Finding 50: QQQ while its trend filter is on, else cash |
+| QQQ first, daily | QQQ while its filter is on, else the top eligible ETF, re-chosen every session |
+| QQQ first, monthly | the same, the fallback ETF chosen on the month's first session |
+| Rotation, daily | the top eligible ETF every session, QQQ ranked like the others |
+
+| Variant ($) | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **Total** | Sleeve | Worst DD | P&L / worst DD |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Gate, no sleeve | 2,716 | 650 | 1,452 | 1,830 | 7,237 | 3,700 | 8,959 | 4,907 | 11,259 | 42,710 | – | −3,727 | 11.5 |
+| **QQQ sleeve** | 2,957 | 2,279 | 3,892 | 2,950 | 6,165 | 5,616 | 9,094 | 5,276 | 11,179 | **49,408** | +6,696 | **−3,702** | **13.3** |
+| QQQ first, daily | 1,448 | 1,911 | 3,984 | 4,945 | 7,675 | 5,957 | 8,898 | 7,251 | 10,927 | **52,996** | +10,287 | −4,157 | 12.7 |
+| QQQ first, monthly | 2,647 | 1,729 | 3,085 | 5,294 | 6,375 | 6,465 | 8,382 | 6,819 | 11,469 | 52,265 | +9,554 | −4,935 | 10.6 |
+| Rotation, daily | 850 | 328 | 1,282 | 3,872 | 8,370 | 5,504 | 9,329 | 6,948 | 10,510 | 46,993 | +4,285 | −4,157 | 11.3 |
+
+Fallback holdings (QQQ first, daily; sessions): 2018 XLY 44, XLV 20, XLP 19; 2019 GLD 40, TLT 34, XLK 18; 2021 XLE
+41, XLK 25; 2022 XLE 199, XLU 21; 2025 GLD 84; 2026 XLK 40, XLV 27, GLD 26. 28–49 switches a year.
+
+- **The fallback adds +$3.6k over nine years (QQQ first, daily), but it isn't a better strategy:** it beats the QQQ
+  sleeve in 5 of 9 years, deepens the worst drawdown (−$4,157 against −$3,702, 2022) and lowers P&L per $ of
+  drawdown (12.7 against 13.3).
+- **It pays only when one asset trends for months:** XLE through 2022 (+$1.5k), XLE and XLK in 2021 (+$2.0k), GLD
+  in 2025 (+$2.0k), about +$5.5k together. In choppy years it buys the latest leader as it turns: 2018 rotated
+  through XLY, XLV and XLP (−$1.5k), 2019 GLD and TLT (−$0.4k), 2024 and 2026 small losses.
+- **Against T-bills:** the fallback was invested on ~900 sessions the QQQ sleeve sat in cash; $8,000 in T-bills on
+  those days earns roughly $0.7–1k with no drawdown, so the rotation's edge over cash is ~$2.6–2.9k over nine years,
+  about $300 a year, before allowing for three variants tried on the same years.
+- **A monthly pick is no better** (+$52.3k, worst drawdown −$4.9k, 2020), and **pure rotation is worse than the QQQ
+  sleeve** (+$47.0k): QQQ's own 200-day + 10-session filter beats ranking QQQ by 6-month momentum among the ETFs.
+
+**Checks.** The QQQ sleeve row equals Finding 50's "gate + hold $8k, sell-down" in every year (+$49,408) and the gate
+row equals Finding 49's picks-21 (+$42,710). The utilization figures above are the 5-min bar average of plan +
+sleeve exposure over 09:30–15:55 (a sell-down triggered at exactly 15:55 is counted from the next session).
+
+**Takeaway.** Keep the QQQ sleeve as it is and hold T-bills when its filter is off. A momentum rotation into other
+ETFs adds ~$300 a year over T-bills with a deeper drawdown and 30–50 switches a year; not worth running.
+
+## Finding 52 — Switching between 3× and 2× intraday on margin (2018–2026): year by year, a trailing-P&L rule and a drawdown brake (negative)
+
+**Question.** Finding 50's gate + QQQ sleeve makes the most at 3× intraday / 2× overnight (+$124k over nine years)
+but falls 52–53% of the $20,000 in 2020 and 2021. Can it run 3× only in the good years and 2× in the bad ones,
+without knowing in advance which is which?
+
+**What was run.** Finding 50's margin model unchanged: the gate + QQQ test (prod plan without the drive short's
+re-entry, picks-21 gated 2× drive long), its intraday trades at 2× or 3× of their 1× dollars, the overnight long at
+2×, a fixed $16,000 QQQ sleeve (2× of $8,000, no sell-down), 7% a year interest per night on overnight long + sleeve
+above $20,000; $20,000 reset each January, 2026 to Nov 25. The intraday multiple is chosen each morning from data up
+to the previous close. Both rules were fixed before the run:
+
+| Rule | Intraday multiple |
+|---|---|
+| 2× / 3× always | Finding 50's rows |
+| Trailing 21 | 3× when the 1× plan (gate + overnight long, sleeve excluded) made money over the previous 21 sessions, else 2× |
+| Brake 20% | 2× while the previous close is more than 20% below the account's high for the year, 3× again at a new high |
+
+The 15% and 25% brakes are a sensitivity check only.
+
+| Year ($) | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | **Total** | Worst DD | P&L / worst DD | Days at 3× | Compounded after 40% tax |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **2× always** | 5,713 | 4,370 | 7,190 | 5,048 | 12,213 | 11,016 | 17,950 | 10,365 | 22,632 | **96,497** | **−7,684 (−38%)** | **12.6** | 0% | $228k |
+| 3× always | 8,572 | 3,564 | 5,377 | 6,360 | 19,718 | 15,540 | 19,239 | 11,129 | 34,489 | 123,988 | −10,556 (−53%) | 11.7 | 100% | $384k |
+| Trailing 21 | 7,012 | 3,564 | 8,397 | 6,102 | 17,797 | 12,446 | 17,640 | 7,571 | 31,955 | 112,484 | −9,405 (−47%) | 12.0 | 59% | $307k |
+| Brake 20% | 8,572 | 3,564 | 7,232 | 716 | 19,366 | 15,540 | 19,239 | 7,984 | 32,526 | 114,738 | −9,862 (−49%) | 11.6 | 88% | $310k |
+| Brake 15% | | | | | | | | | | 109,099 | −9,111 (−46%) | 12.0 | 75% | $281k |
+| Brake 25% | | | | | | | | | | 124,436 | −10,342 (−52%) | 12.0 | 96% | $389k |
+
+Worst drawdown each year ($, peak to trough within the year):
+
+| Version | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|---|
+| 2× always | −2,785 | −2,415 | −7,684 | −7,503 | −5,803 | −5,430 | −5,020 | −4,155 | −6,092 |
+| 3× always | −3,786 | −3,288 | −10,401 | −10,556 | −8,705 | −6,350 | −6,339 | −6,230 | −6,837 |
+| 3× always, lowest balance | 19,945 | 18,289 | 15,167 | 18,460 | 16,449 | 19,289 | 18,544 | 17,080 | 21,744 |
+| Trailing 21 | −3,786 | −3,042 | −9,405 | −8,310 | −7,750 | −7,168 | −5,653 | −5,507 | −7,172 |
+| Brake 20% | −3,786 | −3,288 | −9,862 | −9,315 | −8,705 | −6,350 | −6,338 | −6,261 | −7,230 |
+
+- **Neither rule beats 2× always.** Both land between 2× and 3× on P&L and on drawdown, and both earn less per $ of
+  drawdown than 2× (12.0 and 11.6 against 12.6). The worst drawdown only improves from −53% to −46–49%.
+- **The drawdowns build in weeks.** By the time the trailing P&L turns negative or the account is 20% off its high,
+  most of the loss has happened. The brake then runs 2× through the rebound: 2021 made +$716 against +$6,360 at 3×.
+  The trailing rule also cuts good stretches (2× on 41% of days, −$3.6k against 3× in 2025).
+- **The bad years were not down years.** QQQ's trend filter was on for 188 sessions in 2020 and 172 in 2021; the 3×
+  drawdowns came in rallies (Sep–Dec 2020, Jan–May 2021), from runs of failed opening drives at about $12,000 a
+  doubled drive long. A market-trend switch would have kept 3× in both and cut it in 2022 (filter on 6 sessions),
+  where 3× made +$7.5k over 2× (only 2026 added more).
+- **Hindsight is worth little:** 2× in 2020 and 2021 and 3× in the rest makes +$124.5k (worst drawdown −$8.7k,
+  −44%, in 2022); 2× in the years 3× lost to 2× (2019, 2020) +$126.6k, but 2021's −$10.6k drawdown stays. 3× was a risk, not a loss, in its bad years.
+- **Compounded and taxed:** each year's % on $20k applied to the account at the start of the year, 40% of each
+  year's gain paid from the account at year end (every year positive). 1× ends at $77k (+285%, 16.4% a year), 2×/2×
+  at $228k (+1,042%, 31.5% a year), 3×/2× at $384k (+1,822%, 39.4% a year); pre-tax $168k, $818k and $1.65M. A
+  2020–2021-size drawdown (about half the year's starting balance) at 3×/2× would be about −$95k on the after-tax
+  $189k account of Jan 2026, and at that size each slot is about $100k at the open.
+
+**Checks.** The 2× and 3× rows equal Finding 50's to the dollar in every year (2026 3×: +$1), from daily rows saved by
+the combined test (1× intraday, overnight long, fixed-sleeve P&L, overnight slots, QQQ flag). The 1× totals equal
+Finding 50's (+$49,408).
+
+**Takeaway.** Keep 2× intraday / 2× overnight as the margin version. Switching to 3× by recent P&L or a drawdown
+brake adds return only by taking a deeper drawdown, at a worse ratio than 2×; there is no evidence that the bad 3×
+years can be seen coming.
+
 ## Recommendations
 
 1. **Choose tickers before tuning settings.** The same configuration ranges from +156.66% (SNDK)
@@ -3190,6 +3314,14 @@ sleeve or holding the Mag 7 looks better only with hindsight.
     overnight`, off by default, margin account assumed; decided at the close decision, ~15:50, from the 15:45 bar);
     the $8,000 sleeve with the sell-down is planned but paused. Not on paper or live yet.
 
+45. **Leave the sleeve's idle days in T-bills, not a rotation (Finding 51, Dec 9 2026):** when QQQ's trend filter is
+    off, keep the $8,000 in T-bills (or a money-market sweep); a momentum rotation into other ETFs added ~$300 a year
+    over cash with a deeper drawdown. Nothing to change in the engine.
+
+46. **On margin, stay at 2× intraday; no 3× switch (Finding 52, Dec 13 2026):** neither 3× while the trailing 21-session
+    plan P&L is positive nor a drawdown brake (2× when 20% below the year's high) beats a flat 2× intraday / 2×
+    overnight on P&L per $ of drawdown; both deepen the worst drawdown to −46–49%. Nothing to change in the engine.
+
 ## Reproduction
 
 ```bash
@@ -3343,6 +3475,14 @@ exactly (110 trades, +0.80%), but other settings may differ slightly.
    dollars × 3 (or 2) intraday and × 2 for the overnight long, the fixed sleeve × 2, interest 7% / 252 per night
    on overnight long + sleeve above $20,000; Mag 7 = the mean daily close-to-close return of the 7 from
    `daily_frames`. Buy-and-hold: `daily_frames` closes from 2017-12-29 to 2026-11-25, debt × 1.07^(days / 365).
+   Finding 51: a one-off script over Finding 50's combined test, the 13 ETFs from `load_rider_bars(..., DataFeed.SIP,
+   20)` 5-min bars (15:55 close and sell-down prices) and `daily_frames` closes (200-day MA, 126-session return);
+   utilization from plan + sleeve exposure on each 5-min bar 09:30–15:55. Fetching 13 ETFs for nine years in parallel
+   hits Alpaca's rate limit ("too many requests"); run the years that fail one at a time.
+   Finding 52: Finding 50's combined test saving daily rows (1× gate P&L, overnight long P&L and slots, fixed $8k
+   sleeve P&L, QQQ flag), then the margin model per day (intraday × 2 or 3, overnight × 2, sleeve × 2, interest on
+   overnight long × 2 + $16k above $20k at 7% / 252), the multiple chosen from the previous close; the 2× and 3×
+   rows reproduce Finding 50's. Compounded = each year's % on $20k applied to the start-of-year balance.
    The confirmation-lag table, the reversal-entry diagnostics, the drive long decomposition and the 11-case
    re-entry table were one-off scripts on `wave_events` / `ride` / `load_rider_bars` from `wave_rider.py`;
    intraday vs overnight from `fetch_daily_bars` (log open / previous close vs close / open).
