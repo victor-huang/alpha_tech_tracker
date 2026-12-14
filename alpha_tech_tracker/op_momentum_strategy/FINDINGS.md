@@ -34,6 +34,20 @@
 > the same names held for the month +1,024% vs QQQ +201% (−59% vs −36% DD), survivorship-biased (today's members); top 3 instead of 10: drive book +283% (positive 7/7 years, +77% at Top 5 in 2026: held +137% (+33% overnight, +80% intraday), drive +43%, QQQ +4%. Shorting a basket (bottom of the drive-long rank, top of the drive-short rank, 3-month losers) loses −88% to −95%; the one short that helps is flipping the held names short on their own red-drive days (+2,102% vs +1,415%, drawdown −52% vs −71%, 2022 −27% vs −62%) at the cost of strong up years (2026 +93% vs +137%). **Split-corrected 2017–2026 rerun (section 1b; the held numbers above were understated by unadjusted splits):** top-5 held +9,567% (59% CAGR, −57% DD) vs QQQ +440%; the drive books are flat before 2021; the flip-short overlay makes +16,729% (68% CAGR, −43% DD) and is positive every year. On $10k compounded with 40% tax, the overlay ends at $324k (42%/yr) vs $225k for top-5 held and $36k for QQQ held untaxed until the end.
 > 10 bps), held +4,409% with a −70% drawdown. Reusable check: `analysis_scripts/drive_daily_wave_check.py`.
 >
+> See [`research/findings/drive_top_n_point_in_time_2017_2026.md`](research/findings/drive_top_n_point_in_time_2017_2026.md)
+> for the same monthly drive top-N book without hindsight (2026-12-13): on the Nasdaq-100 as it stood at each month-end,
+> top 5 held makes +224% (12.6%/yr, −71% DD) vs +10,250% on today's list and QQQ +440%. Exact bar-level costs: flip breaks
+> even with held at ~2 bps a side; go flat is the overlay to use (~1,300 orders a year at top 5). Adding the top 20 mid caps
+> by 12-month return ÷ volatility (trend_q, chosen on 2017–21) gives 16.1%/yr go flat in 2022–26 vs QQQ 10.2% and −1.1%
+> for the point-in-time list alone; a young-leader watchlist (names listed 3–12 months, catches SNDK) adds ~2 pts/yr; news-gap
+> watchlists hurt; adding joiners at the announcement changes nothing. 2017–26 it makes 28.1%/yr (−47% DD) vs 33.6%
+> (−23%) for the top-15 paper default, so the paper default stays the main strategy.
+> Follow-ups (same doc, sections 6–8): at real costs go flat fails (17%/yr at 5 bps, 2% at 10) and held + the market cash
+> rule is the practical version (26.9%/yr, −54% DD at 5 bps); it doesn't help as a sleeve beside the paper default
+> (daily correlation 0.68, every blend lowers return and deepens drawdown); softer trend_q scores only win after 2021;
+> and the IBD 50 (quarterly lists from FFTY's SEC filings, 2020–2026, now in `alpha_tech_tracker/research/ibd50_lists.py`)
+> lags QQQ on its own and adds nothing as a candidate pool.
+>
 > See [`research/findings/sndk_5min_patterns_2025_2026.md`](research/findings/sndk_5min_patterns_2025_2026.md) for the SNDK
 > 5-min pattern scan (~30 chart features incl. 5-min and daily MA8/20/50/200, chosen on 2026 H1, tested on 2026 H2 and 2025):
 > mined rules don't carry forward; the opening drive traded both ways holds in all three periods (+18 / +67 / +46 bps a

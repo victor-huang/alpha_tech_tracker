@@ -275,6 +275,11 @@ Picks are made at the previous month-end. The output file has every month from 2
 
 ## 1b. Monthly top-N books, 2017 – Dec 11 2026, split-corrected
 
+> **Hindsight warning (2026-12-13):** these books pick from today's Nasdaq-100 list. On the list as it stood at each
+> month-end, top 5 held makes +224% (12.6%/yr) instead of +10,250%, below QQQ. See
+> [`drive_top_n_point_in_time_2017_2026.md`](drive_top_n_point_in_time_2017_2026.md) for the exact cost model, the
+> point-in-time results, the mid-cap expansion (trend_q: 16.1%/yr out of sample vs QQQ 10.2%) and watchlists.
+
 Asked 2026-12-13. This reruns the top 3 / 5 / 8 / 10, top-5 by-month and short-overlay tests from January 2017, after
 fixing the data. It also gives $10k views: a fresh $10k each year, and $10k compounded after a 40% tax.
 
@@ -520,9 +525,9 @@ Top 10 drive long + top 10 drive short (NBIS on both lists), Jan 2 – Dec 11 20
 
 ## Next steps
 
-- [ ] Top-3 / 10 drive names held monthly and the top-3 drive long book vs QQQ on point-in-time Nasdaq-100 members (daily bars for former members)
-- [ ] Monthly top-10 drive long book on point-in-time members (needs bars for former members) and with real fill costs
+- [x] Top-3 / 10 drive names held monthly and the top-3 drive long book vs QQQ on point-in-time Nasdaq-100 members (daily bars for former members): see `drive_top_n_point_in_time_2017_2026.md`
+- [x] Monthly top-10 drive long book on point-in-time members (needs bars for former members) and with real fill costs: see `drive_top_n_point_in_time_2017_2026.md`
 - [ ] Test whether daily range or a 6–12 month drive record predicts next month's drive result across the Nasdaq-100
 - [ ] FTNT open → close drift: check it with MOO / MOC fills and 2018–2019 data before trading it
 - [ ] Overnight hold with the daily wave as its trend gate on SNDK / MU / MRNA
-- [ ] Top-5 held + red-drive flip-short overlay on point-in-time members, with real 09:35 fills and short availability (the 2017–2026 rerun on today's members holds up: +16,729% vs +9,567% held, positive every year)
+- [x] (done in `drive_top_n_point_in_time_2017_2026.md`: on point-in-time members the edge is gone; go flat beats flip after costs) Top-5 held + red-drive flip-short overlay on point-in-time members, with real 09:35 fills and short availability (the 2017–2026 rerun on today's members holds up: +16,729% vs +9,567% held, positive every year)
