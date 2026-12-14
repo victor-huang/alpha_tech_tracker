@@ -20,6 +20,41 @@
 > QQQ MA8 regime filter (+$74k on $15k), comes almost entirely from shorting inverse ETFs that
 > Alpaca can't short (≈ +$2k without them). Root cause: BULLISH and BEARISH entry rules are not mirror images.
 >
+> See [`research/findings/single_stock_pattern_following_2020_2026.md`](research/findings/single_stock_pattern_following_2020_2026.md)
+> for the per-stock pattern refit study (12 intraday wave / OR patterns, 177 stocks, weekly walk-forward): a stock's
+> recent results on a pattern do not predict its next 1–120 sessions (rank correlation ≈ 0), the fitted strategy loses
+> −5 to −14 bps a trade after cost, so there is no "trade X days until the edge dies" window. One lead: trend-continuation
+> longs on high-volatility days, mostly drift in a survivorship-biased list.
+>
+> See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
+> opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),
+> FTNT's gain is intraday (open → close +15 bps a session, t 2.7) and the daily wave filter hurts it; on the 19 screened
+> names in 2026, SNDK with the daily wave leads (+385%), and drive long in daily up waves is the steadiest setup (median
+> +17%, −10% drawdown). Monthly re-picked top-10 drive long book 2020–2026: +146% (−12% DD) at 2 bps, +25% at 10 bps;
+> the same names held for the month +1,024% vs QQQ +201% (−59% vs −36% DD), survivorship-biased (today's members); top 3 instead of 10: drive book +283% (positive 7/7 years, +77% at Top 5 in 2026: held +137% (+33% overnight, +80% intraday), drive +43%, QQQ +4%. Shorting a basket (bottom of the drive-long rank, top of the drive-short rank, 3-month losers) loses −88% to −95%; the one short that helps is flipping the held names short on their own red-drive days (+2,102% vs +1,415%, drawdown −52% vs −71%, 2022 −27% vs −62%) at the cost of strong up years (2026 +93% vs +137%). **Split-corrected 2017–2026 rerun (section 1b; the held numbers above were understated by unadjusted splits):** top-5 held +9,567% (59% CAGR, −57% DD) vs QQQ +440%; the drive books are flat before 2021; the flip-short overlay makes +16,729% (68% CAGR, −43% DD) and is positive every year. On $10k compounded with 40% tax, the overlay ends at $324k (42%/yr) vs $225k for top-5 held and $36k for QQQ held untaxed until the end.
+> 10 bps), held +4,409% with a −70% drawdown. Reusable check: `analysis_scripts/drive_daily_wave_check.py`.
+>
+> See [`research/findings/sndk_5min_patterns_2025_2026.md`](research/findings/sndk_5min_patterns_2025_2026.md) for the SNDK
+> 5-min pattern scan (~30 chart features incl. 5-min and daily MA8/20/50/200, chosen on 2026 H1, tested on 2026 H2 and 2025):
+> mined rules don't carry forward; the opening drive traded both ways holds in all three periods (+18 / +67 / +46 bps a
+> trade), and a VWAP pullback in the daily-MA20 trend direction is a smaller positive second leg. Later sections: SNDK's long
+> intraday waves mostly start at the open, so the drive held to the close catches them best (MA exits cut them short); the
+> daily wave model as a direction filter keeps the drive's return on half the trades and halves its drawdown (+642% / −31%
+> vs +453% / −57%), but the 10-session return does about as well; buy and hold made +1,338% (−75% drawdown), 58% of it
+> overnight, which no intraday setup reaches. The same analysis on META
+> ([`research/findings/meta_5min_patterns_2023_2026.md`](research/findings/meta_5min_patterns_2023_2026.md)) finds nothing:
+> no rule holds in any of four test periods and both SNDK patterns lose (META's daily range is ~2.5% vs SNDK's 6–7%);
+> conditioning on 43 daily chart patterns / daily MA states (2019–22 → 2023–26) doesn't help either.
+> [`research/findings/short_window_pattern_rotation_2026.md`](research/findings/short_window_pattern_rotation_2026.md):
+> finding the pattern on the last 2 weeks and trading it the next 2 (2026, 2 bps cost) — no pattern persists; on SNDK the
+> picks just follow the 2–4-week trend (reversed worst picks earn the same) and lag the opening drive; META loses.
+> [`research/findings/dip_in_trend_2026.md`](research/findings/dip_in_trend_2026.md): buying dips in the 2-week trend
+> direction (9 tickers, 2026) is no better than buying any dip or the open; selling rips in downtrends loses; the only part
+> that helps is the exit (hold longs until a daily close below the MA20).
+> [`research/findings/intraday_dip_buy_2026.md`](research/findings/intraday_dip_buy_2026.md): intraday dip-buy grid (2026,
+> 9 + 20 new tickers): best entry is a resting limit 0.25 ADR below the high on an up day, held to close (+35–45 bps on the 9,
+> beats its control on 23–24 of 29 tickers) but fill-sensitive and negative in H2 on the new tickers; MA20-touch was a fill artifact.
+>
 > **Read older findings with care.** Its section "Why older findings look better" reruns Finding 10: 2025 M1 drops
 > from +122.84% to +17.84% with the bar-close stop fill (default since 2026-05-17), −7% with 5 bps cost, and −45% on a
 > ticker list picked at the start of 2025 instead of V2. Results here dated before 2026-05-17 that rely on stops are
