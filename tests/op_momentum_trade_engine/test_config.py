@@ -1,7 +1,10 @@
 import json
+import multiprocessing
 import sys
 import threading
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 import alpha_tech_tracker.op_momentum_strategy.config as config_module
 from alpha_tech_tracker.op_momentum_strategy.config import (
@@ -568,3 +571,44 @@ class TestSaveTradeStationSessionTokens:
         with open(config_file) as f:
             saved = json.load(f)
         assert "tradestation_session" in saved
+
+    def test_concurrent_writes_from_processes_keep_the_file_valid(self, tmp_path):
+        config_file = str(tmp_path / "config.json")
+        with open(config_file, "w") as f:
+            json.dump({"execution_broker": "tradestation"}, f)
+        context = multiprocessing.get_context("spawn")
+        processes = [
+            context.Process(target=_save_tokens_repeatedly, args=(config_file, i))
+            for i in range(4)
+        ]
+        for p in processes:
+            p.start()
+        for p in processes:
+            p.join(60)
+
+        assert [p.exitcode for p in processes] == [0, 0, 0, 0]
+        with open(config_file) as f:
+            saved = json.load(f)
+        assert saved["execution_broker"] == "tradestation"
+
+    def test_leaves_no_temp_files_behind(self, tmp_path):
+        config_file = str(tmp_path / "config.json")
+
+        _save_tradestation_session_tokens({"access_token": "abc"}, config_file=config_file)
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["config.json", "config.json.lock"]
+
+    def test_removes_its_temp_file_when_the_write_fails(self, tmp_path):
+        config_file = str(tmp_path / "config.json")
+
+        with patch.object(config_module.json, "dump", side_effect=TypeError("not serializable")):
+            with pytest.raises(TypeError):
+                _save_tradestation_session_tokens({"access_token": "abc"}, config_file=config_file)
+
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["config.json.lock"]
+
+
+def _save_tokens_repeatedly(config_file, worker):
+    for i in range(40):
+        token = {"access_token": "t" * ((worker * 7 + i) % 13), "expires_at": 1797247893.9 + i}
+        _save_tradestation_session_tokens(token, config_file=config_file)

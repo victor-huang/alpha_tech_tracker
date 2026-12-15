@@ -1,7 +1,9 @@
+import fcntl
 import json
 import logging
 import os
 import re
+import tempfile
 import threading
 from datetime import datetime
 
@@ -179,24 +181,46 @@ def _load_config(config_file: str = _CONFIG_FILE):
         _clicksend_cfg["telegram_chat_id"] = telegram["chat_id"]
 
 
+def _update_config(key: str, value, config_file: str = _CONFIG_FILE):
+    """Set one top-level key in config.json.
+
+    Several processes (engines, the monitor) refresh tokens into the same file: an
+    flock on a sidecar lock file serializes the read-modify-write across processes,
+    and each writer uses its own temp file so a slower writer cannot leave its tail
+    in another's output.
+    """
+    with _config_write_lock, open(config_file + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cfg = {}
+        if os.path.exists(config_file):
+            with open(config_file) as f:
+                cfg = json.load(f)
+        cfg[key] = value
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(config_file)),
+                                   prefix=".config.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(cfg, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, config_file)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+
 def _save_etrade_session_tokens(
     oauth_token: str,
     oauth_token_secret: str,
     config_file: str = _CONFIG_FILE,
 ):
     """Persist ETrade OAuth tokens to config.json so the engine can reuse them."""
-    cfg = {}
-    if os.path.exists(config_file):
-        with open(config_file) as f:
-            cfg = json.load(f)
-    cfg["etrade_session"] = {
-        "oauth_token": oauth_token,
-        "oauth_token_secret": oauth_token_secret,
-    }
-    tmp = config_file + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(cfg, f, indent=2)
-    os.replace(tmp, config_file)
+    _update_config(
+        "etrade_session",
+        {"oauth_token": oauth_token, "oauth_token_secret": oauth_token_secret},
+        config_file,
+    )
     logger.info("ETrade session tokens saved to %s", config_file)
 
 
@@ -205,16 +229,7 @@ def _save_tradestation_session_tokens(
     config_file: str = _CONFIG_FILE,
 ):
     """Persist TradeStation OAuth 2.0 token dict to config.json."""
-    with _config_write_lock:
-        cfg = {}
-        if os.path.exists(config_file):
-            with open(config_file) as f:
-                cfg = json.load(f)
-        cfg["tradestation_session"] = token
-        tmp = config_file + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(cfg, f, indent=2)
-        os.replace(tmp, config_file)
+    _update_config("tradestation_session", token, config_file)
     logger.info("TradeStation session tokens saved to %s", config_file)
 
 
