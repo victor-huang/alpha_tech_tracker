@@ -59,6 +59,7 @@ from unittest import mock
 import pandas as pd
 
 from alpha_tech_tracker.op_momentum_strategy import wave_setup_monitor as wsm
+from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.wave_risk_reward import add_moving_averages
 from alpha_tech_tracker.op_momentum_strategy.config import disable_notifications, enable_notifications
 from alpha_tech_tracker.op_momentum_strategy.short_setups import GATE_TICKER
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.qqq_sleeve import SLEEVE_SETUP, SLEEVE_TICKER
@@ -260,7 +261,7 @@ def _warm_one(cache_dir, ticker, spec, history, today, window_start, windows, cl
                                              index=pd.DatetimeIndex([stamp]))])
         if stamp.time() >= close_decision_bar:
             continue
-        frame = wsm.add_moving_averages(bars)
+        frame = add_moving_averages(bars)
         job = (ticker, spec, frame[frame.index >= window_start], windows, stamp)
         key = job_key(job)
         if cache.get(key) is None:

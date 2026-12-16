@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -167,6 +168,19 @@ class TestEvaluationCache:
                           cache=cache)
 
         assert cache.misses == no_signals.call_count > 0
+
+
+class TestWarmCache:
+    def test_a_warmed_cache_serves_every_replay_evaluation(self, tmp_path, config, no_signals, mocker):
+        mocker.patch.object(replay, "ProcessPoolExecutor", ThreadPoolExecutor)
+        replay.warm_cache(_bundle(), wsm.load_config(config), [SESSION], tmp_path / "cache", workers=2)
+        cache = replay.EvaluationCache(tmp_path / "cache")
+
+        replay.run_replay(_bundle(), [SESSION], ["--config", str(config), "--no-short-setups"], tmp_path / "out",
+                          cache=cache)
+
+        assert cache.misses == 0
+        assert cache.hits > 0
 
 
 def _write_csv(path, header, rows):
