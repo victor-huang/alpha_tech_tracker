@@ -26,6 +26,26 @@
 > −5 to −14 bps a trade after cost, so there is no "trade X days until the edge dies" window. One lead: trend-continuation
 > longs on high-volatility days, mostly drift in a survivorship-biased list.
 >
+> See [`research/findings/intra_day_stock_pattern_discovery_dec_2026.md`](research/findings/intra_day_stock_pattern_discovery_dec_2026.md)
+> for the Dec 2026 follow-ups: `ticker_lifecycle.py` phases don't predict win-rate engine P&L (and its top 8 matches the
+> engine's picks only 62%); win-rate ≥ 70%, low-win-rate shorts and open-to-close longs on the 19-ticker pool don't hold
+> after cost; on SNDK / MRNA / SPOT / CRWV / AMD most big intraday waves start in the first 30 min and only the 09:35 drive
+> catches them (SNDK and CRWV: +$20.2k in 2026, +$5.7k in 2025 on $10k each); failed-drive fallbacks lose; skipping days
+> within 0.85 ADR of the daily MA20 helps MRNA / SPOT / AMD but not SNDK / CRWV; switching filters by recent results doesn't work.
+> About 60% of sessions are range days where opening trades lose; following the 09:30–10:00 direction at 10:00 only when
+> 30-min volume is above its 20-session average and the gap is the same way made +$71 / +$89 / +$34 a trade (26H1 / 26H2 / 2025),
+> positive in all three periods on SNDK, CRWV and AMD. Follow-ups (sections 10–13): the rules fail on META / APP / LLY / PLTR /
+> COIN and in 2020–2024 (drive −$63k), re-tuning by time or daily regime loses 2020–2026, the SNDK / CRWV 09:35 drive went flat
+> Oct–Dec 2026, but the 10:00 gap follow on SNDK + CRWV made +$18.2k since 2025 (19 of 22 months), best when the first 30 min
+> move > 0.4 ADR on heavy volume with the stock and QQQ on the trade's side of MA50 (section 13 playbook).
+> Combined (section 14): one slot that drives at 09:35 and hands over to the 10:00 signal made +$31.4k vs drive +$25.0k
+> and gap follow +$18.2k, better every period (mostly SNDK); both as separate $10k trades +$43.2k.
+> Edge check 12-18: no decay; 2026 Q4 drive −$3 a day, gap follow +$155 (best quarter); no change significant (|t| < 1.5).
+> Chart of the plans' positive / flat / negative periods on SNDK and CRWV daily candles:
+> [charts/sndk_crwv_pnl_periods_2025_2026.html](../../charts/sndk_crwv_pnl_periods_2025_2026.html).
+> Vs buy and hold: SNDK holding +$131.5k (+1,315%, −67% from peak) beats the plans (+$21–30k); CRWV holding +$2.3k loses to
+> every plan (two trades +$13.2k); in 26H2 holding lost on both while the handover made +$11.1k.
+>
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),
 > FTNT's gain is intraday (open → close +15 bps a session, t 2.7) and the daily wave filter hurts it; on the 19 screened
