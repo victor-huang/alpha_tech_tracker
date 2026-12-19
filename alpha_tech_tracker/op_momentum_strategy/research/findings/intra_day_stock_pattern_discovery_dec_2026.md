@@ -7,8 +7,9 @@ Follow-ups 2026-12-18: do the rules hold on another ticker set and back to 2020;
 help; are the SNDK / CRWV patterns still working; when does the 10:00 gap follow make money (sections 10–13); can the
 09:35 drive and the 10:00 gap follow be combined (section 14).
 
-Scripts and outputs: `logs/stock_pattern_20261212/` (wave and drive studies) and
-`logs/stock_pattern_20261212/winrate_followups/` (lifecycle and win-rate studies). Each section names its script.
+Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
+drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
+`logs/stock_pattern_20261212/` (untracked), which holds the bars and the `*_out.txt` outputs. Each section names its script.
 
 ## Summary
 
@@ -551,7 +552,7 @@ that has been stopping out the 09:35 drive. The evidence is under two years on t
 
 ## 14. Combining the 09:35 drive and the 10:00 gap follow (SNDK, CRWV)
 
-Script: `logs/stock_pattern_20261212/drive_gap_combo.py [END]` (outputs `drive_gap_combo_out.txt`, `drive_gap_combo_10am_out.txt`,
+Script: `drive_gap_combo.py [END]` (outputs `drive_gap_combo_out.txt`, `drive_gap_combo_10am_out.txt`,
 `drive_gap_combo_monthly_out.txt`, trades `drive_gap_combo.pkl`). Fresh SIP 5-min bars, 2025-03-24 (CRWV 2025-04-29) to
 2026-12-17, SNDK split-adjusted; $10k a trade, 10 bps round trip per trade, not compounded. Both rules unchanged: drive = first
 bar's direction at the 09:35 close, stop 0.3 ADR, SNDK exit at the close, CRWV 0.4 ADR trail; gap follow = section 13. Alone they
@@ -637,7 +638,7 @@ but the plan choice is in sample); a flip at 10:00 costs a second round trip, wh
 
 ### Is the edge fading? (checked 2026-12-18)
 
-Script: `logs/stock_pattern_20261212/edge_decay_check.py` (reads `drive_gap_combo.pkl`; output `edge_decay_check_out.txt`).
+Script: `edge_decay_check.py` (reads `drive_gap_combo.pkl`; output `edge_decay_check_out.txt`).
 $ a day the plan traded, both tickers:
 
 | Quarter | Drive | Gap follow | Gap, 30-min move > 0.4 ADR | Handover | Two trades |
@@ -677,7 +678,7 @@ Last 3 months (from 2026-09-18) against before, $ a day traded, with the t-stat 
 ### Chart: positive, flat and negative periods on the daily candles
 
 [charts/sndk_crwv_pnl_periods_2025_2026.html](../../../../charts/sndk_crwv_pnl_periods_2025_2026.html) (interactive; plotly.js
-loads from its CDN). Script: `logs/stock_pattern_20261212/pnl_period_chart.py` (reads `drive_gap_combo.pkl`; period list in
+loads from its CDN). Script: `pnl_period_chart.py` (reads `drive_gap_combo.pkl`; period list in
 `pnl_period_chart_out.txt`).
 
 For SNDK and CRWV: split-adjusted daily candles on a log scale with the MA50, shaded blue / gray / red where the selected plan
@@ -709,7 +710,7 @@ Handover periods:
 
 ### Against buy and hold (same sessions)
 
-Script: `logs/stock_pattern_20261212/buy_hold_compare.py` (output `buy_hold_compare_out.txt`). From each stock's first tested
+Script: `buy_hold_compare.py` (output `buy_hold_compare_out.txt`). From each stock's first tested
 session (SNDK 2025-03-24, CRWV 2025-04-29) to 2026-12-17, split-adjusted: SNDK $6.83 → $96.58 (+1,315%; peak $291.88 on
 2026-06-25, now −67% from it); CRWV $42.05 → $51.61 (+23%; peak $183.84 on 2025-06-20, now −72%). Buy and hold two ways:
 $10k bought at the first open and held (compounds), and $10k held long, reset to $10k each day (the plans' size). Last 3

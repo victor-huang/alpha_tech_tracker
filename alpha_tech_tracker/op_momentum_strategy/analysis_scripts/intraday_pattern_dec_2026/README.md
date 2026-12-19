@@ -1,0 +1,46 @@
+# Intraday pattern discovery, Dec 2026: scripts
+
+Scripts behind `research/findings/intra_day_stock_pattern_discovery_dec_2026.md`. They were written in
+`logs/stock_pattern_20261212/` (untracked; it holds the data and outputs) and copied here with their data paths
+changed from the script's folder to the working directory.
+
+## Running
+
+Run from the data folder, so the scripts find their bars, `.pkl` inputs and write outputs there:
+
+```bash
+source ~/.pyenv/versions/alpha_tech_tracker/bin/activate
+export PYTHONPATH=/Users/victorhuang/work/alpha_tech_tracker
+S=/Users/victorhuang/work/alpha_tech_tracker/alpha_tech_tracker/op_momentum_strategy/analysis_scripts/intraday_pattern_dec_2026
+cd /Users/victorhuang/work/alpha_tech_tracker/logs/stock_pattern_20261212
+python $S/drive_gap_combo.py 2026-12-17          # writes drive_gap_combo.pkl
+python $S/edge_decay_check.py
+python $S/buy_hold_compare.py
+python $S/pnl_period_chart.py                    # writes <repo>/charts/sndk_crwv_pnl_periods_2025_2026.html
+cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
+```
+
+- Packed split-adjusted 5-min bars: `sndk_patterns.py` reads `$BARS_DIR` (default `logs/stock_pattern_20261212/bars`,
+  ending 2026-12-11). Scripts that take an END date fetch fresh SIP bars with `fetch_bars` (cached) and adjust splits with
+  `sndk_patterns.SPLITS`.
+- Scripts import each other by module name (`sndk_patterns`, `drive_fallback`, `wave_catch`, `wave_swing`,
+  `pnl_period_chart`); Python finds them because they sit next to each other.
+
+## Scripts and doc sections
+
+| Script | Doc section | Reads | Writes |
+| --- | --- | --- | --- |
+| `winrate_followups/lifecycle_test.py`, `lifecycle_analyze.py` | 1 | win-rate replay logs | `rows_<logdir>.csv` |
+| `winrate_followups/winrate_threshold.py` | 2 | `rows_wr.csv` | stdout |
+| `winrate_followups/open_to_close_by_winrate.py`, `open_to_close_long_variants.py` | 3 | `rows_*.csv` | `short_rows.csv`, stdout |
+| `wave_swing.py` (+ `wave_catch.py`) | 4–5 | packed bars | `wave_swing_*.pkl`, `wave_swing_rules.csv` |
+| `drive_fallback.py` | 6 | packed bars | stdout |
+| `drive_consolidation.py` | 7 | packed bars | `drive_consolidation.pkl` |
+| `drive_filter_switch.py`, `drive_book_pnl.py` | 5, 8 | earlier `.pkl` | stdout |
+| `day_type_discovery.py` (`TAG`, `START`), `day_type_score.py`, `day_type_retune.py` | 9–11 | packed bars | `day_type_discovery*.pkl` |
+| `day_type_regime_retune.py` (`PKL`, `REGIME`, `WF_START`) | 11 | `day_type_discovery*.pkl` | stdout |
+| `drive_recent_check.py [START END]`, `recent_patterns.py [END]`, `gap_follow_when.py [END]` | 13 | fresh SIP bars | `.csv` / `.pkl` |
+| `drive_gap_combo.py [END]` | 14 | fresh SIP bars | `drive_gap_combo.pkl` |
+| `edge_decay_check.py`, `buy_hold_compare.py`, `pnl_period_chart.py` | 14 | `drive_gap_combo.pkl` | stdout, chart |
+
+Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.
