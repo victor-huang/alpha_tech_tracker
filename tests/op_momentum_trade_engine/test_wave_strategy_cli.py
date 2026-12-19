@@ -167,6 +167,15 @@ class TestBuildWaveRunner:
 
         assert [c.kwargs["qqq_sleeve_mode"] for c in runner_cls.call_args_list] == ["off", "overnight"]
 
+    def test_orders_are_parallel_unless_serial_orders_is_set(self, config_file, mocker):
+        runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
+
+        wave_cli.build_wave_runner(_wave_args(config_file), execution_client=None, mock=True)
+        wave_cli.build_wave_runner(_wave_args(config_file, "--wave-serial-orders"), execution_client=None, mock=True)
+
+        assert [c.kwargs["parallel_orders"] for c in runner_cls.call_args_list] == [True, False]
+
     def test_the_drive_short_re_entry_is_on_unless_turned_off(self, config_file, mocker):
         runner_cls = mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner.WaveStrategyRunner")
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")

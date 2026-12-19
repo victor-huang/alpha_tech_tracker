@@ -1,5 +1,6 @@
 import csv
 import json
+import threading
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -619,6 +620,104 @@ class TestFinish:
         runner.finish(session_over=True)
 
         assert notes[-1] == "[wave engine] 2026-10-06 wave engine: 1 trades closed, $+20.00"
+
+
+class _SlowBroker:
+    """place_stock_order for the parallel tests: the `slow` tickers' orders wait until release() (or raise `fail`)."""
+
+    def __init__(self, slow=(), fail=()):
+        self.slow, self.fail = set(slow), set(fail)
+        self.released = threading.Event()
+        self.placed = []
+
+    def release(self):
+        self.released.set()
+
+    def place(self, client, ticker, shares, action, signal_price=None, **options):
+        self.placed.append(ticker)
+        if ticker in self.slow:
+            assert self.released.wait(5)
+        if ticker in self.fail:
+            raise RuntimeError("rejected")
+        return {"order_id": f"o-{ticker}", "filled_avg_price": signal_price}
+
+
+def _parallel_runner(tmp_path, mocker, broker, tickers=("AMD", "NVDA"), **kwargs):
+    mocker.patch.object(runner_module, "place_stock_order", side_effect=broker.place)
+    return _runner(tmp_path, mocker, tickers=tickers, mock=False, execution_client=mocker.Mock(),
+                   parallel_orders=True, **kwargs)
+
+
+def _open_tickers(runner):
+    return sorted(pos.ticker for pos in runner.open_positions())
+
+
+class TestParallelOrders:
+    def test_a_slow_entry_does_not_hold_up_another_tickers_entry(self, tmp_path, mocker):
+        broker = _SlowBroker(slow={"AMD"})
+        runner, _ = _parallel_runner(tmp_path, mocker, broker)
+        _enter(runner, _trade("AMD"))
+        _enter(runner, _trade("NVDA"))
+
+        runner.order_futures[1].result(timeout=5)
+
+        assert _open_tickers(runner) == ["NVDA"]
+        broker.release()
+        runner.drain_orders()
+        assert _open_tickers(runner) == ["AMD", "NVDA"]
+
+    def test_a_working_entry_holds_its_slot(self, tmp_path, mocker):
+        broker = _SlowBroker(slow={"AMD"})
+        runner, _ = _parallel_runner(tmp_path, mocker, broker, tickers=("AMD", "NVDA", "MU"), balance=2000, slots=2)
+        _enter(runner, _trade("AMD"))
+        _enter(runner, _trade("NVDA"))
+        _enter(runner, _trade("MU"))
+
+        broker.release()
+        runner.drain_orders()
+
+        assert sorted(broker.placed) == ["AMD", "NVDA"]
+
+    def test_an_exit_waits_for_its_entry(self, tmp_path, mocker):
+        broker = _SlowBroker(slow={"AMD"})
+        runner, _ = _parallel_runner(tmp_path, mocker, broker)
+        _close_outcomes(mocker, runner, [True])
+        trade = _trade("AMD")
+        _enter(runner, trade)
+        _exit(runner, trade, 99.0)
+
+        broker.release()
+        runner.drain_orders()
+
+        assert [(r["action"], r["order"]) for r in _rows(tmp_path)] == [("BUY", BAR_CLOSE), ("SOLD", STOP)]
+
+    def test_a_failed_entry_frees_its_slot(self, tmp_path, mocker):
+        broker = _SlowBroker(fail={"AMD"})
+        runner, notes = _parallel_runner(tmp_path, mocker, broker)
+        _enter(runner, _trade("AMD"))
+
+        runner.drain_orders()
+
+        assert (runner._slots_in_use(), runner.open_positions()) == (0, [])
+        assert "[wave engine] ENTRY FAILED AMD | drive long | BUY_OPEN x20" in notes
+
+    def test_the_end_of_the_session_waits_for_a_working_entry_then_closes_it(self, tmp_path, mocker):
+        broker = _SlowBroker(slow={"AMD"})
+        runner, _ = _parallel_runner(tmp_path, mocker, broker)
+        _close_outcomes(mocker, runner, [True])
+        _enter(runner, _trade("AMD"))
+        threading.Timer(0.2, broker.release).start()
+
+        runner.finish(session_over=True)
+
+        assert [(r["action"], r["order"]) for r in _rows(tmp_path)] == [("BUY", BAR_CLOSE), ("SELL", MOC)]
+
+    def test_mock_orders_stay_in_the_bars_thread(self, tmp_path, mocker):
+        runner, _ = _runner(tmp_path, mocker, parallel_orders=True)
+
+        _enter(runner, _trade())
+
+        assert (runner.order_lanes, _open_tickers(runner)) == ({}, ["AMD"])
 
 
 class TestRestart:

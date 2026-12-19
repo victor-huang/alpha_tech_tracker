@@ -67,6 +67,7 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
 | `--drive-long-slots` | 2 | Slots a drive long takes on a gate-on day |
 | `--qqq-sleeve` | off | `overnight`: buy QQQ with the cash free at the close decision while QQQ trends up, sell from the next open (Finding 50; margin account) |
 | `--wave-max-overfill` | 0.15 | Round a trade to the nearest whole share when that costs at most this much over its slot (0 = always round down) |
+| `--wave-serial-orders` | off | Live orders one at a time in the bar's thread (the behaviour before 2026-12-19) instead of one order thread per ticker |
 | `--wave-state-file` | `logs/wave_strategy_engine_state.json` | State for restarts and the overnight holds |
 | `--workers` | 0 | Setup evaluations inline (0) or in a process pool of N |
 | `--close-decision-bar` | 15:45 | Bar after which open trades get the close decision |
@@ -111,6 +112,14 @@ The engine takes the monitor's flag names and defaults (except `--workers`):
   step's fill wait starts once the order is routed, and an entry's market order has 30 s to fill. A limit-only order (the overnight buy, the sleeve) never
   falls back to a market order, not even when the quote fails. Before the open and after the close the engine checks the broker holds none of
   its tickers beyond the closes it knows failed, and alerts `BROKER NOT FLAT` otherwise.
+- **Order threads (live):** each ticker's entry and exit orders go out on that ticker's own order thread, so one
+  ticker's fill escalation (10 s to 2.5 min on paper) does not hold up the other tickers' entries or exits (until
+  2026-12-19 the 09:35 entries went out one after another, the last up to 4 min late). A ticker's orders stay in
+  order, so an exit waits for its entry. An entry's slots and cost are reserved when it is decided and released when
+  its order returns, so parallel entries never take more slots or balance than there are. The end of the session (and
+  a stop) waits for the working orders first. Failed-close retries, the overnight holds' sale and the sleeve still go
+  out in the bar's / tick's thread. Mock runs everything in the bar's thread (replay parity unchanged);
+  `--wave-serial-orders` turns the order threads off.
 - **Errors:** live, an unexpected error in a bar or a tick is logged and alerted once per place (`ENGINE ERROR in
   ...`) and the session goes on, so the open positions are still managed and closed; mock raises it.
 - **Notifications** start with `[wave engine]`; mock order messages with `[SIMULATE]`. One summary at the close

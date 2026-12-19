@@ -18,6 +18,7 @@ import logging
 import os
 import threading
 import time as time_module
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -116,7 +117,8 @@ class WaveStrategyRunner:
                  overnight_limit_attempts=DEFAULT_OVERNIGHT_LIMIT_ATTEMPTS, overnight_short_gate=None,
                  max_overfill=DEFAULT_MAX_OVERFILL, drive_long_gate=drive_gate.OFF,
                  drive_long_gate_sessions=drive_gate.DEFAULT_GATE_SESSIONS,
-                 drive_long_slots=drive_gate.DEFAULT_DRIVE_LONG_SLOTS, qqq_sleeve_mode=qqq_sleeve.OFF):
+                 drive_long_slots=drive_gate.DEFAULT_DRIVE_LONG_SLOTS, qqq_sleeve_mode=qqq_sleeve.OFF,
+                 parallel_orders=False):
         if not mock and execution_client is None:
             raise ValueError("live execution needs an execution client")
         self.mock = mock
@@ -135,6 +137,13 @@ class WaveStrategyRunner:
         self.qqq_sleeve = qqq_sleeve_mode
         self.sleeve_closes = []
         self.errors_alerted = set()
+        # live: each ticker's entry / exit orders go out on its own order thread, so a slow fill on one ticker does
+        # not hold up the others; an entry's slots and cost are reserved until its order returns
+        self.parallel_orders = parallel_orders and not mock
+        self.order_lanes = {}
+        self.order_futures = []
+        self.reserved = {}
+        self.inline_orders = False
         setups_by_ticker, short_tickers = self._with_sleeve_ticker(setups_by_ticker, short_tickers, state_file)
         self.state_file = Path(state_file)
         self.trades_dir = Path(trades_dir)
@@ -207,6 +216,9 @@ class WaveStrategyRunner:
         the session ends (restart, SIGTERM, crash) only saves the state, so the next process picks the open positions
         up again."""
         with self.lock:
+            self.inline_orders = True
+        self.drain_orders()
+        with self.lock:
             if not session_over:
                 logger.warning("Stopped before the end of the session; %d open positions kept for the restart",
                                len(self.open_positions()))
@@ -251,6 +263,8 @@ class WaveStrategyRunner:
             self.finish(session_over)
             self.feed.stop()
             self.executor.shutdown(wait=False)
+            for lane in self.order_lanes.values():
+                lane.shutdown(wait=False)
 
     # --- bars ------------------------------------------------------------
 
@@ -341,11 +355,13 @@ class WaveStrategyRunner:
         return self.drive_long_slots
 
     def _slots_in_use(self):
-        return sum(self.slot_weights.get(key, 1) for key, pos in self._plan_positions())
+        return (sum(self.slot_weights.get(key, 1) for key, pos in self._plan_positions())
+                + sum(slots for slots, _ in self.reserved.values()))
 
     def _plan_cost(self):
         """What the plan's open positions cost (the sleeve is outside the slots and the free-balance check)."""
-        return sum((pos.entry_stock_price * pos.shares for _, pos in self._plan_positions()), Decimal("0"))
+        return (sum((pos.entry_stock_price * pos.shares for _, pos in self._plan_positions()), Decimal("0"))
+                + sum((cost for _, cost in self.reserved.values()), Decimal("0")))
 
     def _plan_positions(self):
         """The plan's open positions. Mock: from the open, a hold carried from an earlier session counts as sold, as
@@ -392,29 +408,73 @@ class WaveStrategyRunner:
             return
         long = trade.side == 1
         action = "BUY_OPEN" if long else "SELL_SHORT"
-        order_id, fill = f"mock-{trade_key(trade)}", price
-        if not self.mock:
-            try:
-                options = self._overnight_order_options(market_fallback=False) if overnight else {}
-                order = place_stock_order(self.client, trade.ticker, shares, action, signal_price=float(price),
-                                          **options)
-            except Exception:
-                logger.exception("WAVE %s order failed for %s", action, trade.ticker)
+        key = trade_key(trade)
+        if self.mock:
+            self._open(intent, key, long, f"mock-{key}", price, shares, slots, budget, overnight)
+            return
+        self.reserved[key] = (slots, price * shares)
+        self._dispatch(trade.ticker, lambda: self._place_entry(intent, key, long, action, price, shares, slots,
+                                                               budget, overnight))
+
+    def _place_entry(self, intent, key, long, action, price, shares, slots, budget, overnight):
+        """The entry order (an order thread when parallel); the position is added, and the reservation dropped, in
+        one locked step, so the slots are never counted twice or not at all."""
+        trade = intent.trade
+        order = fill = None
+        try:
+            options = self._overnight_order_options(market_fallback=False) if overnight else {}
+            order = place_stock_order(self.client, trade.ticker, shares, action, signal_price=float(price), **options)
+            filled = int(order.get("total_filled_qty", shares))
+            if filled > 0:
+                fill = self._fill_price(order) or price
+        except Exception:
+            logger.exception("WAVE %s order failed for %s", action, trade.ticker)
+        with self.lock:
+            self.reserved.pop(key, None)
+            if order is None:
                 self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action} x{shares}")
                 return
-            order_id = order.get("order_id")
-            shares = int(order.get("total_filled_qty", shares))
-            if shares <= 0:
+            if fill is None:
                 self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action}: nothing filled")
                 return
-            fill = self._fill_price(order) or fill
-        pos = self._add_position(trade_key(trade), trade.ticker, long, order_id, fill, shares, trade.entry_time,
-                                 budget, stop=trade.stop)
-        self.slot_weights[trade_key(trade)] = slots
+            self._open(intent, key, long, order.get("order_id"), fill, filled, slots, budget, overnight)
+            self._save_state()
+
+    def _open(self, intent, key, long, order_id, fill, shares, slots, budget, overnight):
+        trade = intent.trade
+        pos = self._add_position(key, trade.ticker, long, order_id, fill, shares, trade.entry_time, budget,
+                                 stop=trade.stop)
+        self.slot_weights[key] = slots
         self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares,
-                     CLOSE_LIMIT if overnight else intent.order, signal_price=price, slots=slots)
+                     CLOSE_LIMIT if overnight else intent.order, signal_price=_D(str(intent.price)), slots=slots)
         self._notify(f"{'[SIMULATE] ' if self.mock else ''}{intent.action} {trade.ticker} x{pos.shares} "
                      f"@ {fill:.2f} | {trade.setup}" + (f" | {slots} slots" if slots > 1 else ""))
+
+    # --- order threads -----------------------------------------------------
+
+    def _dispatch(self, ticker, job):
+        """Run an order job: on the ticker's order thread when parallel (one at a time per ticker, so an exit waits
+        for its entry), else here."""
+        if not self.parallel_orders or self.inline_orders:
+            job()
+            return
+        lane = self.order_lanes.get(ticker)
+        if lane is None:
+            lane = self.order_lanes[ticker] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"orders-{ticker}")
+        self.order_futures = [f for f in self.order_futures if not f.done()]
+        self.order_futures.append(lane.submit(self._run_order_job, ticker, job))
+
+    def _run_order_job(self, ticker, job):
+        try:
+            job()
+        except Exception:
+            with self.lock:
+                self._unexpected_error(f"{ticker} order")
+
+    def drain_orders(self):
+        """Wait for the order threads' jobs (call without the lock: the jobs take it)."""
+        pending, self.order_futures = self.order_futures, []
+        wait(pending)
 
     def _add_position(self, key, ticker, long, order_id, fill, shares, bar_time, capital, stop=None):
         pos = ActivePosition(
@@ -429,9 +489,14 @@ class WaveStrategyRunner:
         return pos
 
     def _exit(self, intent):
-        pos = self.positions.get(trade_key(intent.trade))
-        if pos is None or pos.is_closed:
-            logger.info("WAVE no open position for: %s", intent.message)
+        if self.parallel_orders and not self.inline_orders:
+            if intent.order == MOO:  # live: the hold is sold from the open (tick)
+                logger.info("WAVE %s", intent.message)
+                return
+            self._dispatch(intent.trade.ticker, lambda: self._exit_on_order_thread(intent))
+            return
+        pos = self._exit_position(intent)
+        if pos is None:
             return
         if intent.order == MOO:
             # the 09:25 alert has no price: a live hold is sold from the open (tick), a mock one at the first bar's
@@ -443,6 +508,27 @@ class WaveStrategyRunner:
             return
         self._close(pos, EXIT_REASONS.get(intent.order, "wave_exit"), intent.price, intent.action, intent.order,
                     setup=intent.trade.setup)
+
+    def _exit_position(self, intent):
+        pos = self.positions.get(trade_key(intent.trade))
+        if pos is None or pos.is_closed:
+            logger.info("WAVE no open position for: %s", intent.message)
+            return None
+        return pos
+
+    def _exit_on_order_thread(self, intent):
+        """The exit's order without the lock (after the ticker's entry, on the same order thread); the position is
+        marked closed first, so nothing else closes it meanwhile."""
+        reason = EXIT_REASONS.get(intent.order, "wave_exit")
+        with self.lock:
+            pos = self._exit_position(intent)
+            if pos is None:
+                return
+            pos.is_closed = True
+        self._send_close(pos, reason, intent.price)
+        with self.lock:
+            self._record_close(pos, reason, intent.price, intent.action, intent.order, intent.trade.setup)
+            self._save_state()
 
     def _sell_overnight_holds(self):
         """From the open: sell (cover) each hold bought on an earlier session, with the limit orders then a market
@@ -574,6 +660,10 @@ class WaveStrategyRunner:
             pos.shares = qty
 
     def _close(self, pos, reason, price, action, order, setup=None, order_options=None):
+        self._send_close(pos, reason, price, order_options)
+        self._record_close(pos, reason, price, action, order, setup)
+
+    def _send_close(self, pos, reason, price, order_options=None):
         override = _D(str(price)) if price is not None else None
         try:
             self.position_monitor._close_position(pos, reason, exit_stock_price_override=override,
@@ -581,14 +671,17 @@ class WaveStrategyRunner:
         except Exception:
             logger.exception("WAVE close failed for %s", pos.ticker)
             pos.is_closed, pos.exit_reason, pos.close_order_failed = True, reason, True
+        if self.mock and override is not None and not pos.close_order_failed:
+            pos.simulated_exit_mid = override  # PositionMonitor rounds its simulated fill to the cent
+
+    def _record_close(self, pos, reason, price, action, order, setup=None):
         pos.exit_time = self.now()
         if pos.close_order_failed:
             self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares} | {reason}: retried on the next bars, then "
                                f"at the end of the session")
             self._record(pos.ticker, setup or self._setup_of(pos), action, None, pos.shares, FAILED, signal_price=price)
             return
-        if self.mock and override is not None:
-            pos.simulated_exit_mid = override  # PositionMonitor rounds its simulated fill to the cent
+        override = _D(str(price)) if price is not None else None
         exit_price = pos.simulated_exit_mid if self.mock else (pos.exit_fill_price or override)
         self._record(pos.ticker, setup or self._setup_of(pos), action, exit_price, pos.shares, order,
                      pnl=self._pnl(pos, exit_price), signal_price=price)

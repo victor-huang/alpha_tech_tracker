@@ -788,6 +788,9 @@ def _add_wave_arguments(parser):
                       help="Idle cash in QQQ while it trends up (Finding 50; margin account): overnight buys QQQ "
                       "with the cash free at the close decision and sells it from the next open, with the "
                       "--overnight-limit-attempts limit orders (default: off)")
+    wave.add_argument("--wave-serial-orders", action="store_true",
+                      help="Place live orders one at a time in the bar's thread, as before 2026-12-19 (default: each "
+                      "ticker's orders on its own order thread, so a slow fill does not hold up the other tickers)")
     wave.add_argument("--wave-state-file", default=WAVE_STATE, help=f"Default: {WAVE_STATE}")
     wave.add_argument("--workers", type=int, default=0,
                       help="Processes evaluating setups (default: 0 = in the main process)")

@@ -67,7 +67,7 @@ def build_wave_runner(args, execution_client, mock):
         overnight_limit_attempts=args.overnight_limit_attempts, overnight_short_gate=args.overnight_short_gate,
         max_overfill=args.wave_max_overfill, drive_long_gate=args.drive_long_gate,
         drive_long_gate_sessions=args.drive_long_gate_sessions, drive_long_slots=args.drive_long_slots,
-        qqq_sleeve_mode=args.qqq_sleeve)
+        qqq_sleeve_mode=args.qqq_sleeve, parallel_orders=not args.wave_serial_orders)
 
 
 def run_wave_strategy(args, execution_client, mock):
