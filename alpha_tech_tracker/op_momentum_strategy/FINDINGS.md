@@ -45,6 +45,10 @@
 > [charts/sndk_crwv_pnl_periods_2025_2026.html](../../charts/sndk_crwv_pnl_periods_2025_2026.html).
 > Vs buy and hold: SNDK holding +$131.5k (+1,315%, −67% from peak) beats the plans (+$21–30k); CRWV holding +$2.3k loses to
 > every plan (two trades +$13.2k); in 26H2 holding lost on both while the handover made +$11.1k.
+> MRNA 2026 (section 15): no intraday pattern before / after its +84% gap (2026-08-19) or in 2-week blocks (walk-forward
+> −$2.9k vs hindsight +$11.3k); buy the open, sell the close made +81% after the gap (all by Oct 30) but lost in 2020 / 2023 /
+> 2024 / 2025; entries, stops and earlier exits don't improve it; gap-up days only held up on MRNA (6 of 8 periods) but
+> not on SNDK / CRWV, so MRNA-specific. LLY has no intraday edge.
 >
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),

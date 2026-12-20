@@ -42,5 +42,10 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `drive_recent_check.py [START END]`, `recent_patterns.py [END]`, `gap_follow_when.py [END]` | 13 | fresh SIP bars | `.csv` / `.pkl` |
 | `drive_gap_combo.py [END]` | 14 | fresh SIP bars | `drive_gap_combo.pkl` |
 | `edge_decay_check.py`, `buy_hold_compare.py`, `pnl_period_chart.py` | 14 | `drive_gap_combo.pkl` | stdout, chart |
+| `ticker_pattern_search.py TICKER ... [--end]` | 15 | fresh SIP bars | `ticker_pattern_search_<TICKERS>.pkl` |
+| `regime_patterns.py TICKER EVENT_DATE` | 15 | the search `.pkl`, fresh bars | stdout |
+| `biweekly_best_rules.py TICKER START END [--block]` | 15 | the search `.pkl`, fresh bars | stdout |
+| `open_close_variants.py TICKER [--focus START END]` | 15 | fresh SIP bars (2020 on) | stdout |
+| `block_patterns.py TICKER [--block]`, `dip_check.py TICKER TT_BPS` | 15 (LLY) | the search `.pkl`, fresh bars | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

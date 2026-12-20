@@ -6,6 +6,8 @@ when the first bar fails; does daily consolidation matter; can we tell when to s
 Follow-ups 2026-12-18: do the rules hold on another ticker set and back to 2020; does re-tuning (by time or by daily regime)
 help; are the SNDK / CRWV patterns still working; when does the 10:00 gap follow make money (sections 10–13); can the
 09:35 drive and the 10:00 gap follow be combined (section 14).
+Follow-ups 2026-12-19: does the method find patterns on MRNA (before / after its 2026-08-19 gap) and LLY; can the
+open-to-close long on MRNA be improved (section 15).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -58,6 +60,13 @@ drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); ru
   drive fell to −$3 a day but the gap follow had its best quarter (+$155 a day, 66% won); no change vs earlier is significant.
   Against buy and hold: SNDK's +1,315% run made holding far better (+$131.5k vs handover +$21.5k, at a −67% drop from the peak);
   on CRWV every plan beat holding, and in 26H2 holding lost on both while every plan made money.
+- **MRNA 2026 (section 15): no intraday pattern before or after its +84% gap on 2026-08-19**, and none in 2-week blocks
+  (the previous block's best rule lost −$2.9k; hindsight best +$11.3k). What made money was being long during the session
+  while the stock trended: buy the open, sell the close made +81% (added-up % of the position) from Aug 21 to Dec 17, all of it
+  by Oct 30. It lost in 2020, 2023, 2024 and 2025. Green-first-bar entries, stops, trails and earlier exits didn't improve it;
+  buying only gap-up days held up across MRNA's years (positive in 6 of 8 periods vs 4 of 8) but not on SNDK or CRWV
+  (it hurt SNDK's 26H2), so it is MRNA-specific. LLY has no intraday edge (2.9%
+  daily range; costs dominate); its gains come from holding.
 
 **Recommended (revised 2026-12-18):** paper-trade the drive + 10:00 handover on SNDK and CRWV (sections 13–14), one $10k slot
 each, small size, with a stop on the paper book (about −$2k per ticker); a second $10k on days the 10:00 signal agrees with an
@@ -744,6 +753,170 @@ months = from 2026-09-18.
 
 The plans are not a way to beat holding a stock that rises 14-fold; their value is making money both ways with small drops,
 as on CRWV and through SNDK's fall.
+
+## 15. MRNA (and LLY) in 2026
+
+Scripts in `analysis_scripts/intraday_pattern_dec_2026/`: `ticker_pattern_search.py TICKER ...` (the 111 rules of sections 4–14
+on any ticker, picked on 26H1, checked on 26H2 and 2025; writes `ticker_pattern_search_<TICKERS>.pkl`), `regime_patterns.py
+TICKER EVENT_DATE` (before / after an event), `biweekly_best_rules.py TICKER START END` (best rule per block and walk-forward),
+`open_close_variants.py TICKER --focus START END` (entry / exit variants of the open-to-close long), `block_patterns.py TICKER`
+and `dip_check.py TICKER TT_BPS` (LLY). Outputs in `logs/stock_pattern_20261212/`: `ticker_pattern_search_LLY_MRNA_out.txt`,
+`regime_patterns_MRNA_out.txt`, `biweekly_best_rules_MRNA_out.txt`, `biweekly_hindsight_MRNA_out.txt`,
+`mrna_open_close_weekly_out.txt`, `mrna_open_close_short_out.txt`, `open_close_variants_MRNA_out.txt`, `block_patterns_LLY_out.txt`,
+`lly_overnight_intraday_out.txt`, `dip_check_LLY_out.txt`. $10k a trade, 10 bps round trip; % figures are daily returns
+added up as % of the position (not compounded).
+
+### MRNA: the 111 rules on 2026
+
+MRNA rose 135% in 26H1 and 246% in 26H2 (daily range 6–7.5%) after falling 30% in 2025. The top 10 rules by 26H1 lost
+$37.8k on 26H2 and $79k on 2025 (rank correlation −0.31 / −0.42); 1 of 111 rules was positive in all three periods (chance
+1.8): fading the day's move at 10:30, held to the close (+$4.5k / +$1.0k / +$0.3k), which went +$3.7k / −$4.1k / +$4.1k /
+−$3.4k / −$0.2k in 2020–2024. The SNDK / CRWV 10:00 gap follow made −$0.6k / +$4.6k / −$5.2k.
+
+### Before and after the 2026-08-19 gap
+
+MRNA opened +84% on 2026-08-19 and closed the day +51%. Before = Jan 2 – Aug 18 (157 sessions); after = Aug 21 – Dec 17
+(82 sessions; the gap day and the next left out); each cut in half to pick and check.
+
+| | Before | After |
+| --- | --- | --- |
+| Average daily range | 6.3% | 7.8% |
+| Rest of day follows the first 30 min | 41% | 52% |
+| Afternoon follows the morning | 42% | 51% |
+| Gap fills | 60% | 63% |
+| Overnight moves, added up | +21% | −15.5% |
+| Open → close moves, added up | +71% | +90% |
+| Top 10 rules from the first half → second half | −$0.3k (average rule +$0.5k) | −$41.5k |
+| Rank correlation, first half → second half | +0.10 | −0.41 |
+| Rules positive in both halves (shuffled chance) | 17 (17) | 6 (12) |
+
+Before the gap the both-halves winners were zigzag rules that lost $10–14k in 2025 and $3–10k after the gap (long the
+rally). After the gap the first-half leaders reversed (the drive +$2.2k Aug 21 – Oct 19, then −$5.0k). Rank correlation
+before → after −0.34; 5 of 111 rules positive in both.
+
+### Every two weeks after the gap
+
+| Block | Stock | Open → close, added up | Best rule | Best $ | Family | Rules positive |
+| --- | --- | --- | --- | --- | --- | --- |
+| Aug 21 – Sep 3 | +12% | +31% | zigzag 0.5, trail 0.25 | +$1.5k | momentum | 42 |
+| Sep 4 – Sep 18 | 0% | −5% | 10:30 against the day | +$0.5k | fade | 12 |
+| Sep 21 – Oct 2 | +18% | +33% | drive, target 0.5 | +$1.9k | momentum | 36 |
+| Oct 5 – Oct 16 | +14% | +21% | zigzag 0.4, trail 0.25 | +$2.2k | momentum | 95 |
+| Oct 19 – Oct 30 | +2% | +22% | 30-min opening-range breakout, trail 0.6 | +$2.3k | momentum | 58 |
+| Nov 2 – Nov 13 | 0% | +2% | 12:00 short | +$1.6k | short-only | 27 |
+| Nov 16 – Dec 1 | +10% | −2% | 14:00 against the day | +$0.5k | fade | 16 |
+| Dec 2 – Dec 15 | −9% | −5% | 10:00 fade on heavy volume | +$0.7k | fade | 16 |
+
+Two phases in hindsight: while MRNA rose during the session (through Oct 30) momentum rules won; from November fades and
+shorts won small amounts. A block's family tracks its own open → close total (correlation: long-only +0.75, short-only −0.87),
+which is known only afterwards.
+
+| Plan, Aug 21 – Dec 15 | Total | % a trade |
+| --- | --- | --- |
+| Hindsight: best rule in each block | +$11.3k | +1.46% |
+| Hindsight: block direction known, open → close that way | +$11.4k | +1.42% |
+| Hindsight: one best rule per phase | +$5.7k | +0.72% |
+| Hindsight: best family each block, its average rule | +$4.1k | +0.52% |
+| Previous block's best rule (walk-forward) | −$2.9k | — |
+| Previous block's top 5 / best family | −$1.5k / −$1.5k | — |
+| Buy the open, sell the close every day (no picking) | +$8.8k | +1.10% |
+
+The previous block's best rule ranked a median 42nd of 111 the next block; rank correlation block to block +0.06.
+
+### Buy the open, sell the close after the gap
+
+| Week ending | Return | MRNA that week | Running total |
+| --- | --- | --- | --- |
+| Aug 21 (1 day) | +9.2% | +9.3% | +9.2% |
+| Aug 28 | +4.3% | −3.3% | +13.5% |
+| Sep 4 | +10.8% | +8.5% | +24.3% |
+| Sep 11 | −1.3% | −1.2% | +23.0% |
+| Sep 18 | +0.4% | +6.3% | +23.4% |
+| Sep 25 | +24.1% | +23.5% | +47.5% |
+| Oct 2 | +8.0% | −2.7% | +55.5% |
+| Oct 9 | +19.2% | +17.5% | +74.8% |
+| Oct 16 | +0.6% | −3.0% | +75.4% |
+| Oct 23 | −1.3% | −7.9% | +74.0% |
+| Oct 30 | +22.6% | +18.6% | +96.6% |
+| Nov 6 | +7.8% | +13.6% | +104.4% (peak) |
+| Nov 13 | −6.7% | −13.2% | +97.8% |
+| Nov 20 | −12.2% | −10.0% | +85.6% |
+| Nov 27 | +8.7% | +7.4% | +94.3% |
+| Dec 4 | +8.0% | +6.0% | +102.3% |
+| Dec 11 | −5.8% | −5.3% | +96.5% |
+| Dec 18 (to Dec 17) | −15.2% | +3.9% | +81.3% |
+
++81.3% over 82 days (+0.99% a day, 12 of 18 weeks positive): +96.6% through Oct 30, −15.3% from Nov 2; largest drop from the
+peak −27.6 points; worst day −15.7%. MRNA rose about 82% over the same stretch, so the intraday-only long matched holding
+while out of the stock every night (overnight moves added up to −15.5%). Three weeks (Sep 25, Oct 9, Oct 30) made +66%.
+
+**It is the trend, not a pattern:** buy the open, sell the close went −11.9% / +154.7% / +11.7% / −48.8% / −57.8% / −18.3% in
+2020–2025 (MRNA +434% / +137% / −27% / −45% / −58% / −30%). Daily trend gates (prior close above the 50- or 200-day MA, 20-day
+return > 0) left it positive in only 5 of 8 periods.
+
+**The reverse (short the open, cover the close)** lost −97.7% after the gap (−115.4% through Nov 6, then +17.7%) and lost in 7
+of 8 periods since 2020. Switching long / short by hindsight (long to Nov 6, short after) would have made +122%; a 5-day switch
+known in advance (long when the last 5 days' open → close sum is positive, else short) made +94.9% after the gap but
++45 / +71 / −96 / −30 / +60 / −92 / +23 in 2020–2025 and 2026 before the gap.
+
+### Improving the open-to-close long (entries and exits)
+
+8 entries × 10 exits on MRNA (`open_close_variants.py`), long only, stops / trails / targets in ADR on 5-min closes.
+
+| Variant | After gap | 2026 rest | 2025 | 2024 | 2023 | 2022 | 2021 | 2020 | Beats baseline |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Baseline: open → close | +81.3 | +55.6 | −18.3 | −57.8 | −48.8 | +11.7 | +154.7 | −49.1 | — |
+| Open → 12:00 | +82.7 | +46.7 | +17.1 | −40.1 | −58.3 | +36.7 | +77.3 | −123.0 | 4 of 8 |
+| 09:35 any day, target 1 ADR, stop 0.5 | +84.1 | +53.9 | +22.8 | +8.4 | −54.4 | −43.0 | +57.8 | −50.1 | 3 of 8 |
+| Open → close, 0.5 ADR stop | +60.3 | +44.8 | −1.7 | −61.3 | −67.8 | +4.4 | +127.4 | −115.9 | 1 of 8 |
+| Open, 0.6 ADR trail | +65.1 | +54.2 | −39.1 | −63.7 | −49.2 | +13.0 | +127.3 | −69.3 | 1 of 8 |
+| 09:35 only if the first bar is green, close | +31.6 | +28.2 | −34.9 | −0.1 | −13.3 | −50.8 | +60.9 | +12.1 | 3 of 8 |
+| Green at 09:35, else 10:00 if up, close | +39.0 | +7.9 | −1.9 | −12.3 | −11.2 | −43.0 | +83.0 | +31.6 | 4 of 8 |
+| **Open → close, gap-up days only** | +48.3 | +71.6 | +1.7 | +21.5 | −6.0 | +62.6 | +47.5 | −40.6 | **6 of 8** |
+| Open → close, gap-down days only | +33.0 | −28.6 | −20.7 | −75.6 | −41.2 | −61.1 | +107.2 | −10.5 | 2 of 8 |
+
+- **Waiting for a green first bar halves the result** after the gap (+31.6%): it skips days that opened red and still rose.
+- **Stops and trails get shaken out** by MRNA's 7–8% daily swings; earlier fixed exits are no better than the close.
+- **Gap-up days only is the one change that holds across years:** +1.31% a trade after the gap (vs +0.99%), positive in 6 of 8
+  periods (vs 4 of 8), and +158% outside the after-gap stretch (vs +48%). It trades about half the days, so after the gap it
+  made less in total (+48% vs +81%). The gap-down days are where the baseline loses in most years.
+- **Caveat:** 80 variants were tried, so the best one after the gap is likely luck.
+
+### The gap-up filter on SNDK and CRWV: it doesn't carry over
+
+Output `gap_up_filter_check_out.txt` (plus `open_close_variants_SNDK_out.txt`, `open_close_variants_CRWV_out.txt`). Open → close
+long by the open's side of the prior close, 2025-01-02 (or listing) to 2026-12-17; MRNA without the two gap days.
+
+| | Period | All days | Gap-up only | Gap-down only | % a trade, all | % a trade, gap-up | Filter's change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SNDK | 2025 | +90.0 | +44.1 | +45.9 | +0.42 | +0.38 | −0.04 |
+| | 26H1 | +126.5 | +100.8 | +25.7 | +1.03 | +1.31 | +0.28 |
+| | 26H2 | −76.2 | −61.4 | −14.8 | −0.64 | −1.02 | **−0.38** |
+| CRWV | 2025 | −50.2 | −29.8 | −20.4 | −0.26 | −0.27 | 0.00 |
+| | 26H1 | +0.5 | +19.5 | −19.1 | 0.00 | +0.29 | +0.28 |
+| | 26H2 | −40.9 | −25.1 | −15.8 | −0.34 | −0.43 | −0.08 |
+| MRNA | 2025 | −18.3 | +1.7 | −19.9 | −0.07 | +0.01 | +0.09 |
+| | 26H1 | +65.7 | +67.8 | −2.1 | +0.53 | +1.01 | +0.48 |
+| | 26H2 | +71.2 | +52.1 | +19.2 | +0.61 | +0.95 | +0.33 |
+
+By gap size (2025–2026 pooled, % a trade): SNDK did best after small gap-downs (−1% to 0%: +1.37), CRWV only after gap-ups
+over 3% (+0.70; 0% to +1%: −0.91), MRNA after gap-ups of 1–3% (+0.94). No common shape.
+
+- **The filter helped SNDK and CRWV only in 26H1**; in SNDK's 26H2 selloff gap-up days lost −1.02% a trade intraday (gap-down
+  days −0.25%). CRWV's open → close long loses in most periods either way.
+- **MRNA is the only stock where it helped in every period**, and it was found on MRNA among 80 variants: treat it as
+  MRNA-specific (possibly luck), not a rule. Drop it unless it holds on the broad 5-min cache.
+
+### LLY
+
+No intraday edge. Daily range 2.9% (2.5–3.3% in every 4-week block of 2026); all 111 rules were net negative over 26H1 +
+26H2 + 2025 combined (best −$0.4k), and costs take the gross. In 2026 the day's high or low printed in the first hour on
+96% of days, moves faded (the rest of the day followed the first 30 min 47% of the time) and gaps filled 60%, but no 4-week
+block's traits carried to the next (correlations ≈ 0) and re-picking the best rule each 4 weeks lost −$1.1k net (10 of 24
+blocks). The 2026 split (overnight +17 ADR, intraday −8 ADR; short 10:00 → close +$3.2k) reversed in 2025 and the short lost
+every year 2020–2025. Intraday dip buys (limit 0.25 / 0.5 ADR below the day's high, VWAP, 0.5 ADR below the open) lost
+−0.09% to −0.14% a trade 2020–2026, like the control. Buying the close after a day down ≥ 1 ADR and holding 10 days made
++2.37% a trade vs +1.47% for any day (t 1.4, lost in 2023 and 26H2): mild, unproven. LLY's gains come from holding it.
 
 ## Caveats
 
