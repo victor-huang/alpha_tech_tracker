@@ -26,6 +26,20 @@
 > −5 to −14 bps a trade after cost, so there is no "trade X days until the edge dies" window. One lead: trend-continuation
 > longs on high-volatility days, mostly drift in a survivorship-biased list.
 >
+> See [`research/findings/ten_ticker_intraday_rules_dec_2026.md`](research/findings/ten_ticker_intraday_rules_dec_2026.md)
+> for the per-ticker intraday rule study on 10 fixed big movers (picked on Oct–Dec 2025 moves; one ticker at a time, rules
+> chosen on the ticker's 2026 by a fixed procedure and tested on its own earlier years, $10k a trade, cost ≥ one tick + 5 bps).
+> QBTS, RGTI, ASTS: each ticker's own 2026 picks and the yearly walk-forward lose or break even; the 10:00 gap + trend agree
+> rule shaped on QBTS made money on RGTI 2025–26 and ASTS 2024–26 (lost ASTS 2021–22). Sessions below $10 are skipped.
+> Stage and monthly re-picking schemes (section 5–6): the ASTS-best MA-stage scheme made ≈ $0 across ASTS, QBTS, RGTI;
+> dropped. The agree rule was positive on all three (+$4.9k / +$7.7k / +$9.3k).
+> BE (section 8): the frozen momentum rules lost; BE's rule is gap fade at 09:35 (+$17.2k 2020–26, 6 of 7 years).
+> Top-2 ticker book (section 9): monthly re-picking of the best recent rules lost (−$5.6k to −$18.1k); each ticker's own
+> rule, top 2 by last 12 months, +$23.2k 2020–26 (partly hindsight).
+> ALAB (section 10): standard run lost; default = prior-big-day fade on MA-down days (+$10.8k / 46 trades 2024–26,
+> positive unchanged on the other four tickers, mostly 2026).
+> No switching method worked: rules' recent P&L, stages, steadiness or the stock's recent character.
+>
 > See [`research/findings/intra_day_stock_pattern_discovery_dec_2026.md`](research/findings/intra_day_stock_pattern_discovery_dec_2026.md)
 > for the Dec 2026 follow-ups: `ticker_lifecycle.py` phases don't predict win-rate engine P&L (and its top 8 matches the
 > engine's picks only 62%); win-rate ≥ 70%, low-win-rate shorts and open-to-close longs on the 19-ticker pool don't hold
