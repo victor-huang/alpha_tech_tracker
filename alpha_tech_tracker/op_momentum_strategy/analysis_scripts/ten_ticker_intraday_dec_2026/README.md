@@ -23,6 +23,8 @@ python -W ignore character_switch.py BE        # switch on the last 60 sessions'
 python -W ignore top2_book.py                  # monthly top-2 ticker book over the tested tickers (needs persistence_{T}.pkl)
 python -W ignore qqq_candidates.py             # next-ticker candidates from the Nasdaq-100 (2026 range, $10+ history)
 python -W ignore prevbig_check.py ALAB         # prior-big-day fade: thresholds, MA stage, long / short, gap fade overlap
+PP_LONG=1 python -W ignore pattern_persistence.py ALAB   # long-only pool + buy patterns -> persistence_ALAB_long.pkl
+python -W ignore alab_combo.py ALAB            # ALAB default: prior-big-day fade + weak-close buy (needs both pickles)
 ```
 
 Bars: SIP 5-min from `fetch_bars` (cached), split-adjusted with `sndk_patterns.SPLITS`
@@ -43,9 +45,10 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `per_trade_watch.py TICKER` | Rules with a high $ a trade (6+ trades) incl. MA-stage subsets, chosen on 2026 and walk-forward; writes the ledger `per_trade_watch_{T}.csv`. |
 | `frozen_rules.py TICKER` | Rules from earlier tickers run unchanged: agree, agree on MA-up days, 30-min and first-bar breaks with stops, gap go on MA-up days. |
 | `move_capture.py TICKER [YEAR]` | The day's range, best single trade and open → close vs what gap fade, the in-sample top 3 and the hindsight oracle caught. |
-| `pattern_persistence.py TICKER` | 520 rules plus the agree rule (adds mean-reversion, calendar, prior-day patterns); rules positive most years with rank per year; steadiness picks on 2020-23 tested on 2024-26; walk-forward. |
+| `pattern_persistence.py TICKER` | 520 rules plus the agree rule; `PP_LONG=1` runs it long only with 11 extra buy patterns (adds mean-reversion, calendar, prior-day patterns); rules positive most years with rank per year; steadiness picks on 2020-23 tested on 2024-26; walk-forward. |
 | `character_switch.py TICKER [LOOK]` | Does the stock's recent continuation / gap-fill rate persist, and does switching on it pay. |
 | `top2_book.py` | Each month, the 2 tested tickers with the best-scoring rule (last 12 / 3 months, t-stat, or each ticker's study rule), traded at $10k; monthly and yearly P&L, `top2_book_months.csv`. |
 | `qqq_candidates.py` | Ranks current Nasdaq-100 members by 2026 daily range and counts sessions at or above $10 since 2020; `qqq_candidates.csv`. |
 | `prevbig_check.py TICKER` | Fade yesterday's big open → close at 09:35: thresholds 0.6–1.2 ADR, by MA stage, buy vs short side, overlap with gap fade, last 3 months. |
+| `alab_combo.py [TICKER]` | ALAB's default: prior-big-day fade + weak-close buy on MA-down days; both trade ($20k on overlap days), one trade a day, buys only; by year and month. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |

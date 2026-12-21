@@ -37,7 +37,8 @@
 > Top-2 ticker book (section 9): monthly re-picking of the best recent rules lost (−$5.6k to −$18.1k); each ticker's own
 > rule, top 2 by last 12 months, +$23.2k 2020–26 (partly hindsight).
 > ALAB (section 10): standard run lost; default = prior-big-day fade on MA-down days (+$10.8k / 46 trades 2024–26,
-> positive unchanged on the other four tickers, mostly 2026).
+> positive unchanged on the other four tickers, mostly 2026); with the weak-close buy added (each its own $10k trade)
+> +$19.6k / 103 trades. Buying a weak prior close was positive on all five tickers.
 > No switching method worked: rules' recent P&L, stages, steadiness or the stock's recent character.
 >
 > See [`research/findings/intra_day_stock_pattern_discovery_dec_2026.md`](research/findings/intra_day_stock_pattern_discovery_dec_2026.md)

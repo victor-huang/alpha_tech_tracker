@@ -83,6 +83,21 @@ for d_, nm in enumerate(["mon", "tue", "wed", "thu", "fri"]):
     put(f"long-{nm}@09:35", np.zeros(n), (dow == d_).astype(int))
     put(f"short-{nm}@09:35", np.zeros(n), -(dow == d_).astype(int))
 put("lasthour-fade@15:00", np.full(n, 65), -np.sign(C[:, 65] - o0) * (np.abs(C[:, 65] - o0) / adr > 0.5))
+LONG = os.environ.get("PP_LONG") == "1"
+SUF = "_long" if LONG else ""  # long-only run: shorts dropped, extra buy patterns, files *_long
+if LONG:
+    one = np.ones(n, int)
+    for b_, tag in ((11, "10:30"), (29, "12:00"), (41, "13:00")):
+        put(f"dipbuy@{tag}", np.full(n, b_), one * ((o0 - C[:, b_]) / adr > 0.5))
+        put(f"upbuy@{tag}", np.full(n, b_), one * ((C[:, b_] - o0) / adr > 0.5))
+    put("earlylow-buy@12:00", np.full(n, 29), one * (L[:, :12].min(1) <= L[:, :30].min(1)) * (C[:, 29] > o0))
+    put("strong-close@15:00", np.full(n, 65), one * ((C[:, 65] - o0) / adr > 0.5))
+    pclose_pos = np.r_[np.nan, (C[:-1, 77] - L[:-1].min(1)) / np.maximum(H[:-1].max(1) - L[:-1].min(1), 1e-9)]
+    put("prevweak-buy@09:35", np.zeros(n), one * (pclose_pos < 0.2))
+    put("prevstrong-buy@09:35", np.zeros(n), one * (pclose_pos > 0.8))
+    vwB = vw[:, 11] if vw.ndim == 2 else None
+    if vwB is not None:
+        put("vwap-reclaim@11:00", np.full(n, 17), one * (C[:, 11] < vw[:, 11]) * (C[:, 17] > vw[:, 17]))
 
 for name, (B, S, stop) in pats.items():
     ent = C[full, B]
@@ -96,6 +111,8 @@ for name, (B, S, stop) in pats.items():
     var[name + "/s"] = (B, S, E)
 
 st_ma = f.st_ma.values
+if LONG:
+    var = {k: (B, np.where(np.asarray(S) > 0, S, 0), E) for k, (B, S, E) in var.items()}
 base = {k: lab.single(C, v) * 100 for k, v in var.items()}  # $ at $10k
 g_ = ~np.isnan(base["gapfollow@10:00/s"]); t_ = ~np.isnan(base["trend20@10:00/c"])
 base["agree@10:00/s"] = np.where(g_ & t_, base["mom@10:00/s"], np.nan)  # the QBTS gap + trend agree rule
@@ -145,7 +162,7 @@ npos = pos.sum(0)
 tot = Y.sum(0); trades = N.sum(0)
 tall = tstat(np.arange(len(names)), np.ones(n, bool))
 rank = (-Y).argsort(1).argsort(1) + 1  # rank among all rules each year (1 = best)
-pd.to_pickle({"names": names, "Y": Y, "N": N, "years": years, "X": X, "day": f.day.values, "st_ma": st_ma}, f"persistence_{T}.pkl")
+pd.to_pickle({"names": names, "Y": Y, "N": N, "years": years, "X": X, "day": f.day.values, "st_ma": st_ma}, f"persistence_{T}{SUF}.pkl")
 need = ny - 1
 idx = [i for i in range(len(names)) if npos[i] >= need and trades[i] >= 40 and tot[i] > 0]
 idx = dedupe(idx, tall)
@@ -212,4 +229,4 @@ for y in years:
     print(f"   {y}: {v / 1000:+.1f}k/{k}" + (f" ({v / k:+.0f})" if k else "") + f"  [{int(okp.sum())} pass]  " +
           ", ".join(names[i] for i in pick))
 print(f"   total {tot_p2 / 1000:+.1f}k")
-pd.to_pickle({"names": names, "Y": Y, "N": N, "years": years, "X": X, "day": f.day.values, "st_ma": st_ma}, f"persistence_{T}.pkl")
+pd.to_pickle({"names": names, "Y": Y, "N": N, "years": years, "X": X, "day": f.day.values, "st_ma": st_ma}, f"persistence_{T}{SUF}.pkl")

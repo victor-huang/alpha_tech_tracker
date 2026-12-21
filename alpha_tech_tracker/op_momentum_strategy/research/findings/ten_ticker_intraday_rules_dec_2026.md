@@ -46,6 +46,9 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
   rules lost). Default rule: fade yesterday's big move (> 0.8 ADR) at 09:35 on MA-down days, to the close: +$10.8k,
   46 trades, +$235 a trade, all 3 years positive, drawdown −$1.2k; unchanged it was positive on QBTS, RGTI, BE and ASTS
   too (+$2.0k to +$6.6k), mostly in 2026.
+  Long search (10.4–10.5): buying a weak prior close (bottom 20% of its range) was positive on all five tickers. ALAB's
+  default is now the prior-big-day fade plus the weak-close buy on MA-down days, each its own $10k trade: +$19.6k,
+  103 trades, every year positive, drawdown −$1.7k; one trade a day (+$13.5k) when capital is limited.
 - **Next:** SNDK, OKLO or the rest (check $10+ history first; CIFR has only ~76 sessions at $10+ before 2026). Run
   `ticker_wf`, `stage_wf`, `per_trade_watch` and `frozen_rules` for each.
 
@@ -738,3 +741,66 @@ The same rule, unchanged, on the other tested tickers (MA-down days, 0.8 ADR):
 Positive on all four, the second rule after the agree rule to hold across tickers, but most of it is 2026, and on BE
 it is weak. On ALAB alone, t = 2.8 is about what the best of 524 random rules reaches; the support is the other
 tickers. Track it forward unchanged.
+
+### 10.4 Long patterns on ALAB
+
+ALAB's 2026 intraday move is large (average range 8.3%, best single trade 7.9% a day), but there is no free intraday
+drift: buying every day at 09:35 and holding to the close made +$4.7k / 663 trades (+$7 a trade) over 2024–26. The pool
+was re-run long only (`PP_LONG=1 pattern_persistence.py`: short trades dropped, 11 buy patterns added with thresholds
+set beforehand: dip buy / up buy at 10:30, 12:00, 13:00 (0.5 ADR from the open), early-low buy at 12:00, strong close
+at 15:00, VWAP reclaim at 11:00, buy after a weak or strong prior close).
+
+| Long rule (to the close) | 2024 | 2025 | 2026 | Total | Trades | $/trade | Win % |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Buy every day at 09:35 (baseline) | +$1.4k | −$0.3k | +$3.6k | +$4.7k | 663 | +$7 | 51% |
+| **Weak-close buy, MA-down days** | +$0.5k | +$3.4k | +$4.9k | **+$8.8k** | 57 | +$155 | 63% |
+| Weak-close buy, all days | +$1.7k | −$0.2k | +$7.5k | +$9.0k | 137 | +$66 | 58% |
+| Prior-big-day fade, buy side, MA-down | +$1.7k | +$3.6k | +$2.2k | +$7.5k | 26 | +$288 | 65% |
+| 09:35 drive, buy side | +$1.4k | +$3.8k | +$7.5k | +$12.6k | 308 | +$41 | 53% |
+| Dip buys (10:30 / 12:00 / 13:00) | | | | +$2.1k / −$4.1k / −$2.8k | 92–117 | | |
+
+**Weak-close buy:** yesterday closed in the bottom 20% of its day's range → buy at the 09:35 bar's close, hold to the close.
+
+The same long rules, unchanged, on the other tickers:
+
+| Rule | BE | ASTS | QBTS | RGTI |
+| --- | --- | --- | --- | --- |
+| Weak-close buy, all days | +$11.0k (4 of 7 yrs) | +$6.0k (3 of 5) | +$9.9k (2 of 2) | +$8.6k (2 of 2) |
+| Weak-close buy, MA-down days | −$1.3k | +$0.3k | +$4.1k | +$4.7k |
+| 09:35 drive, buy side | −$24.8k | −$0.5k | +$4.6k | +$1.2k |
+
+Weak-close buy on all days is positive on all five tickers (+$26–115 a trade), the broadest result after the agree
+rule; the drive's buy side is ALAB-only.
+
+### 10.5 ALAB default: prior-big-day fade + weak-close buy, MA-down days
+
+Both rules enter at the 09:35 bar's close and hold to the close, on MA-down days only. They fired together on 21 days,
+always both long; they never pointed opposite ways (`alab_combo.py`).
+
+| Version | 2024 | 2025 | 2026 | Total | Trades | $/trade | Win % | Max drawdown | Last 3 months |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Prior-big-day fade alone | +$1.5k | +$6.9k | +$2.4k | +$10.8k | 46 | +$235 | 67% | −$1.2k | +$0.7k / 7 |
+| Weak-close buy alone | +$0.5k | +$3.4k | +$4.9k | +$8.8k | 57 | +$155 | 63% | −$1.1k | +$2.1k / 11 |
+| **Default: both trade ($10k each, $20k on overlap days)** | **+$2.0k** | **+$10.3k** | **+$7.3k** | **+$19.6k** | **103** | **+$190** | **65%** | **−$1.7k** | **+$2.7k / 18** |
+| **Limited capital: one trade a day ($10k)** | +$1.6k | +$6.7k | +$5.1k | +$13.5k | 82 | +$164 | 65% | −$1.2k | +$1.5k / 14 |
+| Buys only | +$1.8k | +$3.4k | +$4.9k | +$10.2k | 62 | +$164 | 63% | −$1.1k | +$2.1k / 11 |
+
+- **Default:** each rule takes its own $10k trade, so overlap days carry $20k. The extra +$6.1k over one trade a day
+  comes from the 21 overlap days (about +$290 a trade). Overlap days were better on all five tickers (both trade vs
+  one trade a day): ALAB +$19.6k vs +$13.5k, QBTS +$10.6k vs +$5.9k, RGTI +$11.2k vs +$7.4k, ASTS +$2.3k vs +$0.2k,
+  BE +$3.6k vs +$2.0k. A big down day that also closed near its low, in a downtrend, is a stronger oversold signal.
+- **Limited capital:** one trade a day (on an overlap day take the prior-big-day buy) needs only $10k: +135% on $10k vs
+  +98% on $20k for the default, which leaves the second $10k idle most days.
+
+One trade a day by month ($k; blank = no MA-down signal; 11 of 16 months with trades positive):
+
+| Year | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec | Year |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2024 | | | | | | +0.1 | −0.4 | +2.3 | −0.4 | | | | +1.6 |
+| 2025 | | +0.2 | −0.2 | +3.8 | | | | | | +0.2 | +0.7 | +2.0 | +6.7 |
+| 2026 | | | +1.9 | +1.7 | | | | −0.1 | −0.2 | | +1.1 | +0.7 | +5.1 |
+
+On the other tickers the combination (one trade a day) made QBTS +$5.9k, RGTI +$7.4k (both nearly all 2026), ASTS
++$0.2k, BE +$2.0k; on BE and ASTS adding weak-close buy did worse than the fade alone, so the combination is ALAB's.
+Caveats: both MA-down subsets were chosen after seeing ALAB; 103 trades over 2.7 years; about 1 trade in 4 is an
+overlap, so the two rules are less independent than they look. Track forward unchanged.
