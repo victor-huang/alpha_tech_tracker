@@ -24,6 +24,7 @@ K = 5
 f, C, var = lab.build()
 R_ = lab.RAW
 O, H, L, vw, adr, pc = R_["O"], R_["H"], R_["L"], R_["vw"], R_["adr"], R_["pc"]
+pO, pH, pL, pC, pA = R_["pO"], R_["pH"], R_["pL"], R_["pC"], R_["pA"]  # previous real session
 QO, QC = R_["QO"], R_["QC"]
 n = len(f)
 o0 = O[:, 0]
@@ -69,9 +70,9 @@ put("gapfade-mid@09:35", np.zeros(n), -gs * (np.abs(gap) > 0.25) * (np.abs(gap) 
 b0 = (H[:, 0] - L[:, 0]) / adr
 d0 = np.sign(C[:, 0] - O[:, 0])
 put("bigbar-fade@09:35", np.zeros(n), -d0 * (b0 > 0.25))
-# prior day (previous row; sessions are consecutive except at the $10 filter edges)
-po2c = np.r_[np.nan, ((C[:-1, 77] - O[:-1, 0]) / adr[:-1])]
-prng = np.r_[np.nan, (H[:-1].max(1) - L[:-1].min(1)) / adr[:-1]]
+# prior day = the previous real session (half-days included), with the ADR known on that session
+po2c = (pC - pO) / pA
+prng = (pH - pL) / pA
 put("prevbig-fade@09:35", np.zeros(n), -np.sign(po2c) * (np.abs(po2c) > 0.8))
 put("prevbig-follow@09:35", np.zeros(n), np.sign(po2c) * (np.abs(po2c) > 0.8))
 narrow = prng < 0.7
@@ -92,7 +93,7 @@ if LONG:
         put(f"upbuy@{tag}", np.full(n, b_), one * ((C[:, b_] - o0) / adr > 0.5))
     put("earlylow-buy@12:00", np.full(n, 29), one * (L[:, :12].min(1) <= L[:, :30].min(1)) * (C[:, 29] > o0))
     put("strong-close@15:00", np.full(n, 65), one * ((C[:, 65] - o0) / adr > 0.5))
-    pclose_pos = np.r_[np.nan, (C[:-1, 77] - L[:-1].min(1)) / np.maximum(H[:-1].max(1) - L[:-1].min(1), 1e-9)]
+    pclose_pos = (pC - pL) / np.maximum(pH - pL, 1e-9)
     put("prevweak-buy@09:35", np.zeros(n), one * (pclose_pos < 0.2))
     put("prevstrong-buy@09:35", np.zeros(n), one * (pclose_pos > 0.8))
     vwB = vw[:, 11] if vw.ndim == 2 else None

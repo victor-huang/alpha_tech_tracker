@@ -25,6 +25,24 @@ python -W ignore qqq_candidates.py             # next-ticker candidates from the
 python -W ignore prevbig_check.py ALAB         # prior-big-day fade: thresholds, MA stage, long / short, gap fade overlap
 PP_LONG=1 python -W ignore pattern_persistence.py ALAB   # long-only pool + buy patterns -> persistence_ALAB_long.pkl
 python -W ignore alab_combo.py ALAB            # ALAB default: prior-big-day fade + weak-close buy (needs both pickles)
+python -W ignore qqq_bigcap.py                 # Nasdaq-100 big caps by 2026 return and range (needs qqq_candidates.csv)
+python -W ignore intraday_gain.py CRWD 2026    # overnight vs intraday gain, by time of day / month / stage, long windows
+python -W ignore long_filters.py CRWD          # conditional buy rules by year
+python -W ignore strength_long.py CRWD         # buy early strength at 10:00 / 10:30, alone and vs QQQ
+python -W ignore ma200_long.py CRWD            # buy rules above / below the 200-day average
+python -W ignore crwd_combo.py CRWD            # first-bar-up buy + gap-down buy; CRWD default = their overlap
+for t in SNDK CRWV MRNA APP; do python -W ignore extra_rules.py $t; done   # extra_T.pkl: rules rebuilt from the pattern-discovery doc
+python -W ignore top3_book.py                  # the default 12-rule book (fixed lab, 19.4), max 3 a day (needs the pickles + extra_*.pkl)
+python -W ignore top3_ext.py 3                 # book variants with SNDK / CRWV / MRNA / APP rules (3 or 5 slots)
+python -W ignore mrna_addon.py 3               # MRNA candidates added to the 11-rule book
+python -W ignore appq_report.py                # APP's QQQ agree rule on every other ticker (needs extra_T.pkl for each)
+python -W ignore audit_book.py                 # independent rebuild of the seven rules vs the pickles; 5-min vs daily bars
+python -W ignore audit_costs.py                # NBBO quoted spreads at entry / exit for book trades; early-close days
+python -W ignore top3_addon.py PLTR            # each PLTR candidate added to the 7-rule book (needs PLTR pickles + trend_feat_PLTR.csv)
+python -W ignore trend_day_check.py PLTR       # trend-day features per ticker -> trend_feat_PLTR.csv (run per ticker)
+python -W ignore trend_day_report.py PLTR      # which features flag trend days / their direction, pooled over trend_feat_*.csv
+python -W ignore spx_scan.py MU PANW ...        # summary over many tickers' persistence pickles (frozen rules, OOS picks, cross-ticker)
+cd univ && python -W ignore stage_px.py && python -W ignore gapdown_univ.py   # the cross-ticker rule on the point-in-time universe
 ```
 
 Bars: SIP 5-min from `fetch_bars` (cached), split-adjusted with `sndk_patterns.SPLITS`
@@ -36,7 +54,7 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 
 | Script | What it does |
 | --- | --- |
-| `ticker_switch_lab.py TICKER` | How the ticker moves; the pattern library (09:35 drive, first-bar and 30-min breaks, gap go / fade / follow, follow and fade at 10:00–15:00, QQQ direction, VWAP, position in range, 10:30 reversal, 20-day trend), each to the close or with a stop; switching by handover chains and by a 10:00 day state; the hindsight ceiling. `LAB_START` sets the first session. |
+| `ticker_switch_lab.py TICKER` | How the ticker moves; the pattern library (09:35 drive, first-bar and 30-min breaks, gap go / fade / follow, follow and fade at 10:00–15:00, QQQ direction, VWAP, position in range, 10:30 reversal, 20-day trend), each to the close or with a stop; switching by handover chains and by a 10:00 day state; the hindsight ceiling. Sessions are cut at the real close (13:00 on half-days); the prior close, ADR, MAs and prior-day features come from a real-session daily series (from 2026-12-22, section 19.4). `LAB_START` sets the first session. |
 | `ticker_oos.py TICKER` | Picks patterns, baskets and switches on the ticker's 2026 sessions only and runs them unchanged on its earlier years. |
 | `combine_rules.py TICKER` | The gap-follow and trend-follow rules combined: agree / either / one only, exits, recent-results switching, two slots. |
 | `ticker_wf.py TICKER` | **The standard per-ticker run.** A selection procedure fixed in advance (candidates positive in both halves of the fit period, top 3 entries at $10k each), chosen on 2026 and run on every earlier year with all candidates shown; a yearly walk-forward (previous year / all earlier years); the QBTS gap + trend agree rule unchanged. Data from 2020 where the ticker has it. Writes `wf_<TICKER>.pkl`. |
@@ -51,4 +69,29 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `qqq_candidates.py` | Ranks current Nasdaq-100 members by 2026 daily range and counts sessions at or above $10 since 2020; `qqq_candidates.csv`. |
 | `prevbig_check.py TICKER` | Fade yesterday's big open → close at 09:35: thresholds 0.6–1.2 ADR, by MA stage, buy vs short side, overlap with gap fade, last 3 months. |
 | `alab_combo.py [TICKER]` | ALAB's default: prior-big-day fade + weak-close buy on MA-down days; both trade ($20k on overlap days), one trade a day, buys only; by year and month. |
+| `qqq_bigcap.py` | Nasdaq-100 members with market cap (cached shares × last close), 2026 return and range; `qqq_bigcap.csv`. |
+| `intraday_gain.py TICKER [YEAR]` | Where the year's gain came from: overnight vs intraday, by time of day, month, MA stage, gap, first bar, QQQ; long windows by year. |
+| `long_filters.py TICKER` | Conditional buy rules (gap, MA stage, first bar, QQQ at 10:00, late-day strength) by year. |
+| `strength_long.py TICKER` | Buy early strength at 10:00 / 10:30 (move in ADR, alone or vs QQQ), to the close or with a stop. |
+| `ma200_long.py TICKER` | Buy rules split by the prior close above / below its 200-session average. |
+| `crwd_combo.py [TICKER]` | First-bar-up buy + gap-down buy: one trade a day, both trade, and their parts; CRWD's default is the overlap. |
+| `top3_book.py` | The default book: each day up to 3 of the 12 ticker rules' signals, earlier entry slots first (09:35, 09:45, 10:00, 10:30), within a slot ranked by mean % a trade so far; fixed $10k / 1/3 of equity / full equity; `top3_book_out.txt`, `top3_book_days.csv`. |
+| `extra_rules.py TICKER` | Rules rebuilt from the pattern-discovery doc on this lab's sessions: SNDK / CRWV 09:35 drive, 10:00 gap follow, handover; MRNA gap-up open → close; 09:45 QQQ agree long (+ mirror, stop, baselines) for any ticker → `extra_TICKER.pkl`. |
+| `top3_ext.py [MAXPOS]` | The 8-rule book with combinations of the SNDK / CRWV / MRNA / APP rules (section 18.1). |
+| `mrna_addon.py [MAXPOS]` | MRNA candidates (gap-up, QQQ catch-up 10:30, 12:00 QQQ direction, 10:30 fade) each added to the 11-rule book (section 17.3). |
+| `appq_report.py` | APP's 09:45 QQQ agree long unchanged on 50 other tickers, by ticker and by group (section 17.2). |
+| `review_facts.py TICKER` | Per-session facts for the rule review (gap, 09:35 / 10:00 direction, prior-day move, short-sale-restriction state) → `facts_TICKER.csv` (section 19). |
+| `rule_review.py` | The book's trades checked for shorts, shorts under the short-sale restriction, stale prior sessions and same-ticker doubles (section 19.2–19.3). |
+| `book_fixes.py` | The book with ALAB's double trades merged and stale-prior-session signals dropped (section 19.3; a first estimate, superseded by the lab fix of 19.4). |
+| `check_pc.py T1 T2 ...` | The lab's prior close vs the official previous close (Alpaca daily bars) on every traded session (section 19.4). |
+| `corr/wave_daily.py` | The wave prod plan (Finding 46) rebuilt per year 2020–26 → `wave_trades_<year>.csv` (run in `corr/`). |
+| `corr/corr_check.py` | Daily / weekly / monthly correlation of the book and the wave plan, worst days, and both together on $50k (section 20). |
+| `audit_book.py` | Rebuilds the seven rules from raw bars with its own code and compares trade by trade; 5-min open / close vs the daily bar; trades after a dropped session. |
+| `audit_costs.py` | NBBO quoted spread (Alpaca SIP) the minute after entry and the last minute for book trades; trades on / after early-close days; `audit_costs.csv`. |
+| `top3_addon.py TICKER [MAXPOS]` | The top-3 book's 7 base rules with each candidate rule of a new ticker added: P&L, drawdown, capped days, base trades pushed out, correlation. |
+| `trend_day_check.py TICKER` | Per session: daily-chart features known before the open (NR7, inside day, range ratios, squeeze, RSI, MA distance, returns, volume, QQQ, earnings), 10:00 features and trend-day targets; `trend_feat_<T>.csv`. |
+| `trend_day_report.py [TICKER]` | From the `trend_feat_*.csv` files: rank correlation of each feature with the day's size and direction (2020–24 / 2025–26), trend-day rates by quintile, the ticker's trend days, and following the 10:00 move by flag. |
+| `spx_scan.py T1 T2 ...` | Over many tickers' `pattern_persistence` pickles (both pools): earlier tickers' rules unchanged, high-$/trade picks per ticker on 2020–25 → 2026 and on 2026 → 2020–25, cross-ticker rules picked on half the tickers and shown on the other half. |
+| `univ/stage_px.py` | From the ADR-leader study's `bars_v2`: raw and adjusted prior close and the lab's MA stage per ticker-session; `stage_px.pkl`. |
+| `univ/gapdown_univ.py` | The confirmed gap-down buy on the point-in-time universe (`leaders_dt/sessions.pkl`, `universe.pkl`): the rule, ADR bands, walk-forward of the band, neighbours, placebo, concentration, capped books. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |

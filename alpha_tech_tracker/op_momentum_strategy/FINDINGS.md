@@ -39,7 +39,27 @@
 > ALAB (section 10): standard run lost; default = prior-big-day fade on MA-down days (+$10.8k / 46 trades 2024–26,
 > positive unchanged on the other four tickers, mostly 2026); with the weak-close buy added (each its own $10k trade)
 > +$19.6k / 103 trades. Buying a weak prior close was positive on all five tickers.
+> CRWD (section 11): standard run lost; default = buy a gap down whose first bar closes up (+$6.3k / 66 trades 2020–26,
+> 6 of 7 years); a 200-day trend filter did not help the long rules.
 > No switching method worked: rules' recent P&L, stages, steadiness or the stock's recent character.
+> Top-3 book over the seven rules (section 12): +$64.2k fixed $10k 2020–26; audit found no look-ahead, a stale prior
+> close after half-days and wide 09:35 ALAB spreads (corrected ≈ +$61k); mostly hindsight; per-rule pause thresholds.
+> SPOT (section 13): no edge, left out. PLTR (section 14): default = gap-down buy (+$9.7k / 89 trades, 6 of 7 years); the
+> book with it is 8 rules, +$73.8k fixed, drawdown −$4.2k. Trend days (section 15): not predictable before the open from
+> the daily chart or indicators; a wide, heavy first 30 minutes flags size, not a tradeable direction.
+> 2026 S&P / Nasdaq-100 top performers (section 16): 41 more tickers, no per-ticker rule held out of sample; the cross-ticker
+> gap-down buy failed on a point-in-time universe (+$5 a trade, −$121k drawdown, P&L = a few market-wide days), so the
+> book's gap-down buys carry market-crash risk.
+> SNDK, CRWV, MRNA, APP (section 17): SNDK / CRWV 10:00 gap follow and APP 09:45 QQQ agree long rebuilt from the
+> pattern-discovery doc; APP's rule fails on 50 other tickers (kept as APP-specific); MRNA default = 10:30 QQQ catch-up on
+> MA-up days (+$64 a trade, 6 of 7 years). 12-rule book (section 18): +$107.3k fixed $10k 2020–26, drawdown −$3.6k,
+> 57/84 months positive, every rule positive; mostly hindsight (2025–26 = 63%).
+> Rule review (section 19): no look-ahead, all tradable; fixed in the lab (prior session from a real daily series,
+> sessions cut at the real close: half-days had been traded on after-hours bars) and ALAB's double trade → book
+> +$102.4k, drawdown −$3.4k. Vs the wave strategy (section 20): daily correlation +0.10; both on $50k +$133k, drawdown
+> −8.6%, Sharpe 2.45.
+> Leverage (section 21): 3× (whole account a trade, intraday only) $10k → $64.5M, −36.6% drawdown, worst day −28.6%;
+> 2× −24.1%; not tradable at the compounded sizes.
 >
 > See [`research/findings/intra_day_stock_pattern_discovery_dec_2026.md`](research/findings/intra_day_stock_pattern_discovery_dec_2026.md)
 > for the Dec 2026 follow-ups: `ticker_lifecycle.py` phases don't predict win-rate engine P&L (and its top 8 matches the

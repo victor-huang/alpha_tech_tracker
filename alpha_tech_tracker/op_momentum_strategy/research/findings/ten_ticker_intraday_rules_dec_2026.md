@@ -49,8 +49,47 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
   Long search (10.4–10.5): buying a weak prior close (bottom 20% of its range) was positive on all five tickers. ALAB's
   default is now the prior-big-day fade plus the weak-close buy on MA-down days, each its own $10k trade: +$19.6k,
   103 trades, every year positive, drawdown −$1.7k; one trade a day (+$13.5k) when capital is limited.
-- **Next:** SNDK, OKLO or the rest (check $10+ history first; CIFR has only ~76 sessions at $10+ before 2026). Run
-  `ticker_wf`, `stage_wf`, `per_trade_watch` and `frozen_rules` for each.
+- **CRWD (section 11): the standard run lost.** Its +118% 2026 was +59% intraday (summed) but up and down days nearly
+  cancel, and a fixed $10k a trade captures a few thousand dollars of it; the 200-day filter does not help. Default:
+  buy a gap down (> 0.5 ADR) whose first 5-min bar closes up, 09:35 to the close: +$6.3k, 66 trades, +$95 a trade,
+  6 of 7 years; positive unchanged on BE, ALAB and ASTS.
+- **Top-3 book over the seven rules, and an audit (section 12).** +$64.2k fixed $10k a trade 2020–26 (660 trades,
+  drawdown −$5.0k); 1/3 of equity a trade $10k → $75.6k. Audit: no look-ahead, the math is right and an independent
+  rebuild matches 6 of 7 rules exactly; a stale prior close after half-days adds ~3 false RGTI trades, and 09:35 spreads
+  on ALAB exceed 15 bps: corrected ≈ +$61k. The main inflation is hindsight (rules and tickers chosen on this data;
+  2020–23 made +$6.9k). Per-rule pause thresholds in 12.6.
+- **SPOT (section 13): no edge.** Nothing passed the 2026 pick, walk-forward −$22.8k; BE's gap fade unchanged made only
+  +$20 a trade. Left out of the book.
+- **PLTR (section 14):** standard run lost; 79% of its 2026 intraday move is on non-gap days no rule catches. Default =
+  gap-down buy (gap down > 0.5 ADR, 09:35 → close; BE's gap fade buy side): +$9.7k, 89 trades, +$109 a trade, 6 of 7 years.
+  Added to the book, now 8 rules: +$73.8k fixed 2020–26, drawdown −$4.2k (from +$64.2k / −$5.0k). Watch: up-buy @10:30.
+- **Trend days (section 15):** no daily-chart or indicator feature known before the open predicts a big trend day's
+  direction, and size only weakly (earnings days, yesterday's range / volume); NR7, inside days and squeezes don't help.
+  By 10:00 a wide, heavy first 30 minutes flags bigger days, but following it from 10:00 is ≈ $0 pooled.
+- **S&P 500 / Nasdaq-100 2026 top performers (section 16).** 41 more tickers: no per-ticker high-$/trade rule held out of
+  sample. The one cross-ticker survivor (gap-down buy at 10:00, confirmed, MA-down days; +$34 a trade on 49 tickers) failed
+  on a point-in-time universe: +$5 a trade, drawdown −$121k, its P&L set by a few market-wide days (Feb–Apr 2020 −$107k,
+  best 10 days +$181k), ≈ $0 capped at 1–3 a day. The book's gap-down buys share this market-crash risk.
+- **SNDK, CRWV, MRNA, APP added (section 17).** Rebuilt from the earlier pattern-discovery doc: SNDK / CRWV 10:00 gap
+  follow (+$87 / +$29 a trade, 2 years each), APP 09:45 QQQ agree long (+$37 a trade, 6 of 6 years). APP's rule lost on
+  the other 50 tickers (−$5.5 a trade, 12/50 positive), kept as APP-specific. MRNA's gap-up rule doubled the book's
+  drawdown; MRNA default = 10:30 QQQ catch-up on MA-up days (QQQ up, MRNA down → buy to close; +$64 a trade, 6 of 7 years).
+- **12-rule book (section 18):** +$107.3k fixed $10k 2020–26, 1,565 trades, max drawdown −$3.6k, 57 of 84 months positive,
+  every rule positive; 1/3 of equity from $10k → $296.7k (−12.4%). 5 slots ≈ +$121k at the same drawdown. Mostly
+  hindsight: 2025–26 make 63%.
+- **Review of the 12 rules (section 19):** no look-ahead, all tradable (shorts easy to borrow at Alpaca; ~44 shorts
+  under the short-sale restriction). Two backtest problems: ALAB's two rules were the same trade on 21 days, and 31
+  trades used a stale prior session (half-day bug); half-days were also traded with after-hours bars. Fixed in the lab
+  and the book (19.4): +$102.4k, 1,530 trades, drawdown −$3.4k, every rule positive. After a 40% yearly tax,
+  1/3 of equity from $10k → $103k (≈ +40% a year; section 18.4).
+- **Against the wave strategy (section 20):** daily P&L correlation +0.10 (monthly +0.14); both on $50k: +$133k, drawdown
+  −8.6% (book alone −11.3%, wave −16.4%), daily Sharpe 2.45; both lose on the market's worst days.
+- **Leverage (section 21):** flat every night, so intraday buying power is enough. Compounded from $10k: 3× (whole
+  account a trade) $64.5M, −36.6% drawdown, worst day −28.6%; 2× $4.7M, −24.1%; after a 40% yearly tax 3× ≈ $10.2M.
+  Sizes past ~$1M a trade are not tradable in these names; suggested 2× or a capped 3×.
+- **Next:** test a market-crash pause for the book's buy-the-dip rules (CRWD, PLTR, ALAB weak-close, BE long, MRNA).
+  New tickers are added one at a time only when a ticker-specific rule improves the book (as with MRNA); rules that carry
+  across tickers are a bonus.
 
 ## The ten tickers
 
@@ -804,3 +843,717 @@ On the other tickers the combination (one trade a day) made QBTS +$5.9k, RGTI +$
 +$0.2k, BE +$2.0k; on BE and ASTS adding weak-close buy did worse than the fade alone, so the combination is ALAB's.
 Caveats: both MA-down subsets were chosen after seeing ALAB; 103 trades over 2.7 years; about 1 trade in 4 is an
 overlap, so the two rules are less independent than they look. Track forward unchanged.
+
+## 11. CRWD
+
+### 11.1 How CRWD was picked
+
+From the Nasdaq-100 big caps (`qqq_bigcap.py`, `qqq_bigcap.csv`: market cap ≥ $50B from the cached share count × last
+close, 2026 return ≥ +25%, ranked by 2026 range), the top 5 were LITE (8.2%), WDC (6.6%), STX (6.4%), MRVL (6.1%) and
+MU (5.9%); MRNA (studied before) and ARM (3 years) were set aside. CRWD was the user's pick: $261B, +118% in 2026, a
+4.9% daily range (about 60% of ALAB's), 1,734 sessions from 2020, all above $10.
+
+### 11.2 The standard run lost
+
+| Test | Result |
+| --- | --- |
+| 2026 picks (3 rules qualified; buy at 09:35 to the close) | lost in 4 of 6 earlier years |
+| Walk-forward (previous year / all earlier years) | −$30.7k / −$9.2k |
+| Agree rule (frozen) | −$9.3k, 1 of 7 years positive |
+| 30-min break / first-bar break / gap go MA-up (frozen) | −$30.4k / −$17.1k / −$18.4k |
+| Monthly re-picking and stage schemes (10) | all lost, −$9k to −$48k |
+| 10:00 follow / fade, character switch | lost every year |
+| ALAB default (prior-big-day fade + weak-close buy, MA-down) | −$1.0k (both trade) |
+| Rules positive in 6 of 7 years (persistence) | 2, against about 33 by chance |
+
+### 11.3 Where CRWD's 2026 gain came from (`intraday_gain.py`)
+
+| | Sum of daily log returns |
+| --- | --- |
+| Year (+118% compounded) | +78% |
+| Overnight (prior close → open) | +18% |
+| Intraday (open → close) | +59% |
+| … 09:35–10:00 | +41% |
+| … 15:30–16:00 | +22% |
+| … the rest of the day | about −4% |
+
+- At a fixed $10k a trade the whole intraday gain is worth about $5.9k before cost; buying every day at 09:35 pays about
+  $3.6k of cost (242 × 15 bps) and nets +$3.4k.
+- The +59% is the net of up days +338% and down days −278% (the 20 best days +129%, the 20 worst −122%). The best days
+  were 2–6% up by 10:00 with QQQ flat, the worst the mirror image, but buying early strength at 10:00 or 10:30 (in ADR,
+  alone or relative to QQQ, to the close or with a stop) made at most +$1.8k in 2026 and lost in most earlier years
+  (`strength_long.py`).
+- The two strong windows can't be traded alone at 15 bps: 09:35–10:00 averages +0.17% a day, 15:30–16:00 +0.09%.
+
+2026 buy rules, 09:35 → close unless noted (`long_filters.py`):
+
+| Rule | 2026 | Trades | $/trade | 2020–25 | Earlier years + |
+| --- | --- | --- | --- | --- | --- |
+| \|gap\| > 0.25 ADR | +$5.8k | 100 | +$58 | −$6.6k | 3 of 6 |
+| MA-up & \|gap\| > 0.25 ADR | +$5.7k | 45 | +$126 | −$6.5k | 1 of 6 |
+| MA-up days | +$5.1k | 126 | +$41 | −$5.0k | 3 of 6 |
+| First bar up | +$4.3k | 113 | +$38 | +$2.9k | 4 of 6 |
+| Buy every day | +$3.4k | 242 | +$14 | −$6.0k | 3 of 6 |
+| Gap down < −0.25 ADR | +$1.9k | 45 | +$43 | +$3.9k | 3 of 6 |
+| Buy at 10:00 if QQQ up | −$0.8k | 131 | −$6 | −$4.7k | 1 of 6 |
+| Buy at 15:00 / 15:30 if the day is up | −$1.3k / −$0.8k | ~130 | | −$15.8k / −$14.3k | 0 of 6 |
+
+CRWD's 2026 gain was mostly a buy-and-hold result; intraday rules at a fixed $10k capture a few thousand dollars of it.
+
+### 11.4 The 200-day average filter (`ma200_long.py`)
+
+Long rules split by the prior close vs its 200-session average (prior closes; the first 200 sessions untraded):
+
+| Ticker | First bar up: above / below | Gap-down buy: above / below | Buy every day: above / below |
+| --- | --- | --- | --- |
+| CRWD | +$2.7k / +$5.0k | +$3.3k / +$3.8k | −$1.2k / −$5.2k |
+| ALAB (2025–26) | +$2.5k / +$7.9k | −$1.8k / +$5.1k | −$2.8k / +$7.7k |
+| BE | −$21.2k / −$7.1k | +$7.4k / +$6.2k | −$11.4k / −$11.3k |
+| ASTS | +$9.3k / −$1.1k | +$3.3k / −$1.8k | +$7.1k / −$6.0k |
+
+Only ASTS gains from the filter; on ALAB the buys worked below the 200-day, and on CRWD and BE the gap-down buy works on
+both sides. The rules that work are mostly buying after weakness, which a trend filter removes. Not adopted.
+
+### 11.5 First-bar-up buy + gap-down buy, and the CRWD default (`crwd_combo.py`)
+
+Both enter at the 09:35 bar's close and hold to the close; gap down = open more than 0.5 ADR below the prior close.
+
+| Version / part | Total | Trades | $/trade | Years + | Max drawdown |
+| --- | --- | --- | --- | --- | --- |
+| First-bar-up buy | +$7.2k | 834 | +$9 | 5 of 7 | −$7.9k |
+| Gap-down buy | +$9.9k | 126 | +$78 | 6 of 7 | −$1.1k |
+| Combined, one trade a day | +$10.8k | 894 | +$12 | 5 of 7 | −$6.4k |
+| Combined, both trade ($20k on overlap) | +$17.1k | 960 | +$18 | 5 of 7 | −$5.6k |
+| … first bar up, no gap down | +$0.9k | 768 | +$1 | | −$9.2k |
+| … gap down, first bar down | +$3.6k | 60 | +$59 | | −$1.3k |
+| … **gap down, first bar up** | **+$6.3k** | **66** | **+$95** | **6 of 7** | **−$0.9k** |
+| Gap-down buy, $20k on bounce days | +$16.2k | 192 | +$84 | 6 of 7 | −$1.5k |
+
+**CRWD default: bounce-day buy.** If CRWD opens more than 0.5 ADR below the prior close and its first 5-min bar closes
+up, buy at the 09:35 bar's close and hold to the close, no stop. $10k a trade.
+
+| Year | Trades | P&L | $/trade | Win % |
+| --- | --- | --- | --- | --- |
+| 2020 | 10 | +$1.8k | +$182 | 60% |
+| 2021 | 5 | +$0.8k | +$169 | 60% |
+| 2022 | 10 | +$1.4k | +$136 | 50% |
+| 2023 | 8 | −$0.5k | −$67 | 38% |
+| 2024 | 11 | +$1.1k | +$102 | 64% |
+| 2025 | 11 | +$1.1k | +$97 | 73% |
+| 2026 | 11 | +$0.6k | +$56 | 55% |
+| **Total** | **66** | **+$6.3k** | **+$95** | **58%** |
+
+The same rule unchanged: BE +$5.5k / 61 (6 of 7 years), ALAB +$3.4k / 35 (3 of 3), ASTS +$3.2k / 28 (3 of 5), QBTS
+−$0.4k / 16, RGTI −$2.0k / 14 (the quantum names' gaps keep running). Caveats: the bounce split was found by looking at
+these results; about 10 trades a year; the edge per trade fell from +$136–182 (2020–22) to +$56–102 (2024–26). The
+first-bar-up buy alone is noise outside the gap-down days and is not used.
+
+## 12. A top-3 book over the seven ticker rules, and an audit
+
+### 12.1 The book (`top3_book.py`)
+
+The seven default rules from sections 1–11: agree on QBTS, RGTI and ASTS (10:00), gap fade on BE, prior-big-day fade
+and weak-close buy on ALAB, bounce-day buy on CRWD (all 09:35, to the close). Each day the 09:35 signals are ranked by
+the rule's mean % a trade so far (5+ trades, else 0) and the top 3 taken; the 10:00 agree signals fill any slots left.
+A rule's record is updated after the day. Start $10k, 2020-01-02 to 2026-12-18; 491 signal days, 660 trades, only 5 days
+had more than 3 signals, so the ranking barely matters.
+
+| Year | Trades | Fixed $10k a trade | 1/3 of equity a trade: end | Year % | Full equity a trade: end | Year % |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2020 | 31 | −$0.2k | $9.8k | −1.6% | $8.9k | −10.5% |
+| 2021 | 52 | +$2.2k | $10.5k | +7.1% | $10.6k | +18.8% |
+| 2022 | 46 | +$3.2k | $11.6k | +10.1% | $13.4k | +26.5% |
+| 2023 | 43 | +$1.6k | $12.2k | +5.4% | $15.5k | +15.1% |
+| 2024 | 95 | +$11.1k | $17.4k | +42.0% | $39.4k | +154.8% |
+| 2025 | 164 | +$27.4k | $41.5k | +139.0% | $433k | +998% |
+| 2026 | 229 | +$18.8k | $75.6k | +82.1% | $2.26M | +422% |
+| **Total** | **660** | **+$64.2k** | **$75.6k** | **+656%** | **$2.26M** | |
+| Max drawdown | | −$5.0k | | −15.9% | | −43.3% |
+
+Full equity a trade means up to 3× the account intraday. 52 of 79 months positive. By rule (fixed $10k): BE gap fade
++$16.1k / 270, ALAB prior-big fade +$10.8k / 46, RGTI agree +$9.3k / 61, ALAB weak-close +$8.8k / 57, QBTS agree
++$8.0k / 67, CRWD bounce +$6.3k / 66, ASTS agree +$4.9k / 93.
+
+### 12.2 Audit: look-ahead (code review of `ticker_switch_lab.build` / `single`)
+
+No signal or trade uses data it could not have had:
+
+- ADR, MA20, MA50 and its 10-day slope, the volume ratio and the efficiency ratio are all shifted one session; the MA
+  stage uses the prior close. The prior close is the previous row.
+- Every signal uses only bars up to its entry bar (09:35 rules: the first bar and prior days; agree: bars to 10:00 and
+  the prior close vs MA20). The fill is the signal bar's close (slightly optimistic: a real order fills just after).
+- The $10 filter uses the raw (unadjusted) prior close. The split table rescales old prices only; returns are unchanged.
+- The book ranks rules on trades closed before the day.
+
+### 12.3 Audit: gain and cost math, and an independent rebuild (`audit_book.py`)
+
+P&L = side × (exit / entry − 1) × $10k − cost; the short sign is right; cost max(15 bps, $0.01 tick + 5 bps) is charged
+once per round trip; stops exit on a later 5-min close past the stop. The fixed-$10k total equals the sum of the rules.
+CRWD's 4:1 split (2026-07-02) is applied.
+
+The seven rules rebuilt from raw bars with separate code, trade by trade:
+
+| Rule | Lab | Rebuild | Note |
+| --- | --- | --- | --- |
+| BE gap fade, ALAB both rules, CRWD bounce | | | identical trades and P&L |
+| ASTS agree | 97 | 97 | 1 trade differs by 0.36% (ADR at the edge) |
+| QBTS agree | 68 | 67 | 2025-12-30 only in the lab (gap 0.165 vs the 0.16 cutoff) |
+| RGTI agree | 61, +$9.3k | 58, +$7.9k | 3 extra trades in the lab |
+
+**Bug found: stale prior close after half-days.** The lab keeps only sessions with all 78 bars (and QQQ present), so
+half-days (Jul 3, Black Friday, Dec 24) are dropped and the next session takes its prior close from two sessions back.
+On RGTI 2025-12-26 the gap read −0.35 ADR instead of −0.08, a trade that should not exist. Book trades on the session
+after an early close: RGTI 3 (+$2.6k), ASTS 2 (+$1.2k), BE 3 (−$1.3k), ALAB 1 (+$0.1k); none on the half-days
+themselves. About −$1.5k to the book. Fix (not yet applied): take the prior close and daily stats from the true previous
+session, half-days included.
+
+5-min bars vs the official daily bar (2024–26): open median 0 bps; 16:00-bar close median 2–8 bps, p95 6–25 bps except
+QBTS 117 and RGTI 86. Noise, not bias, but a real market-on-close order fills at the official close.
+
+### 12.4 Audit: real spreads vs the 15 bps cost (`audit_costs.py`)
+
+NBBO quotes (Alpaca SIP) in the minute after entry and the last minute, 15 book trades per rule from 2024; round trip =
+half spread in + half spread out:
+
+| Rule | Entry spread median | Round trip median | p90 | Max | vs 15 bps |
+| --- | --- | --- | --- | --- | --- |
+| QBTS agree (10:00) | 5.8 | 5.9 | 8.0 | 8.3 | cheaper |
+| RGTI agree (10:00) | 6.8 | 6.8 | 8.4 | 8.9 | cheaper |
+| ASTS agree (10:00) | 11.4 | 7.1 | 9.8 | 12.3 | cheaper |
+| CRWD bounce (09:35) | 18.1 | 11.5 | 15.3 | 24.9 | about right |
+| BE gap fade (09:35) | 23.2 | 13.8 | 19.4 | 24.9 | about right |
+| ALAB prior-big fade (09:35) | 30.5 | 17.9 | 42.5 | 85.8 | too low |
+| ALAB weak-close (09:35) | 42.9 | 25.0 | 35.1 | 40.4 | too low |
+
+With spread plus about 5 bps slippage, BE and ALAB cost about $2.3k more and the agree rules about $0.7k less.
+Not modelled: short borrow / locates, and the market-on-close auction.
+
+**Corrected book: about +$61k fixed $10k a trade (from +$64.2k).** No major calculation error.
+
+### 12.5 What inflates it: hindsight, not code
+
+- Rules chosen on the same data they are scored on (QBTS agree on 2026, both ALAB rules with their MA-down subsets, the
+  CRWD bounce split): about $35k.
+- Roughly out of sample: agree on RGTI and ASTS (frozen from QBTS) and BE gap fade from 2022 (the fixed walk-forward's
+  pick): about $29k.
+- The tickers were picked for their big 2025–26 moves (survivorship). 2020–23 made +$6.9k, about +$1.7k a year per
+  $10k slot; that is the fairer forward rate, not the +$11–27k a year of 2024–26.
+
+### 12.6 Monitoring: when to pause or retune
+
+Per rule, from the backtest (fixed $10k). "30-trade mean p5" = the 5th percentile of the mean of 30 trades drawn from the
+rule's own trades (bootstrap); "P(< 0)" = how often such a 30-trade mean is negative.
+
+| Rule | Trades a year | $/trade | sd | Win | Max drawdown | Worst 10 trades | 30-trade mean p5 | P(< 0) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ALAB prior-big fade | 18 | +$235 | $576 | 67% | −$1.2k | −$0.5k | +$70 | 1% |
+| RGTI agree | 31 | +$152 | $481 | 59% | −$2.1k | −$0.8k | +$14 | 3% |
+| ALAB weak-close | 23 | +$155 | $478 | 63% | −$1.1k | −$0.9k | +$13 | 4% |
+| QBTS agree | 46 | +$113 | $396 | 51% | −$0.9k | −$0.5k | −$1 | 5% |
+| CRWD bounce | 10 | +$95 | $353 | 58% | −$0.9k | −$0.7k | −$5 | 6% |
+| BE gap fade | 40 | +$63 | $502 | 56% | −$3.5k | −$2.9k | −$90 | 24% |
+| ASTS agree | 17 | +$50 | $502 | 43% | −$4.1k | −$3.5k | −$86 | 31% |
+
+Trades vary $350–580 around means of $50–235, so decay can't be seen in a few weeks. Rules written down before going live:
+
+1. **Pause a rule** when its last 30 live trades average below its p5, or its drawdown passes 2× its backtest max
+   drawdown. BE and ASTS run negative over 30 trades 24–31% of the time: judge them on 60+.
+2. **Fill parity, daily:** live fill vs the 09:35 / 10:00 bar close, exit vs the 16:00 bar close, spread paid vs
+   15 bps. Use limits or a slightly later entry on ALAB (09:35 spread 30–40 bps).
+3. **The stock's character:** 180-day gap-fill rate on the fade names (BE, CRWD, ALAB; at risk below about 50%), the
+   one trait that persisted in 8.6; 20-day ADR % (the edge needs range; below about 5–6% cost eats it); signal frequency
+   (a jump or drop, e.g. in ALAB's MA-down days, means the conditions changed).
+4. **The market:** QQQ trend and volatility (2022-style bears and high VIX changed results; ASTS agree lost in
+   2021–22). QBTS and RGTI move together: two quantum agree trades the same way are one bet.
+5. **Ticker still qualifies:** price ≥ $10, 09:35 liquidity, new splits added to `SPLITS` (a missing split is a fake
+   gap and a false trade). Tag earnings-gap days and review them separately.
+6. **Data integrity:** missing bars, halts, half-days (12.3's stale prior close).
+7. **Retuning:** not after a short drawdown (month-to-month correlation ≈ 0; every switch-to-what-works method lost);
+   once a year with the fixed procedure and a holdout; a new rule must hold on 2+ tickers it wasn't found on; never
+   promote by recent P&L rank.
+8. **Capacity if compounding:** past about $100k a trade the 15 bps no longer holds on ALAB or BE.
+9. **Watch item (not traded):** CRWD "MA-up & |gap| > 0.25 ADR" (+$126 a trade in 2026, −$6.5k 2020–25), frozen and
+   tracked from Jan 2027; after 30 new trades promote it at ≥ +$50 a trade, drop it if negative.
+
+## 13. SPOT: no edge
+
+Checked 2026-12-21 on data to 2026-12-18. SPOT's 2026: +3% (overnight −13.9%, intraday +17.1%), median price $509,
+average range 3.9% (BE, ALAB and CRWD run 5–8%). The intraday gain was in the morning (open → 11:30 +61%) and lost
+after (11:30 → 15:30 −48%); most of the morning was the first 5-min bar (+25%), which can't be traded. Holding from
+09:35 to 11:30 / 12:30 / 13:30 lost after cost in most years.
+
+| Test | Result |
+| --- | --- |
+| Picked on 2026 (fixed procedure) | No rule positive in both 2026 halves: nothing to pick |
+| Yearly walk-forward | −$22.8k (previous year) / −$18.6k (all earlier years) |
+| Agree rule; breakouts (frozen) | −$6.6k (1 of 7 years); −$25k / −$34k |
+| Persistence (picked on 2020–23, tested on 2024–26) | negative in every test year, full and long-only pools |
+
+Other tickers' rules unchanged:
+
+| Rule (from) | Total | Trades | $/trade | Years + |
+| --- | --- | --- | --- | --- |
+| Gap fade (BE) | +$5.1k | 252 | +$20 | 5 of 7 (2022 −$3.5k, 2026 +$0.3k) |
+| Bounce-day buy (CRWD) | +$2.0k | 71 | +$29 | 6 of 7 |
+| Weak-close buy, MA-down (ALAB) | −$2.9k | 134 | −$22 | 3 of 6 |
+| Prior-big fade, MA-down (ALAB) | −$8.0k | 78 | −$103 | 0 of 6 |
+
+Gap fade's money is the short side (+$4.1k / 129) and only $20 a trade, close to the cost. Prior-big-day follow on
+MA-down days (+$5.7k / 78) is half 2022 and is not used. **SPOT is left out of the book.**
+
+## 14. PLTR
+
+### 14.1 How it moves, and the standard run
+
+PLTR from its Oct 2020 listing; the $10 filter thins 2022–23 (99 and 155 sessions). 2026: +14% (overnight +17%, intraday
+−3%), median price $155, range 4.6%. Gap-up days were +25% intraday and gap-down days −25%, but from 09:35 to the close
+gap-down days averaged −0.05%: the drop is in the first bar.
+
+| Test | Result |
+| --- | --- |
+| Picked on 2026 (fixed procedure) | gap fade with stop + heavy+gap@10:00; basket 2020–25: +2.4k, +0.4k, −0.3k, −2.0k, +0.3k, +0.1k |
+| Yearly walk-forward | −$7.0k / −$14.7k |
+| Agree rule; breakouts (frozen) | −$0.8k; −$17.6k / −$11.0k |
+
+### 14.2 PLTR's 2026 intraday move and what catches it (`move_capture.py`)
+
+At $10k a day, perfect direction open → close was worth $54.5k in 2026 and the best leg each day $108.6k. The 40 big-gap
+days (|gap| > 0.5 ADR) held 21% of the best-leg move (gap fade +$1.8k); the other 203 days held 79%, and no rule caught
+them (08-04 +12% was an earnings gap; 02-04 −10%, 10-16 −8%, 05-28 +8% were not gap days). The top 2026 rules that were
+not gap rules (gap go on consolidation days, fade at 14:00 on MA-down days, weekday longs) lost before 2026.
+
+### 14.3 PLTR rules over 2020–26 ($k, fixed $10k a trade)
+
+| Rule | '20 | '21 | '22 | '23 | '24 | '25 | '26 | Total | Trades | $/trade | Max drawdown | Years + |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Gap-down buy, 09:35 → close** | +0.3 | +2.9 | +0.8 | −0.4 | +1.0 | +3.5 | +1.6 | **+$9.7k** | 89 | **+$109** | −$1.8k | **6/7** |
+| Bounce (CRWD's rule) | | +3.2 | +1.6 | −0.5 | +0.4 | +2.9 | +0.7 | +$8.4k | 51 | +$165 | −$1.7k | 5/6 |
+| Confirmed gap-down buy @10:00 | −0.2 | +0.4 | +0.7 | −0.4 | +1.9 | +2.3 | +0.9 | +$5.5k | 54 | +$101 | −$0.9k | 5/7 |
+| Gap fade, both sides (BE's rule) | −0.5 | +3.5 | +1.5 | −1.9 | +0.8 | +4.6 | +1.8 | +$9.8k | 202 | +$48 | −$3.5k | 5/7 |
+| … gap-up short side | | | | | | | | +$0.0k | 113 | $0 | −$3.1k | 4/7 |
+| Gap fade 0.25–0.5 ADR | | | | | | | −5.9 | −$10.7k | 329 | −$33 | | 3/7 |
+| *Up-buy @10:30 (up > 0.5 ADR)* | +2.8 | +2.3 | +1.0 | −1.4 | +3.1 | +1.4 | +0.8 | +$9.9k | 187 | +$53 | −$2.1k | 6/7 |
+| *Big first 30 min @10:00, consolidation days* | +5.4 | −0.7 | +0.5 | +0.3 | +1.0 | +0.7 | +0.5 | +$7.9k | 119 | +$67 | −$1.2k | 6/7 |
+| *Follow a 10:00 move ≥ 0.5 ADR* | +5.2 | +1.6 | +0.2 | −1.1 | 0.0 | −0.1 | +3.2 | +$9.0k | 256 | +$35 | −$3.4k | 5/7 |
+
+Italics = found by searching PLTR's own data (865 rules with 60+ trades; the best t-stat, 2.4, is about what the top of that
+many random rules reaches). The gap-down buy and bounce come from BE and CRWD unchanged (the buy-side split was chosen
+after seeing PLTR). Only big gaps work, and holding to the close beats a 0.3 ADR stop (+$109 vs +$68 a trade).
+
+### 14.4 Which PLTR rule fits the book (`top3_addon.py`)
+
+The 7-rule top-3 book of section 12 with one PLTR candidate added (fixed $10k; 1/3 of equity compounded from $10k):
+
+| Version | Total | Change | Capped days | Max drawdown | 1/3 equity: end / drawdown | Base trades pushed out | Correlation with the book |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Base (7 rules) | +$64.2k | | 5 | −$5.0k | $75.6k / −15.9% | | |
+| **+ gap-down buy** | **+$73.8k** | **+$9.6k** | 11 | **−$4.2k** | **$101.7k / −13.5%** | 14 (+$42) | 0.53 |
+| + bounce | +$72.5k | +$8.3k | 8 | −$4.6k | $98.2k / −15.0% | 9 (+$800) | 0.53 |
+| + confirmed buy @10:00 | +$68.4k | +$4.2k | 8 | −$4.1k | $86.1k / −13.5% | 6 (+$755) | 0.50 |
+| + gap fade both sides | +$71.6k | +$7.4k | 13 | −$6.0k | $93.7k / −18.5% | 12 (+$1.4k) | 0.36 |
+| + *up-buy @10:30* | +$73.5k | +$9.3k | 8 | −$3.5k | $101.1k / −11.7% | 6 (+$755) | 0.24 |
+| + *follow @10:00* | +$71.8k | +$7.6k | 12 | −$7.7k | $95.1k / −23.2% | 7 (+$1.6k) | 0.20 |
+| + gap-down buy + *up-buy* | +$81.3k | +$17.2k | 22 | −$3.3k | $129.1k / −10.7% | 14 (+$42) | 0.35 |
+
+The gap-down buy adds the most of the frozen rules, lowers the drawdown and pushes out almost nothing, but it buys the
+same sell-off mornings as CRWD bounce, BE gap fade and ALAB weak-close (fires with a base signal on 52 of its 88 days).
+The up-buy diversifies best but is search-found.
+
+**PLTR default: gap-down buy.** If PLTR opens more than 0.5 ADR below the prior close, buy at the 09:35 bar's close and
+hold to the close, no stop. $10k a trade, about 13 trades a year. Watch item (not traded): the up-buy @10:30, promote after
+30 new trades at ≥ +$50 a trade, drop if negative.
+
+**The book is now 8 rules** (`top3_book.py`): +$73.8k fixed 2020–26, 740 trades, max drawdown −$4.2k, 54 of 81 months
+positive; by year +0.1k, +5.2k, +4.0k, +1.3k, +11.2k, +31.5k, +20.4k; 1/3 of equity $10k → $101.7k (−13.5%). Before the
+section 12 corrections (about −$3k) and with the same hindsight caveats.
+
+## 15. Can big trend days be seen coming? (`trend_day_check.py`, `trend_day_report.py`)
+
+Trend day = |open → close| ≥ 1 ADR, closing in the outer 40% of the range: 11% of sessions (144 on PLTR, 972 over 8
+tickers: PLTR, QBTS, RGTI, ASTS, BE, ALAB, CRWD, SPOT). 22 daily features known before the open (each from earlier
+sessions) and 5 known by 10:00, each checked on 2020–24 and 2025–26.
+
+**Before the open, size:** rank correlations with |open → close| are 0.10–0.15 at best. Top fifth of days, pooled:
+earnings reaction day 28% trend days (base 11%); yesterday's volume, the 5- vs 20-day range, yesterday's range, |gap|
+16–17%; RSI, MA distance, 5- and 20-day return 15–16%. NR7, inside days and a Bollinger squeeze: 8–12%, no better than
+any day.
+
+**Before the open, direction:** nothing. Every feature's correlation with the day's direction is between −0.06 and +0.09
+in both periods (RSI, MA distance, 200-day, recent returns, prior day's move and close, QQQ's prior day, gap). PLTR's 2026
+non-gap trend days looked like any other day (10-16 −2.5 ADR at RSI 63; 05-28 +2.1 ADR at RSI 41; 06-03 −1.2 ADR after
++11% in 5 days); none was an earnings day.
+
+**By 10:00:** the first 30-min range (correlation 0.33–0.37) and volume vs its 20-day average (0.21–0.27) flag bigger
+days (28–31% trend days in the top fifth). The 09:30–10:00 direction matched the close on 90% of PLTR's 2026 trend days,
+mostly because those 30 minutes are part of the move. Following it from 10:00 to the close ($10k after cost):
+
+| Follow the 09:30–10:00 move, 10:00 → close | PLTR | 8 tickers pooled |
+| --- | --- | --- |
+| Every day | −$7.4k / 1,285 | −$103.9k |
+| First 30-min volume ≥ 2× | +$2.1k / 91 | −$3.9k |
+| Move to 10:00 ≥ 0.5 ADR | +$9.0k / 256 (+$35), 5 of 7 | +$0.5k (≈ $0) |
+| Volume ≥ 1.5× and move ≥ 0.5 ADR | +$3.1k / 90 | +$5.4k / 590 (+$9), 5 of 7 |
+| Move and QQQ agree at 10:00 | −$1.0k | −$19.9k |
+| After an NR7 / inside day | +$3.2k | −$25.4k |
+
+Big trend days on a single stock act like news / flow days: their direction can't be read from the daily chart or the
+usual indicators before the open. No rule is built on them. A wide or heavy first 30 minutes says a bigger day is more
+likely (useful for stop width or skipping a fade; not tested).
+
+## 16. 2026 top performers in the S&P 500 and Nasdaq-100, and a test of the one cross-ticker rule
+
+### 16.1 The scans (`spx_scan.py`)
+
+Top 20 S&P 500 and top 30 Nasdaq-100 members by 2026 return (members at 2025-12-31, returns to 12-11, the price panel's
+last day), 41 new tickers: MRNA SNDK MU DELL PANW FTNT MPC VLO AMD PSX STX HPE WDC TGT BIIB APA CRL HUM TXN, AZN MRVL CSCO
+MPWR AMGN INTC ARM ABNB GILD MAR REGN CSX FAST CCEP ADI COST AAPL SBUX ADP ASML MDLZ DDOG (CRWD already done; EA, WBD not in
+the panel). `ticker_wf` and both `pattern_persistence` pools on each, 2020–26. Splits checked (SNDK, FTNT, PANW in the
+table); DELL's 2021 VMware spin-off shows as a −49% gap (one false signal); other big gaps were news.
+
+Earlier tickers' rules unchanged:
+
+| Rule (from) | S&P top 19: $/trade, tickers + | Nasdaq top 30: $/trade, tickers + |
+| --- | --- | --- |
+| Agree @10:00 (QBTS) | −$14, 1/19 | −$17, 3/30 |
+| Gap fade both sides (BE) | −$10, 9/19 | −$10, 11/30 |
+| Gap-down buy, all days (PLTR) | −$6, 10/19 | −$1, 13/30 |
+| Prior-big fade, MA-down (ALAB) | +$14, 11/19 | +$17, 24/30 |
+| Weak-close buy, MA-down (ALAB) | +$12, 13/19 | +$9, 21/30 |
+
+High-$/trade rules per ticker, out of sample:
+
+- **Picked on 2020–25** (20+ trades, positive in ≥ 70% of years, ≥ +$60 a trade), run on 2026: most tickers had none;
+  of the rest only SNDK (listed Feb 2025, +188% in 2026: every buy worked), MRNA (+$75, 59 trades) and MPWR (+$33) made
+  money; AMD, STX, ARM, DDOG, MU, HUM and others lost.
+- **Picked on 2026** (≥ +$100 a trade), run on 2020–25: nearly all lost (MRNA −$157k, MU −$36k, INTC −$28k, STX −$22k,
+  PANW −$18k, WDC / DDOG −$18k, MRVL −$16k, MPWR −$14k); only ARM, FTNT, CRWD, HPE slightly positive.
+
+**Cross-ticker (pick on half the tickers, test on the other half; pooled over all 49 tickers tested)** — one family held
+in both halves: buy a gap down > 0.5 ADR on MA-down days.
+
+| Version (49 tickers) | Total | Trades | $/trade | Tickers + | By year $/trade 2020–26 |
+| --- | --- | --- | --- | --- | --- |
+| 10:00 confirmed (09:30–10:00 up), buy 10:00 → close | +$28.8k | 859 | +$34 | 34/47 | +16 +39 +68 +3 +20 +44 +25 |
+| Buy 09:35 → close | +$39.6k | 1,768 | +$22 | 35/47 | +53 +37 +25 +20 +19 +1 +3 |
+| Buy after a big down day (prior-big fade) | +$59.3k | 1,986 | +$30 | 34/47 | 2025 alone +$58.3k |
+| Gap-down buy, all days | −$2.9k | 6,512 | $0 | 23/47 | mixed |
+
+The confirmed version paid more on higher-range stocks (+$17 a trade under 3% ADR, +$41 / +$62 / +$79 at 3–4 / 4–5 / 5–7%),
+which suggested trading it on stocks with a trailing ADR of 4–7% picked without hindsight. The all-days gap-down buy (PLTR's
+default) does not carry across tickers: the MA-down filter matters in general, and PLTR's all-days result may be PLTR's own.
+
+### 16.2 Validation on a point-in-time universe: the rule fails (`univ/gapdown_univ.py`)
+
+Universe: the ADR-leader study's monthly point-in-time list (S&P 500 + Nasdaq-100 members that month + 500 most liquid
+others + 300 mid caps; delisted names in), 2017-01 to 2026-12-11, raw price ≥ $10, 20-day dollar volume ≥ $20M: 1.37M
+ticker-sessions, 1,335 tickers (`leaders_dt/sessions.pkl`; exact MA stage and raw prior close from `univ/stage_px.py`).
+Rule fixed before the test: gap down > 0.5 ADR, MA-down, 09:30–10:00 up, buy 10:00 → close, trailing ADR 4–7%. Cost = the
+larger of max(15 bps, tick + 5) and a quote-based cost by ADR (median 18 bps). $10k a trade.
+
+| Version | Trades | Total | $/trade | t | Years + | Max drawdown |
+| --- | --- | --- | --- | --- | --- | --- |
+| **The rule, ADR 4–7%** | 3,174 | +$15.7k | **+$5** | 0.75 | 7/10 | **−$121k** |
+| … without the 49 tickers studied | 2,906 | +$20.2k | +$7 | 1.0 | 8/10 | −$105k |
+| … study cost only | 3,174 | +$25.5k | +$8 | 1.2 | | |
+| … +10 bps cost | 3,174 | −$16.0k | −$5 | | | |
+| Capped 1 / 2 / 3 a day (deepest gap first) | 656 / 985 / 1,204 | +$0.9k / −$0.1k / −$2.8k | ≈ $0 | | 5/10 | −$7k to −$19k |
+
+$/trade by year 2017–26: +4, +125, −5, −173, +14, +87, +81, +30, +70, −3.
+
+- **It is a market bet.** Feb–Apr 2020 lost $107k; the best 10 days made +$181k and without them the rule is −$165k. On a
+  sell-off morning dozens of stocks fire together (up to 176 a day); capped to a realistic 1–3 positions it makes nothing.
+- **The parts point the right way but don't clear cost:** no 10:00 confirmation −$14 a trade; confirmation down (placebo)
+  −$34; random 10:00 longs in the band −$16 (99th percentile −$4); MA-consolidation −$9, MA-up −$14; a 0.3 / 0.5 ADR stop
+  −$15 / −$7; gap thresholds 0.3 / 0.7 / 1.0 ADR −$9 / −$12 / −$68.
+- **The ADR band chosen each year on earlier years** made +$12 a trade; its 2023–26 picks (ADR ≥ 9%) had 4–54 trades a year.
+- **ADR ≥ 7% (not in the plan):** +$49 a trade on 864, but 2020 −$40.7k, 2022 +$39.6k, −$60k without the best 10 days,
+  −$2.3k capped at 1 a day.
+- Sanity check: entering at 09:45 with the 10:00 confirmation (15 minutes of look-ahead) shows +$90 a trade, t = 12 —
+  the size a look-ahead error produces.
+
+**Consequence for the book.** CRWD bounce, PLTR gap-down buy, ALAB weak-close and BE gap fade's long side are this same
+trade on single tickers, so they carry market-crash risk that ~10–13 trades a ticker a year hides: in a fast crash
+(Feb–Apr 2020) they would lose together, and the top-3 book would hold three of them. The cross-ticker rule is not added;
+a market-crash pause for the gap-down rules (QQQ drawdown / volatility, fixed in advance) is the next thing to test. Adding
+2026 top performers one ticker at a time is stopped: across 49 tickers their own high-$/trade rules did not hold.
+
+## 17. SNDK, CRWV, MRNA and APP from the earlier pattern-discovery doc
+
+The ticker-specific rules for these four in `intra_day_stock_pattern_discovery_dec_2026.md` (sections 13–15 there) were
+rebuilt in this study's lab (`extra_rules.py`: same 78-bar sessions, $10 filter, cost max(15 bps, tick + 5), $10k a trade,
+exits checked on 5-min closes), then added to the book. These four were picked on 2026 by that earlier work, so their
+2026 numbers are in-sample; SNDK (listed Feb 2025) and CRWV (Mar 2025) have under two years of data.
+
+### 17.1 The rules alone, 2020–26 ($10k a trade)
+
+| Rule | Trades | Total | $/trade | Years + | Max drawdown | By year ($k) |
+| --- | --- | --- | --- | --- | --- | --- |
+| SNDK 09:35 drive (0.3 ADR stop) | 434 | +$12.7k | +$29 | 2/2 | −$9.3k | 2025 +1.3, 2026 +11.4 |
+| **SNDK 10:00 gap follow** (gap > 0.16 ADR, 09:30–10:00 same way, 0.3 ADR stop) | 143 | +$12.4k | **+$87** | 2/2 | −$2.7k | 2025 +1.0, 2026 +11.4 |
+| SNDK drive → 10:00 handover | 434 | +$17.2k | +$40 | 2/2 | −$8.9k | 2025 +2.3, 2026 +15.0 |
+| CRWV 09:35 drive (0.4 ADR trail) | 412 | +$6.6k | +$16 | 2/2 | −$4.4k | 2025 +1.5, 2026 +5.2 |
+| **CRWV 10:00 gap follow** | 138 | +$4.0k | +$29 | 2/2 | −$3.3k | 2025 +1.7, 2026 +2.3 |
+| CRWV drive → 10:00 handover | 412 | +$7.8k | +$19 | 2/2 | −$5.0k | 2025 +2.3, 2026 +5.5 |
+| MRNA gap-up open → close | 846 | +$20.4k | +$24 | 4/7 | −$6.8k | −5.9 +4.2 +5.8 −1.1 +1.6 −0.5 +16.4 |
+| **APP 09:45 QQQ agree long** (APP and QQQ both up since the open → buy, hold to close) | 451 | +$16.6k | +$37 | 6/6 | −$3.1k | +3.4 +1.7 +0.9 +3.6 +4.8 +2.3 (2021–26) |
+
+APP variants: with the mirror short +$16 a trade (5/6 years); with a 0.3 ADR stop +$16 (4/6); baselines at 09:45 — every
+day −$4, APP up +$14, QQQ up +$18. Requiring both is what lifts it.
+
+### 17.2 The APP rule on the other 50 tickers (`appq_report.py`)
+
+Unchanged on every other ticker studied (the 8 book tickers, SNDK / CRWV / MRNA / SPOT, the 39 S&P / Nasdaq top performers):
+**−$5.5 a trade on 22,178 trades, positive on 12 of 50.** Only SNDK (+$75, 2 years), MRNA (+$17) and MPWR (+$10) made
+anything; the book's own tickers −$12 a trade (QBTS −$95, RGTI −$50, ASTS −$39, BE −$17). It is APP's rule, not a
+general one. Kept in the book as an APP-specific rule (the study prefers ticker-specific rules; a rule that carries to
+other tickers is a bonus, not a requirement).
+
+### 17.3 A better MRNA rule for the book (`mrna_addon.py`)
+
+MRNA's gap-up rule adds money but doubles the book's drawdown and is mostly 2026. MRNA's two `pattern_persistence` pools
+(612 rules) were searched for rules positive in most years, then each candidate was added to the 11-rule book (8 + SNDK /
+CRWV gap follow + APP; max 3 a day):
+
+| MRNA rule | Alone: total / trades ($/trade) | Years + | Book total | Change | Book max drawdown | Months + |
+| --- | --- | --- | --- | --- | --- | --- |
+| Book without MRNA (11 rules) | | | +$97.3k | | −$3.6k | 54/82 |
+| **10:30 QQQ catch-up, MA-up days** | +$11.6k / 183 (**+$64**) | **6/7** | **+$107.3k** | **+$10.0k** | **−$3.6k** | **57/84** |
+| 10:30 QQQ catch-up, all days | +$12.6k / 436 (+$29) | 5/7 | +$106.0k | +$8.7k | −$3.9k | 60/84 |
+| 12:00 QQQ direction long, MA-up | +$9.3k / 388 (+$24) | 6/7 | +$106.2k | +$8.9k | −$3.6k | 53/84 |
+| 10:30 fade the move, MA-consolidation, stop | +$9.6k / 403 (+$24) | 6/7 | +$105.5k | +$8.2k | −$4.3k | 55/82 |
+| Gap-up open → close (earlier doc) | +$20.4k / 846 (+$24) | 4/7 | +$107.9k | +$10.6k | −$6.3k | 53/84 |
+
+- **MRNA default = 10:30 QQQ catch-up on MA-up days:** at 10:30, QQQ up since the open and MRNA down → buy MRNA, hold to
+  the close. By year 2020–26: +4.6k, +1.7k, +1.4k, +0.3k, +1.0k, −0.7k, +3.3k. MRNA was kept on the list because of its
+  2026 strength and fundamentals; this rule earns its place by adding to the book without adding drawdown.
+- **MRNA-specific:** unchanged on the other 48 tickers −$12 a trade, positive on 7.
+- **Found by search:** 1 of 612 rules; by chance ~38 would reach 6 of 7 positive years. Trades only on MA-up days, so it
+  goes quiet in an MRNA downtrend.
+
+## 18. The 12-rule book
+
+### 18.1 Building it (`top3_ext.py`, max 3 a day, fixed $10k a trade, 2020–26)
+
+| Version | Total | Change | Trades | Capped days | Max drawdown | Months + |
+| --- | --- | --- | --- | --- | --- | --- |
+| Base: 8 rules (section 14.4) | +$73.8k | | 740 | 11 | −$4.2k | 54/81 |
+| + SNDK / CRWV handover, MRNA gap-up, APP (earlier doc's rules) | +$96.1k | +$22.4k | 2,513 | 245 | −$6.3k | 52/84 |
+| + SNDK / CRWV gap follow, MRNA gap-up, APP | +$107.9k | +$34.1k | 2,179 | 101 | −$6.3k | 53/84 |
+| **+ SNDK / CRWV gap follow, APP (no MRNA)** | +$97.3k | +$23.5k | 1,398 | 59 | **−$3.6k** | 54/82 |
+| + SNDK / CRWV gap follow only | +$86.8k | +$13.0k | 979 | 35 | −$4.2k | 54/81 |
+| + APP only | +$84.6k | +$10.9k | 1,173 | 25 | −$3.4k | 54/82 |
+| + SNDK / CRWV handover only | +$82.3k | +$8.5k | 1,451 | 104 | −$7.5k | 53/81 |
+
+The handover / drive rules fire nearly every day and crowd the 3 slots (245 capped days); the 10:00 gap follow fires on
+~1 day in 4 and adds more. With 5 slots the "all four" version is +$132k, but the gap-follow + APP version is still the
+best ratio of P&L to drawdown (+$109k, −$3.6k).
+
+### 18.2 The default book: 12 rules, max 3 a day (`top3_book.py`)
+
+Rules and entry slots: 09:35 — BE gap fade, ALAB prior-big fade, ALAB weak-close buy, CRWD bounce, PLTR gap-down buy;
+09:45 — APP QQQ agree long; 10:00 — QBTS / RGTI / ASTS agree, SNDK / CRWV gap follow; 10:30 — MRNA QQQ catch-up. Earlier
+slots fill first; within a slot rules rank by their trailing $/trade.
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fixed $10k ($k) | +4.8 | +10.6 | +6.5 | +2.5 | +14.9 | +32.9 | +35.2 | **+107.3** |
+| Trades | 84 | 140 | 155 | 158 | 203 | 360 | 465 | 1,565 |
+
+- Max drawdown −$3.6k at fixed $10k; 57 of 84 months positive; 70 days had more than 3 signals.
+- 1/3 of equity a trade from $10k: $296.7k, max drawdown −12.4%. Full equity a trade: −38.2% drawdown (not usable).
+- By rule ($k / trades): BE +16.4 / 268, APP +12.0 / 437, ALAB prior-big +10.8 / 46, MRNA +10.0 / 167, SNDK +9.7 / 126,
+  RGTI +9.5 / 60, PLTR +8.9 / 88, ALAB weak-close +8.8 / 57, QBTS +7.4 / 62, CRWD +6.0 / 65, CRWV +4.0 / 105,
+  ASTS +3.7 / 84. Every rule positive inside the book.
+- **5 slots instead of 3:** ≈ +$121k at the same −$3.6k drawdown (only a few days use more than 3); the 3-slot book is the
+  default because it needs less capital.
+
+### 18.3 Caveats
+
+- **Hindsight.** Every ticker and rule was chosen on data that includes 2026; 2025–26 make 63% of the total. 2020–23
+  (+$24.4k) is the closest thing to out-of-sample, and even there the tickers were picked for being 2025–26 movers.
+- **Overlap with the market-crash risk of section 16.2:** CRWD bounce, PLTR gap-down buy, ALAB weak-close, BE's long side
+  and now MRNA catch-up are all buy-the-dip trades that would lose together in a fast sell-off.
+- The half-day stale-prior-close bug (12.3) and the 09:35 spread shortfall on ALAB (12.4) are not fixed in these numbers.
+- SNDK / CRWV rules have under 2 years of history; pause rules per 12.6 apply (promote / drop after 30 new trades).
+
+### 18.4 The book in % of the account, and after a 40% tax
+
+Fixed $10k a trade needs $30k (3 trades open at once). Compounded: each trade 1/3 or all of the account, from $10k.
+After tax: 40% of each year's profit paid from the account at year end (every year was positive), so each year's
+after-tax return is 60% of its pre-tax return. Numbers are the as-reported book (+$107.3k; the review in section 19
+cuts it to +$100.4k).
+
+| Year | Fixed: % of $30k | 1/3 acct | 1/3 acct after tax | Full acct | Full acct after tax |
+| --- | --- | --- | --- | --- | --- |
+| 2020 | +15.9% | +15.2% | +9.1% | +36.7% | +22.0% |
+| 2021 | +35.2% | +40.1% | +24.1% | +153.7% | +92.2% |
+| 2022 | +21.8% | +21.6% | +13.0% | +59.5% | +35.7% |
+| 2023 | +8.4% | +7.9% | +4.7% | +19.9% | +11.9% |
+| 2024 | +49.5% | +59.9% | +35.9% | +253.8% | +152.3% |
+| 2025 | +109.7% | +183.0% | +109.8% | +1,566% | +940% |
+| 2026 | +117.2% | +209.7% | +125.8% | +2,246% | +1,348% |
+| $10k → | +358% simple | $296.7k | **$103.2k** | $91.7M | ~$13.5M |
+| Per year | ≈ +51% | ≈ +62% | **≈ +40%** | | |
+| Max drawdown | −12.1% | −12.4% | ≈ −12.4% | −38.2% | ≈ −38% |
+
+The full-account column is not realistic (fills at that size, −38% drawdown). 2020–23 after tax at 1/3 of the account:
++4.7% to +24.1% a year.
+
+## 19. Review of the 12 rules: logic and execution (`review_facts.py`, `rule_review.py`, `book_fixes.py`)
+
+### 19.1 What each rule knows at entry
+
+| Rule | Entry | Needs at entry | Side | Exit |
+| --- | --- | --- | --- | --- |
+| BE gap fade | 09:35 | gap > 0.5 ADR vs the prior close | both | close |
+| PLTR gap-down buy | 09:35 | gap down > 0.5 ADR | long | close |
+| CRWD bounce | 09:35 | gap down > 0.5 ADR, first bar closed up | long | close |
+| ALAB prior-big fade | 09:35 | prior day open → close > 0.8 ADR; MA-down | both | close |
+| ALAB weak-close buy | 09:35 | prior close in the bottom 20% of its range; MA-down | long | close |
+| APP QQQ agree | 09:45 | APP and QQQ both up since the open | long | close |
+| QBTS / RGTI / ASTS agree | 10:00 | gap follow (gap > 0.16 ADR, 09:30–10:00 same way) and the 20-day trend agree | both | 0.3 ADR stop on a 5-min close, else close |
+| SNDK / CRWV gap follow | 10:00 | gap > 0.16 ADR, 09:30–10:00 the same way | both | 0.3 ADR stop, else close |
+| MRNA catch-up | 10:30 | QQQ up since the open, MRNA down; MA-up | long | close |
+
+No look-ahead: ADR, moving averages and the MA stage use prior days only; entry is the decision bar's close; stops are
+checked on 5-min closes after entry; the book fills 09:35 first, then 09:45, 10:00, 10:30, ranking only on earlier
+trades. The ideas are standard ones (gap fade, prior-day reversal, gap follow / momentum agree, buy weakness); APP's and
+MRNA's rules are the weakest (each works only on its own ticker; MRNA's was 1 of 612 tried), SNDK / CRWV have < 2 years.
+
+### 19.2 Execution
+
+- **Shorts:** 368 of 1,565 book trades (+$15.5k). Alpaca (checked 2026-12-21) lists all 11 tickers shortable and easy
+  to borrow. ~44 shorts (+$8.3k) are entered with the short-sale restriction on (price already ≥ 10% below the prior
+  close, or the restriction carried from the day before): placeable, but only above the bid, so slower, worse fills.
+- **Size:** $10k is small in all 12; the book needs $30k of buying power (margin for the shorts).
+- **Exits at the close:** market-on-close (deadlines 15:50 NYSE / 15:55 Nasdaq); the backtest uses the last 5-min bar's
+  close, which can differ slightly from the official close. Stops are 5-min-close stops, not resting stop orders.
+- **Costs:** ALAB's 09:35 spreads exceed the 15 bps charged (12.4).
+
+### 19.3 Two backtest problems, and the corrected book
+
+1. **ALAB's two rules are often the same trade.** On 21 days both fire as a 09:35 long held to the close (after a big
+   down day the close is usually weak too): the book held $20k of ALAB in 2 of its 3 slots. Merged into one trade.
+2. **Stale prior session (the half-day bug of 12.3).** The lab drops half-days and sessions with missing bars, so on 31
+   book trades (+$4.1k) the "prior day" is not the real previous session (wrong gap / prior-day move). APP's rule doesn't
+   use the prior close (its flags are harmless). Signals on those days dropped for the other rules.
+
+| Book | Total | Trades | Max drawdown | Months + | 1/3 acct from $10k |
+| --- | --- | --- | --- | --- | --- |
+| As reported | +$107.3k | 1,565 | −$3.6k | 57/84 | $296.7k |
+| ALAB doubles merged | +$104.9k | 1,552 | −$3.6k | 57/84 | $275.7k |
+| Stale signals dropped | +$102.8k | 1,545 | −$3.4k | 56/84 | $257.6k |
+| **Both (corrected)** | **+$100.4k** | 1,532 | **−$3.4k** | 56/84 | $239.4k |
+
+Corrected by year ($k): 2020 +3.3, 2021 +10.8, 2022 +6.5, 2023 +1.8, 2024 +13.9, 2025 +30.0, 2026 +34.2.
+(`book_fixes.py`: a first estimate that drops the signals; 19.4 fixes the cause.)
+
+### 19.4 The fix, in the lab and the book (2026-12-22)
+
+Changes in `ticker_switch_lab.py` (the lab every rule is built on) and `pattern_persistence.py`:
+
+- **Every session is cut at its real close** (`wave_strategy.session.session_close`: 13:00 on NYSE half-days). A third
+  bug turned up here: on half-days the bars after 13:00 are after-hours trades, and some half-days reached 78 bars and
+  were traded as full days with after-hours prices (QQQ 5, RGTI 4, MRNA 3, BE 1). Half-days now have ≤ 42 bars and are
+  never traded.
+- **Prior-session values come from a real-session daily series** (every session with bars, half-days included): prior
+  close, ADR, MA20 / MA50 / MA stage, the 20-day efficiency ratio, and the prior-day open / high / low / close used by
+  the prior-big fade and weak-close buy (with the ADR as known on that prior day). Trades still use only full 78-bar
+  sessions.
+- **Incomplete sessions** (under 90% of their bars, a data gap such as BE 2021-10-25 with 1 bar) stay in the daily
+  series as blanks, so the next session has no prior close and is skipped rather than given a wrong one.
+- **ALAB:** in `top3_book.py`, when the prior-big fade and the weak-close buy are the same trade (same 09:35 long to the
+  close), the book holds it once.
+
+Check (`check_pc.py`): the lab's prior close against the official previous close (Alpaca daily bars) on every traded
+session of the 11 tickers: median difference 2–6 bps; the remaining > 0.5% cases (0–3 a ticker, ASTS 11 in thin 2021)
+are the last 5-min trade vs the closing auction.
+
+Each rule alone, 2020–26, before → after ($10k a trade): QBTS agree +7.7k → +8.0k, RGTI +9.3k → +7.9k, ASTS +4.9k →
++4.0k, BE gap fade +17.2k → +17.4k, ALAB prior-big fade +10.8k → +10.8k, ALAB weak-close +8.8k → +9.2k, CRWD bounce +6.3k
+→ +5.3k, PLTR gap-down buy +9.7k → +9.3k, MRNA catch-up +11.6k → +12.1k, SNDK gap +12.4k → +12.5k, CRWV gap +4.0k → +3.8k,
+APP +16.6k → +16.6k. All still positive.
+
+**The fixed default book (`top3_book.py`, 12 rules, max 3 a day):**
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fixed $10k ($k) | +3.8 | +9.9 | +6.9 | +2.2 | +13.2 | +31.7 | +34.7 | **+102.4** |
+| Trades | 81 | 131 | 155 | 159 | 190 | 352 | 462 | 1,530 |
+
+Max drawdown −$3.4k; 58 of 84 months positive; 65 capped days; no ticker held twice on a day. 1/3 of equity from $10k:
+$255.9k (−11.8%); full equity −36.6%. By rule ($k / trades): BE +16.6 / 259, APP +14.3 / 439, ALAB prior-big +10.8 / 44,
+MRNA +10.8 / 166, SNDK +10.0 / 129, PLTR +8.4 / 84, QBTS +8.2 / 62, RGTI +7.6 / 56, CRWD +5.3 / 66, CRWV +5.1 / 106,
+ALAB weak-close +3.1 / 37, ASTS +2.2 / 82. Sections 12–18 show the book before this fix. The other 40 tickers' scan
+pickles (section 16) were built before the fix and were not rerun.
+
+## 20. The book against the wave strategy, and their daily correlation (`corr/wave_daily.py`, `corr/corr_check.py`)
+
+Wave strategy = the prod monthly process of Finding 46 in `wave_risk_reward_strategy_ticker_params_tunning.md`
+(switched ranking, top 5, fixed setups + gated drive short, overnight holds, $2k a trade, 10 slots = $20k, 5 bps),
+rebuilt with `monthly_process_walk_forward` (2020–25 match Finding 46 to the dollar; 2026 to 12-18). Book = the
+fixed book of 19.4 ($30k). Overnight wave trades are dated to the session they close in.
+
+### 20.1 Returns side by side (fixed size, not compounded, before tax)
+
+| Year | Wave: % of $20k (Finding 49, gated) | Book: % of $30k (as reported) |
+| --- | --- | --- |
+| 2020 | +7.3% | +15.9% |
+| 2021 | +9.2% | +35.2% |
+| 2022 | +36.2% | +21.8% |
+| 2023 | +18.5% | +8.4% |
+| 2024 | +44.8% | +49.5% |
+| 2025 | +24.5% | +109.7% |
+| 2026 | +56.3% | +117.2% |
+
+The book's lead is mostly hindsight (its tickers and rules were picked on 2025–26); the wave plan re-picks tickers
+monthly on a point-in-time universe and is out of sample in 2018, 2019, 2021 and 2024. In 2020–23 the two are about even.
+
+### 20.2 Correlation
+
+| | Daily | Days both traded | Weekly | Monthly |
+| --- | --- | --- | --- | --- |
+| Book vs wave | **+0.10** | +0.13 | +0.05 | +0.14 |
+| Book vs wave intraday trades | +0.16 | +0.20 | | |
+| Book vs wave overnight trades | −0.04 | −0.04 | | |
+| Book vs QQQ day % | +0.18 | | | |
+| Wave vs QQQ day % | +0.21 | | | |
+
+By year −0.14 (2020) to +0.33 (2022) (first run, on the 19.3 estimate). On the wave's 20 worst days the book made
++$2.6k; on the book's 20 worst the wave made $0; on QQQ's 20 worst days both lost (book −$2.4k, wave −$2.9k) — the
+shared market-crash risk.
+
+### 20.3 Both together ($50k = book $30k + wave $20k, fixed size)
+
+| | Total | Per year | Max drawdown | Daily Sharpe | Months + |
+| --- | --- | --- | --- | --- | --- |
+| Book ($30k) | +$102.4k | 49.6% | −$3.4k (−11.3%) | 2.22 | 58/84 |
+| Wave ($20k, 1×, no gate) | +$31.1k | 22.6% | −$3.3k (−16.4%) | 1.26 | 49/84 |
+| **Both ($50k)** | **+$133.5k** | **38.8%** | **−$4.3k (−8.6%)** | **2.45** | **62/84** |
+
+The two hardly move together, so running both lowers the drawdown below either alone and adds positive months; the
+return per dollar sits between the two. They share the market-crash days.
+
+## 21. Leverage on the fixed book
+
+The book holds nothing overnight, so leverage needs only intraday buying power (a margin account gives up to 4× intraday;
+no overnight margin, no margin interest). "3×" = each trade the whole account: on the 163 days with 3 signals, 3× the
+account is in the market 09:35 → close. Fixed book of 19.4, compounded from $10k, 2020-01-02 .. 2026-12-18.
+
+| Sizing | End | Per year | Max drawdown | Worst day | After 40% tax: end | After tax: max drawdown* |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1× (1/3 of the account a trade) | $256k | +59% | −11.8% | ≈ −10% | $93k | −28.7% |
+| 2× (2/3 a trade) | $4.7M | +141% | −24.1% | ≈ −19% | $1.0M | −38.6% |
+| 3× (whole account a trade) | $64.5M | +250% | −36.6% | −28.6% | $10.2M | −45.7% |
+
+\*The after-tax drawdown counts each year-end tax payment as a fall in the account.
+
+3× by year: 2020 +26%, 2021 +145%, 2022 +65%, 2023 +16%, 2024 +209%, 2025 +1,443%, 2026 +2,203%. Not compounded
+(fixed $10k trades on a $10k account, 3× on 3-trade days): +1,024% (+$102.4k), max drawdown −21% of the peak (−17.7% in
+2020).
+
+- **One day can take over a quarter of the account at 3×:** 2020-07-15, all three trades lost (−28.6%); next worst −15.8%.
+- **The compounded figures are not reachable:** by 2025 a 3× trade is over $1M, more than ALAB, QBTS or RGTI take at
+  09:35 at a 15 bps cost; results flatten once trades are large.
+- **Hindsight is multiplied too.** A fast sell-off like Feb–Apr 2020 hits the buy-the-dip rules together.
+- **Suggested:** 2× (−24% drawdown), or 3× with a cap on each trade's size (e.g. $50k–100k).

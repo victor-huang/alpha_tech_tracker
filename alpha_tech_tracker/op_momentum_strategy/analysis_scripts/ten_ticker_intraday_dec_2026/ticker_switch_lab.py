@@ -22,6 +22,7 @@ sys.path.insert(0, REPO + "/alpha_tech_tracker/op_momentum_strategy/analysis_scr
 from alpaca.data.enums import DataFeed  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import fetch_bars  # noqa: E402
 import sndk_patterns as sp  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import session_close  # noqa: E402
 
 args = sys.argv[1:]
 TICKER = args[0].upper()
@@ -35,17 +36,34 @@ PER = ["2022", "2023", "2024", "2025H1", "2025H2", "2026H1", "2026H2"]
 TB = {"10:00": 5, "10:30": 11, "11:00": 17, "12:00": 29, "13:00": 41, "14:00": 53, "15:00": 65}
 
 
-def load(t):
+def load(t, full_only=True):
     parts = [fetch_bars([t], date(2019, 10, 1), date(2024, 12, 31), source="alpaca", feed=DataFeed.SIP),
              fetch_bars([t], date(2024, 11, 1), END, source="alpaca", feed=DataFeed.SIP)]
     df = pd.concat([p[t] for p in parts if t in p and p[t] is not None and len(p[t])])
     df = df[~df.index.duplicated()].sort_index()
     df = df[(df.index.time >= time(9, 30)) & (df.index.time < time(16, 0))].copy()
+    # cut each session at its real close: on NYSE half-days (13:00) the bars after it are after-hours trades, and
+    # with them a half-day could reach 78 bars and be traded as a full day with after-hours prices
+    closes = {d: session_close(d) for d in set(df.index.date)}
+    df = df[[t < closes[d] for d, t in zip(df.index.date, df.index.time)]]
     for day_, ratio in sp.SPLITS.get(t, []):
         pre = df.index.date < date.fromisoformat(day_)
         df.loc[pre, ["Open", "High", "Low", "Close"]] /= ratio
         df.loc[pre, "Volume"] *= ratio
-    return {pd.Timestamp(d): x for d, x in df.groupby(df.index.date) if len(x) == 78}
+    if full_only:
+        return {pd.Timestamp(d): x for d, x in df.groupby(df.index.date) if len(x) == 78}
+    return {pd.Timestamp(d): x for d, x in df.groupby(df.index.date)}  # every session (half-days, short ones too)
+
+
+def daily(sessions):
+    """Real-session daily bars (every session with bars, half-days included) -> DataFrame open/high/low/close by day.
+    A session with under 90% of its expected bars (a data gap, e.g. 1 bar) is kept as a row of NaN, so the next
+    session gets no prior close (and is skipped) instead of a wrong one."""
+    def expected(d):
+        return 42 if session_close(d.date()) < time(16, 0) else 78
+    rows = {d: (x.Open.values[0], x.High.max(), x.Low.min(), x.Close.values[-1]) if len(x) >= 0.9 * expected(d)
+            else (np.nan,) * 4 for d, x in sessions.items()}
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["open", "high", "low", "close"]).sort_index()
 
 
 def per(d):
@@ -53,26 +71,41 @@ def per(d):
 
 
 def build():
-    g, q = load(TICKER), load("QQQ")
+    allg = load(TICKER, full_only=False)
+    g = {d: x for d, x in allg.items() if len(x) == 78}
+    q = load("QQQ")
     days = [d for d in sorted(g) if d in q]
+    # prior-session values from the real daily series (half-days and short sessions included), so the prior close,
+    # ADR, moving averages and prior-day features never skip a session the lab does not trade
+    dly = daily(allg)
+    drng = dly.high - dly.low
+    dadr = drng.rolling(20).mean().shift(1)                 # known before the session's open
+    dpc = dly.close.shift(1)
+    dma20 = dly.close.rolling(20).mean().shift(1)
+    dma50 = dly.close.rolling(50).mean().shift(1)
+    dma50s = dma50 - dma50.shift(10)
+    der20 = (dly.close.shift(1) - dly.close.shift(21)) / dly.close.diff().abs().rolling(20).sum().shift(1)
+    prev = dly.shift(1)                                     # the previous real session's open / high / low / close
+    padr = dadr.shift(1)                                    # the ADR as known on that previous session
     O = np.array([g[d].Open.values for d in days]); H = np.array([g[d].High.values for d in days])
     L = np.array([g[d].Low.values for d in days]); C = np.array([g[d].Close.values for d in days])
     V = np.array([g[d].Volume.values for d in days])
     QO = np.array([q[d].Open.values[0] for d in days]); QC = np.array([q[d].Close.values for d in days])
-    rng = H.max(1) - L.min(1)
-    adr = pd.Series(rng).rolling(20).mean().shift(1).values
-    pc = np.r_[np.nan, C[:-1, 77]]
+    D = pd.DatetimeIndex(days)
+    adr = dadr.reindex(D).values
+    pc = dpc.reindex(D).values
     v30 = V[:, :6].sum(1); v30r = v30 / pd.Series(v30).rolling(20).mean().shift(1).values
-    ma20 = pd.Series(C[:, 77]).rolling(20).mean().shift(1).values
+    ma20 = dma20.reindex(D).values
     keep = ~np.isnan(adr) & ~np.isnan(v30r) & ~np.isnan(pc) & ~np.isnan(ma20)
     # stock stage before the open, from daily closes up to the prior session (all sessions, before the price filter)
-    cs = pd.Series(C[:, 77])
-    ma50 = cs.rolling(50).mean().shift(1).values
-    ma50s = ma50 - np.r_[np.full(10, np.nan), ma50[:-10]]
+    ma50 = dma50.reindex(D).values
+    ma50s = dma50s.reindex(D).values
     with np.errstate(invalid="ignore"):
         st_ma = np.where((pc > ma50) & (ma20 > ma50) & (ma50s > 0), 1, np.where((pc < ma50) & (ma20 < ma50) & (ma50s < 0), -1, 0))
-        er20 = ((cs.shift(1) - cs.shift(21)) / cs.diff().abs().rolling(20).sum().shift(1)).values
+        er20 = der20.reindex(D).values
         st_er = np.where(er20 >= 0.35, 1, np.where(er20 <= -0.35, -1, 0))
+    pO, pH, pL, pC = (prev[c].reindex(D).values for c in ("open", "high", "low", "close"))
+    pA = padr.reindex(D).values
     keep &= np.array([d >= pd.Timestamp(START) for d in days])
     raw = np.ones(len(days))  # undo split adjustment: prices before a split were divided by its ratio
     for day_, ratio in sp.SPLITS.get(TICKER, []):
@@ -83,6 +116,7 @@ def build():
     days = [days[i] for i in ix]
     O, H, L, C, V, QO, QC = O[ix], H[ix], L[ix], C[ix], V[ix], QO[ix], QC[ix]
     adr, pc, v30r, ma20 = adr[ix], pc[ix], v30r[ix], ma20[ix]
+    pO, pH, pL, pC, pA = pO[ix], pH[ix], pL[ix], pC[ix], pA[ix]
     st_ma, st_er, er20 = st_ma[ix], st_er[ix], er20[ix]
     n = len(days)
     o0 = O[:, 0]
@@ -170,7 +204,8 @@ def build():
         var[name + "/c"] = (B, S, np.full(n, 77))
         var[name + "/s"] = (B, S, E)
     global RAW  # the session arrays, for scripts that add their own patterns
-    RAW = dict(O=O, H=H, L=L, V=V, vw=vw, adr=adr, pc=pc, ma20=ma20, QO=QO, QC=QC)
+    RAW = dict(O=O, H=H, L=L, V=V, vw=vw, adr=adr, pc=pc, ma20=ma20, QO=QO, QC=QC,
+               pO=pO, pH=pH, pL=pL, pC=pC, pA=pA)  # previous real session's OHLC and its ADR
     return f, C, var
 
 
