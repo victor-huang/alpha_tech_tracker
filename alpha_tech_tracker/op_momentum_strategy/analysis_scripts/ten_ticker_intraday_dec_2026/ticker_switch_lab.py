@@ -22,6 +22,9 @@ sys.path.insert(0, REPO + "/alpha_tech_tracker/op_momentum_strategy/analysis_scr
 from alpaca.data.enums import DataFeed  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import fetch_bars  # noqa: E402
 import sndk_patterns as sp  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import (  # noqa: E402
+    context_table, daily_bars as daily,
+)
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import session_close  # noqa: E402
 
 args = sys.argv[1:]
@@ -55,17 +58,6 @@ def load(t, full_only=True):
     return {pd.Timestamp(d): x for d, x in df.groupby(df.index.date)}  # every session (half-days, short ones too)
 
 
-def daily(sessions):
-    """Real-session daily bars (every session with bars, half-days included) -> DataFrame open/high/low/close by day.
-    A session with under 90% of its expected bars (a data gap, e.g. 1 bar) is kept as a row of NaN, so the next
-    session gets no prior close (and is skipped) instead of a wrong one."""
-    def expected(d):
-        return 42 if session_close(d.date()) < time(16, 0) else 78
-    rows = {d: (x.Open.values[0], x.High.max(), x.Low.min(), x.Close.values[-1]) if len(x) >= 0.9 * expected(d)
-            else (np.nan,) * 4 for d, x in sessions.items()}
-    return pd.DataFrame.from_dict(rows, orient="index", columns=["open", "high", "low", "close"]).sort_index()
-
-
 def per(d):
     return f"{d.year}{'H1' if d.month <= 6 else 'H2'}" if d.year >= 2025 else str(d.year)
 
@@ -77,35 +69,25 @@ def build():
     days = [d for d in sorted(g) if d in q]
     # prior-session values from the real daily series (half-days and short sessions included), so the prior close,
     # ADR, moving averages and prior-day features never skip a session the lab does not trade
-    dly = daily(allg)
-    drng = dly.high - dly.low
-    dadr = drng.rolling(20).mean().shift(1)                 # known before the session's open
-    dpc = dly.close.shift(1)
-    dma20 = dly.close.rolling(20).mean().shift(1)
-    dma50 = dly.close.rolling(50).mean().shift(1)
-    dma50s = dma50 - dma50.shift(10)
-    der20 = (dly.close.shift(1) - dly.close.shift(21)) / dly.close.diff().abs().rolling(20).sum().shift(1)
-    prev = dly.shift(1)                                     # the previous real session's open / high / low / close
-    padr = dadr.shift(1)                                    # the ADR as known on that previous session
+    known = context_table(daily(allg))
     O = np.array([g[d].Open.values for d in days]); H = np.array([g[d].High.values for d in days])
     L = np.array([g[d].Low.values for d in days]); C = np.array([g[d].Close.values for d in days])
     V = np.array([g[d].Volume.values for d in days])
     QO = np.array([q[d].Open.values[0] for d in days]); QC = np.array([q[d].Close.values for d in days])
     D = pd.DatetimeIndex(days)
-    adr = dadr.reindex(D).values
-    pc = dpc.reindex(D).values
+    known = known.reindex(D)
+    adr = known.adr.values
+    pc = known.prior_close.values
     v30 = V[:, :6].sum(1); v30r = v30 / pd.Series(v30).rolling(20).mean().shift(1).values
-    ma20 = dma20.reindex(D).values
+    ma20 = known.ma20.values
     keep = ~np.isnan(adr) & ~np.isnan(v30r) & ~np.isnan(pc) & ~np.isnan(ma20)
     # stock stage before the open, from daily closes up to the prior session (all sessions, before the price filter)
-    ma50 = dma50.reindex(D).values
-    ma50s = dma50s.reindex(D).values
+    st_ma = known.stage.values
+    er20 = known.efficiency20.values
     with np.errstate(invalid="ignore"):
-        st_ma = np.where((pc > ma50) & (ma20 > ma50) & (ma50s > 0), 1, np.where((pc < ma50) & (ma20 < ma50) & (ma50s < 0), -1, 0))
-        er20 = der20.reindex(D).values
         st_er = np.where(er20 >= 0.35, 1, np.where(er20 <= -0.35, -1, 0))
-    pO, pH, pL, pC = (prev[c].reindex(D).values for c in ("open", "high", "low", "close"))
-    pA = padr.reindex(D).values
+    pO, pH, pL, pC = (known["prior_" + c].values for c in ("open", "high", "low", "close"))
+    pA = known.prior_adr.values
     keep &= np.array([d >= pd.Timestamp(START) for d in days])
     raw = np.ones(len(days))  # undo split adjustment: prices before a split were divided by its ratio
     for day_, ratio in sp.SPLITS.get(TICKER, []):
