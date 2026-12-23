@@ -23,7 +23,7 @@ from .config import (
 )
 from .models import ActivePosition, ReentryWatcher, _D, _stock_bid_ask, apply_slippage
 from .order_executor import place_option_order_in_tranches, place_stock_market_order, place_stock_order
-from .order_submit import OrderUnresolvedError
+from .order_submit import is_market_order
 from .replay import _now_et, is_replay_mode
 
 # Imported lazily to avoid circular imports — OptionPriceMonitor imports from contract_selector
@@ -257,6 +257,8 @@ class PositionMonitor:
                 self._close_option_position(pos, reason, exit_stock_price_override=override)
             if self._close_callback:
                 self._close_callback(pos)
+
+        self._follow_pending_exits(ticker)
 
         # Retry any positions whose close order failed on a previous bar.
         # _close_callback is NOT re-invoked — capital was already returned on first close.
@@ -856,9 +858,10 @@ class PositionMonitor:
                 logger.error("PARTIAL CLOSE %s: %d of %d shares filled", pos.ticker, sold, pos.shares)
                 if order.get("still_working"):
                     pos.exit_fill_pending = True
-                    pos.exit_partial_qty = sold
-                    avg_sold = order.get("avg_fill_price")
-                    pos.exit_partial_price = _D(str(avg_sold)) if sold and avg_sold else None
+                    # what the orders before the working one sold; its own fills are read when it has ended
+                    pos.exit_partial_qty = order.get("earlier_filled_qty", sold)
+                    earlier = order.get("earlier_fill_price", order.get("avg_fill_price"))
+                    pos.exit_partial_price = _D(str(earlier)) if pos.exit_partial_qty and earlier else None
                     _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, order "
                             f"{pos.exit_order_id} still working at the broker — check that it fills")
                 else:
@@ -875,7 +878,7 @@ class PositionMonitor:
             self._poll_exit_fill_price(pos)
         except Exception as exc:
             logger.exception("Failed to place stock close order for %s", pos.ticker)
-            pos.unresolved_order_id = exc.client_order_id if isinstance(exc, OrderUnresolvedError) else None
+            pos.unresolved_order_id = getattr(exc, "client_order_id", None)
             if not pos.close_order_reconciled:
                 pos.close_order_failed = True
             _notify(f"CLOSE FAILED {pos.ticker} x{pos.shares} shares reason={reason} — close manually")
@@ -1163,6 +1166,7 @@ class PositionMonitor:
             if self._close_callback:
                 self._close_callback(pos)
 
+        self._follow_pending_exits()
         stuck = []
         with self._lock:
             for pos in self._positions:
@@ -1180,6 +1184,46 @@ class PositionMonitor:
                 self._close_stock_position(pos, "end_of_day")
             else:
                 self._close_option_position(pos, "end_of_day")
+
+    def has_unfinished_closes(self) -> bool:
+        """Something is still open, still being sold or failed to sell: close_all() has work left."""
+        with self._lock:
+            return any(
+                not pos.is_closed or pos.exit_fill_pending
+                or (pos.close_order_failed and not pos.close_order_reconciled)
+                for pos in self._positions
+            )
+
+    def _follow_pending_exits(self, ticker: Optional[str] = None):
+        """Stock exits whose last order was left working at the broker: filled → the P&L gets the real price; ended
+        short → a failed close, which the caller retries. A limit order is cancelled, it may never fill."""
+        if self._mock_trade_execution or is_replay_mode():
+            return
+        with self._lock:
+            pending = [p for p in self._positions if p.exit_fill_pending and ticker in (None, p.ticker)]
+        for pos in pending:
+            had_price = pos.exit_fill_price is not None
+            try:
+                outcome = self.settle_pending_exit(pos)
+                if outcome is None and self._cancel_resting_exit(pos):
+                    outcome = self.settle_pending_exit(pos)
+                if outcome == EXIT_FILLED:
+                    _notify(f"LATE FILL {pos.ticker} x{pos.shares} @ ${float(pos.exit_fill_price):.2f}")
+                    if self._exit_retry_callback and not had_price:
+                        self._exit_retry_callback(pos)
+            except Exception:  # must not keep the other positions from closing
+                logger.exception("Could not follow the working exit %s of %s", pos.exit_order_id, pos.ticker)
+
+    def _cancel_resting_exit(self, pos: ActivePosition) -> bool:
+        try:
+            if is_market_order(self._client.order_status(pos.exit_order_id)):
+                return False
+            self._client.cancel_order(pos.exit_order_id)
+        except Exception:
+            logger.warning("Could not cancel the working exit %s of %s", pos.exit_order_id, pos.ticker, exc_info=True)
+            return False
+        time.sleep(1)
+        return True
 
     def start_reconciliation_thread(self):
         """Start the background thread that reconciles stuck positions against the broker.

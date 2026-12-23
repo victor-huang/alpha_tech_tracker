@@ -33,10 +33,10 @@ _TS_STATUS_MAP = {
     "FPR": "open",
     "UCN": "open",
     "LAT": "open",
-    "OUT": "open",
     "PLA": "open",
     "FLL": "filled",
-    "FLP": "filled",
+    "FLP": "canceled",  # partly filled, the rest is out
+    "OUT": "canceled",
     "CAN": "canceled",
     "REJ": "canceled",
     "TSC": "canceled",
@@ -376,6 +376,7 @@ class TradeStationAPIClient(ExecutionClient):
             "filled_qty": filled_qty,
             "side": leg.get("BuyOrSell", raw.get("Type", "")),
             "type": raw.get("Duration", "DAY"),
+            "order_type": raw.get("OrderType"),
             "status": _TS_STATUS_MAP.get(status_code, "open"),
             "limit_price": float(raw["LimitPrice"]) if raw.get("LimitPrice") else None,
             "filled_avg_price": float(filled_price_raw) if filled_price_raw else None,
@@ -819,7 +820,7 @@ class TradeStationAPIClient(ExecutionClient):
             if str(order.get("OrderID", "")) == str(order_id):
                 return self._normalize_order(order, order_id)
 
-        logger.warning("Order %s not found in today's orders — treating as open", order_id)
+        logger.warning("Order %s not found in today's orders — status unknown", order_id)
         return {
             "order_id": order_id,
             "symbol": "",
@@ -827,7 +828,7 @@ class TradeStationAPIClient(ExecutionClient):
             "filled_qty": 0.0,
             "side": "",
             "type": "",
-            "status": "open",
+            "status": "unknown",
             "limit_price": None,
             "filled_avg_price": None,
             "submitted_at": None,

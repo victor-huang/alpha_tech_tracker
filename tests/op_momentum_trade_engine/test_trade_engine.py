@@ -18,6 +18,7 @@ from alpha_tech_tracker.op_momentum_strategy.models import ReentryWatcher
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine import (
     _build_contract_selector,
 )
+from alpha_tech_tracker.op_momentum_strategy.position_monitor import PositionMonitor
 from alpha_tech_tracker.op_momentum_strategy.trade_engine import (
     OpMomentumTradeEngine,
     TickerSelector,
@@ -25,6 +26,7 @@ from alpha_tech_tracker.op_momentum_strategy.trade_engine import (
 )
 
 from conftest import _D, _make_active_position, _make_alpaca_client
+from test_position_monitor import _make_stock_position
 
 ET = pytz.timezone("America/New_York")
 
@@ -3491,7 +3493,17 @@ class TestMonitorLoop:
         engine = OpMomentumTradeEngine(alpaca_client=client, mock_trade_execution=True)
         engine._monitor = Mock()
         engine._monitor._positions = []
+        engine._monitor.has_unfinished_closes.return_value = False
         return engine
+
+    def test_unfinished_closes_are_tried_again_until_the_market_closes(self):
+        engine = self._make_engine()
+        engine._monitor.has_unfinished_closes.return_value = True
+        clock = [(15, 55), (15, 55), (15, 59), (16, 0), (16, 5)]
+
+        self._run_loop(engine, [datetime(2026, 4, 9, h, m) for h, m in clock], None)
+
+        assert engine._monitor.close_all.call_count == 3  # 15:55 twice (the close and its first repeat) and 15:59
 
     def test_close_all_called_once_at_eod_time(self):
         engine = self._make_engine()
@@ -5758,12 +5770,45 @@ class TestEntryMissedNotification:
         with patch(_COMPUTE_STOCK_PATH, return_value=(10, _D("100.00"))), \
              patch(_PLACE_STOCK_ORDER_PATH, return_value=order), \
              patch(_POLL_ENTRY_FILL_PATH, return_value=(None, None)), \
+             patch.object(engine, "_follow_entry") as follow, \
              patch(_NOTIFY_PATH) as mock_notify:
             engine._enter_position(_make_signal_event("NVDA"), rank=0)
 
         messages = [call[0][0] for call in mock_notify.call_args_list]
         assert any("ENTRY UNCONFIRMED NVDA" in m and "stk-1" in m for m in messages)
         assert not any("ENTRY MISSED" in m for m in messages)
+        assert follow.call_args[0][1:] == (order, False)
+
+    @pytest.mark.parametrize("client_order_id,followed", [("c1", True), (None, False)])
+    def test_stock_entry_whose_placement_answer_was_lost_is_followed(self, client_order_id, followed):
+        engine = self._make_live_engine(trade_type="stock")
+        error = ConnectionError("lost")
+        if client_order_id:
+            error.client_order_id = client_order_id
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(10, _D("100.00"))), \
+             patch(_PLACE_STOCK_ORDER_PATH, side_effect=error), \
+             patch.object(engine, "_follow_entry") as follow, \
+             patch(_NOTIFY_PATH):
+            assert engine._enter_position(_make_signal_event("NVDA"), rank=0) is False
+
+        assert follow.called is followed
+        if followed:
+            assert follow.call_args[0][1]["unresolved_client_order_id"] == "c1"
+
+    def test_a_partly_filled_entry_still_working_is_tracked_and_followed(self):
+        engine = self._make_live_engine(trade_type="stock")
+        order = {"order_id": "stk-1", "total_filled_qty": 4, "still_working": True}
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(10, _D("100.00"))), \
+             patch(_PLACE_STOCK_ORDER_PATH, return_value=order), \
+             patch(_POLL_ENTRY_FILL_PATH, return_value=(_D("100"), 4)), \
+             patch.object(engine, "_follow_entry") as follow, \
+             patch(_NOTIFY_PATH):
+            assert engine._enter_position(_make_signal_event("NVDA"), rank=0) is True
+
+        assert engine._monitor.add_position.call_args[0][0].shares == 4
+        assert follow.call_args[0][1:] == (order, True)
 
     def test_stock_entry_missed_sends_notify(self):
         engine = self._make_live_engine(trade_type="stock")
@@ -6056,3 +6101,58 @@ class TestWinRateTickerSelectorFetchWindows:
         # Verify the internal fetch used the 90-day window, not the short window
         expected_start = today - timedelta(days=90 + 5)
         assert mock_fb.call_args[0][1] == expected_start
+
+
+class TestFollowEntry:
+    """An entry order whose fate was open when the entry gave up."""
+
+    def _follow(self, statuses, tracked=False, order=None, closed=False, found=None):
+        client = _make_alpaca_client()
+        client.order_status.side_effect = statuses
+        client.find_order.side_effect = found
+        engine = OpMomentumTradeEngine(alpaca_client=client, mock_trade_execution=False)
+        engine._monitor = PositionMonitor(client, Mock())
+        engine._window_state = {"M1": {"open_position_count": 0}}
+        pos = _make_stock_position(signal="BULLISH", shares=100 if not tracked else 40)
+        pos.window_label, pos.is_closed = "M1", closed
+        if tracked:
+            engine._monitor.add_position(pos)
+        module = "alpha_tech_tracker.op_momentum_strategy.trade_engine."
+        now = ET.localize(datetime(2026, 4, 9, 10, 0))
+        with patch(module + "_now_et", return_value=now), patch(module + "time.sleep"), \
+             patch(module + "_save_session"), patch(module + "_notify") as notify:
+            engine._follow_entry(pos, order or {"order_id": "o1", "earlier_filled_qty": 0}, tracked)
+        return engine, client, pos, [c[0][0] for c in notify.call_args_list]
+
+    def test_a_late_fill_becomes_a_position(self):
+        filled = {"status": "canceled", "filled_qty": 30.0, "filled_avg_price": 99.5}
+        engine, client, pos, notes = self._follow([ConnectionError("down"), {"status": "new"}, filled])
+
+        client.cancel_order.assert_called_once_with("o1")
+        assert engine._monitor.get_all_positions() == [pos]
+        assert (pos.shares, pos.entry_order_id, pos.entry_fill_price) == (30, "o1", _D("99.5"))
+        assert engine._window_state["M1"]["open_position_count"] == 1
+        assert "LATE ENTRY FILL" in notes[-1]
+
+    def test_an_order_that_ended_unfilled_leaves_nothing(self):
+        engine, _, _, notes = self._follow([{"status": "canceled", "filled_qty": 0}])
+        assert engine._monitor.get_all_positions() == [] and notes == []
+
+    def test_an_order_known_only_by_the_clients_id_is_looked_up(self):
+        order = {"order_id": "", "unresolved_client_order_id": "c1"}
+        filled = {"status": "filled", "filled_qty": 100, "filled_avg_price": 99.5}
+        engine, client, pos, _ = self._follow([filled], order=order, found=[None, {"order_id": "o9"}])
+        client.find_order.assert_called_with("c1")
+        assert (pos.shares, pos.entry_order_id) == (100, "o9")
+
+    def test_an_order_that_never_arrived_is_given_up(self):
+        order = {"order_id": "", "unresolved_client_order_id": "c1"}
+        engine, _, _, notes = self._follow([], order=order, found=lambda _: None)
+        assert engine._monitor.get_all_positions() == [] and "ENTRY MISSED" in notes[-1]
+
+    @pytest.mark.parametrize("closed,shares", [(False, 100), (True, 40)])
+    def test_late_shares_of_a_tracked_entry_are_added_while_it_is_open(self, closed, shares):
+        # 40 tracked: 10 from an earlier order, 30 seen of this one, which ends with 90
+        order = {"order_id": "o1", "earlier_filled_qty": 10}
+        _, _, pos, notes = self._follow([{"status": "filled", "filled_qty": 90}], True, order, closed)
+        assert pos.shares == shares and len(notes) == 1 and ("not tracked" in notes[0]) is closed

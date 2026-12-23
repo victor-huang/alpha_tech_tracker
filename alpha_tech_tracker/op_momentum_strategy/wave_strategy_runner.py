@@ -420,17 +420,21 @@ class WaveStrategyRunner:
         """The entry order (an order thread when parallel); the position is added, and the reservation dropped, in
         one locked step, so the slots are never counted twice or not at all."""
         trade = intent.trade
-        order = fill = None
+        order = fill = unresolved = None
         try:
             options = self._overnight_order_options(market_fallback=False) if overnight else {}
             order = place_stock_order(self.client, trade.ticker, shares, action, signal_price=float(price), **options)
             filled = int(order.get("total_filled_qty", shares))
             if filled > 0:
                 fill = self._fill_price(order) or price
-        except Exception:
+        except Exception as exc:
             logger.exception("WAVE %s order failed for %s", action, trade.ticker)
+            unresolved = getattr(exc, "client_order_id", None)
         with self.lock:
             self.reserved.pop(key, None)
+            if unresolved or (order is not None and order.get("still_working")):
+                self._system_alert(f"ENTRY UNCONFIRMED {trade.ticker} | {trade.setup} | {action} x{shares}: more may "
+                                   f"fill than the engine tracks; check the broker")
             if order is None:
                 self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action} x{shares}")
                 return
@@ -703,6 +707,8 @@ class WaveStrategyRunner:
                     self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: {MAX_CLOSE_RETRIES} retries "
                                        f"failed, the end of the session tries a market order; close manually now")
                 continue
+            if self.now().time() >= self.strategy.close_time:  # the closes before this one can take minutes
+                return
             pos.close_retry_count += 1
             try:
                 self.position_monitor._close_stock_position(pos, END_OF_DAY if final else pos.exit_reason)

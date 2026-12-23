@@ -312,8 +312,21 @@ requests had no timeout. Found with stub brokers; no real order is known to have
 **Fix:** `order_submit.py` gives each order an ID before it is sent (Alpaca `client_order_id`, TradeStation
 `OrderConfirmID`) and, after an error, asks the broker for that order (`find_order`) before anything else goes out: found →
 carry on with it, not found → send again with the same ID, no answer → alert and no new order. A status that can't be read
-is asked for again (entries about 5 minutes, exits 30 seconds) and is never a fill; it ends in an `ORDER STATUS UNKNOWN`
-alert. An unresolved close is looked up before its retry sends anything. Shares filled before a refusal are kept.
+is asked for again (entries 90 seconds, exits 30 seconds, at least twice) and is never a fill. An unresolved close is looked up before its retry sends anything. Shares filled before a refusal are kept.
 Refusals for held shares or missing locates no longer read "insufficient funds" (`OrderRefusedError`).
 
-**Still to try with test accounts:** how each broker answers a repeated ID, and TradeStation's spelling of the field.
+**Second round, same day (review before the deploy, all with stub brokers):**
+- The end-of-day close took whatever order the lookup found for the close: a resting limit, a partly filled or a rejected
+  order. It now cancels an earlier limit order, credits only real fills, and sends the rest once more.
+- An order whose status stayed unreadable was left alone. It is now cancelled, and the next order waits until the broker
+  says it has ended. What is still open after that is followed: exits on every bar and until the market closes
+  (`_follow_pending_exits`), entries in the background (`_follow_entry`), which takes over shares that fill late.
+- An order not found after a lost answer kept no ID; it could arrive later and be doubled. The ID now stays with the error.
+- TradeStation: `FLP` (partly filled, rest out) counted as filled and `OUT` as open; an accepted cancel counted as done while
+  the order was still open; an order missing from the list counted as open. The next order now waits for the end.
+- Fills of an exit left working were counted twice when it ended short.
+
+**Left open:** the wave engine only alerts an unconfirmed entry (`ENTRY UNCONFIRMED`), it doesn't take it over; the ID of an
+unresolved close is lost over a restart.
+
+**Still to try with test accounts:** the end states TradeStation really sends, how each broker answers a repeated ID, and TradeStation's spelling of the field.

@@ -59,7 +59,7 @@ from .contract_selector import MockContractSelector, ITMOptionContractSelector, 
 from .models import ActivePosition, ReentryWatcher, SignalEvent, WindowConfig, _D, _stock_bid_ask, apply_slippage
 from .option_price_monitor import OptionPriceMonitor
 from .order_executor import place_option_order_in_tranches, place_stock_order
-from .position_monitor import PositionMonitor
+from .position_monitor import ENDED_ORDER_STATUSES, PositionMonitor
 from .position_sizer import InsufficientBuyingPowerError, InsufficientSlotBudgetError, PositionSizer
 from .replay import BarReplayDriver, LiveBarsSource, _now_et, is_replay_mode, set_replay_clock, clear_replay_clock
 from .session_state import save as _save_session, load as _load_session, load_metadata as _load_session_metadata, delete as _delete_session
@@ -77,6 +77,8 @@ from .selectors import (  # noqa: F401  — re-exported; imported from here by t
 
 logger = logging.getLogger(__name__)
 
+_ENTRY_FOLLOW_SECONDS = 10  # between two looks at an entry order whose fate is open
+_ENTRY_FOLLOW_NOT_FOUND = 30  # looks without the order in the broker's list before it counts as never placed
 _PREMARKET_WAIT_TIME = "09:20"  # ET — wake up this early before session open
 
 ET = pytz.timezone("America/New_York")
@@ -507,9 +509,13 @@ class OpMomentumTradeEngine:
                     signal_price=float(event.stock_price),
                     feed=self._alpaca_feed,
                 )
-        except Exception:
+        except Exception as exc:
             logger.exception("Failed to place stock entry order for %s", event.ticker)
-            return False
+            unresolved = getattr(exc, "client_order_id", None)
+            if unresolved is None:
+                return False
+            order = {"order_id": "", "total_filled_qty": 0, "still_working": True,
+                     "unresolved_client_order_id": unresolved}
 
         sim_entry_mid = (
             order.get("simulated_fill_mid") if self._mock_trade_execution else None
@@ -569,7 +575,9 @@ class OpMomentumTradeEngine:
             ),
         )
         if not self._mock_trade_execution:
-            fill_price, polled_qty = self._poll_entry_fill(order.get("order_id", ""))
+            fill_price, polled_qty = None, None
+            if order.get("order_id"):
+                fill_price, polled_qty = self._poll_entry_fill(order["order_id"])
             pos.entry_fill_price = fill_price
             # total_filled_qty from the executor accumulates partial fills across all
             # retry attempts; polled_qty only reflects the last order placed.
@@ -577,14 +585,15 @@ class OpMomentumTradeEngine:
             if filled_qty is not None:
                 if filled_qty == 0 and order.get("still_working"):
                     logger.error(
-                        "Entry order %s for %s stock: no fill confirmed, it may still be at the broker — not tracked",
+                        "Entry order %s for %s stock: no fill confirmed, it may still be at the broker",
                         order.get("order_id"),
                         event.ticker,
                     )
                     _notify(
                         f"ENTRY UNCONFIRMED {event.ticker} stock — order {order.get('order_id')} may still fill at the"
-                        f" broker, the engine doesn't track it: check the broker"
+                        f" broker; the engine keeps asking and takes over what fills: check the broker"
                     )
+                    self._follow_entry_in_background(pos, order, tracked=False)
                     return False
                 if filled_qty == 0:
                     logger.error(
@@ -605,7 +614,72 @@ class OpMomentumTradeEngine:
                     pos.shares = filled_qty
         self._monitor.add_position(pos)
         self._flush_session_state()
+        if order.get("still_working") and not self._mock_trade_execution:
+            self._follow_entry_in_background(pos, order, tracked=True)
         return True
+
+    def _follow_entry_in_background(self, pos: ActivePosition, order: dict, tracked: bool):
+        threading.Thread(target=self._follow_entry, args=(pos, order, tracked), daemon=True,
+                         name=f"entry-follow-{pos.ticker}").start()
+
+    def _follow_entry(self, pos: ActivePosition, order: dict, tracked: bool):
+        """An entry order that may still be at the broker: cancelled and asked for until it has ended or the session
+        is over; the shares it bought after all are added to the position (tracked) or become one, so that the stops
+        and the end-of-day close cover them."""
+        order_id, client_order_id = order.get("order_id"), order.get("unresolved_client_order_id")
+        counted = pos.shares - int(order.get("earlier_filled_qty") or 0) if tracked else 0
+        if client_order_id:
+            order_id, counted = None, 0
+        end = _session_time(SESSION_END_TIME, _now_et().date())
+        missing = 0
+        while True:
+            try:
+                if order_id is None:
+                    found = self._client.find_order(client_order_id)
+                    order_id = found.get("order_id") if found else None
+                    missing += found is None
+                    if missing >= _ENTRY_FOLLOW_NOT_FOUND:
+                        _notify(f"ENTRY MISSED {pos.ticker} stock — the order never reached the broker")
+                        return
+                status = self._client.order_status(order_id) if order_id is not None else {}
+                if status.get("status") in ENDED_ORDER_STATUSES:
+                    break
+                if order_id is not None:
+                    self._client.cancel_order(order_id)
+            except Exception as exc:
+                logger.warning("Entry order of %s still unconfirmed: %s", pos.ticker, exc)
+            if _now_et().time() >= end:
+                _notify(f"ENTRY STILL UNCONFIRMED {pos.ticker} stock at the end of the session — check the broker")
+                return
+            time.sleep(_ENTRY_FOLLOW_SECONDS)
+
+        late = int(float(status.get("filled_qty") or 0)) - counted
+        logger.info("Entry order %s of %s ended %s: %d late shares", order_id, pos.ticker, status.get("status"), late)
+        if late <= 0:
+            return
+        price = status.get("filled_avg_price")
+        if tracked:
+            with self._monitor._lock:
+                added = not pos.is_closed
+                if added:
+                    pos.shares += late
+        else:
+            added = True
+            pos.shares, pos.entry_order_id = late, order_id
+            pos.entry_fill_price = _D(str(price)) if price else None
+            if pos.window_label in self._window_state:
+                with self._signal_lock:
+                    self._window_state[pos.window_label]["open_position_count"] += 1
+            if pos.is_doubledown_addon and pos.slot_capital is not None:
+                # the failed entry gave this capital back to the window
+                with self._returned_lock:
+                    self._window_returned[pos.window_label] = (
+                        self._window_returned.get(pos.window_label, _D("0")) - pos.slot_capital
+                    )
+            self._monitor.add_position(pos)
+        self._flush_session_state()
+        _notify(f"LATE ENTRY FILL {pos.ticker} stock x{late}" + (
+            " — now tracked" if added else " after the position was closed: not tracked, close it at the broker"))
 
     def _enter_option_position(
         self,
@@ -2398,6 +2472,8 @@ class OpMomentumTradeEngine:
                     logger.info("Session end: all fills confirmed, shutting down")
                     self._monitor.stop()
                     break
+                if now.time() < session_close(day) and self._monitor.has_unfinished_closes():
+                    self._monitor.close_all(reason="end_of_day")
                 self._monitor._refresh_fill_prices(self._monitor._positions)
                 time.sleep(30)
                 continue

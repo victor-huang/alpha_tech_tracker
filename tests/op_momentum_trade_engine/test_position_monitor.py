@@ -2709,6 +2709,7 @@ class TestEodMarketOrder:
     def test_eod_stock_close_places_market_order(self):
         client = _make_alpaca_client()
         client.place_stock_order.return_value = {"order_id": "eod-stk-1"}
+        client.order_status.return_value = {"status": "filled", "filled_qty": 20, "filled_avg_price": 100.0}
 
         closes = [100.0]
         df = _build_history_df(closes, ma20=90.0, ma50=90.0, ma200=85.0)
@@ -2728,6 +2729,7 @@ class TestEodMarketOrder:
     def test_eod_stock_bearish_close_uses_buy_cover_trade_action(self):
         client = _make_alpaca_client()
         client.place_stock_order.return_value = {"order_id": "eod-stk-short-1"}
+        client.order_status.return_value = {"status": "filled", "filled_qty": 20, "filled_avg_price": 100.0}
 
         closes = [100.0]
         df = _build_history_df(closes, ma20=90.0, ma50=90.0, ma200=85.0)
@@ -2863,6 +2865,7 @@ class TestStockExitSms:
             }
         }
         client.place_stock_order.return_value = {"order_id": "live-stk-1"}
+        client.order_status.return_value = {"status": "filled", "filled_qty": 20, "filled_avg_price": 100.0}
         pos = _make_stock_position(signal="BULLISH", shares=10)
         closes = [200.0]
         df = _build_history_df(closes, ma20=190.0, ma50=190.0, ma200=185.0)
@@ -2887,6 +2890,7 @@ class TestStockExitSms:
             }
         }
         client.place_stock_order.return_value = {"order_id": "live-stk-2"}
+        client.order_status.return_value = {"status": "filled", "filled_qty": 20, "filled_avg_price": 100.0}
         pos = _make_stock_position(signal="BULLISH", shares=10)
         closes = [100.0]
         df = _build_history_df(closes, ma20=90.0, ma50=90.0, ma200=85.0)

@@ -2,11 +2,11 @@ import pytest
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from alpha_tech_tracker.op_momentum_strategy import order_executor
 from alpha_tech_tracker.op_momentum_strategy.order_executor import (
     _parse_tick_from_reject_reason,
     _place_with_fill_escalation,
     place_option_order_in_tranches,
-    place_stock_order,
 )
 from alpha_tech_tracker.trade_api.execution_client import InsufficientFundsError
 
@@ -968,6 +968,34 @@ class TestStep3NoMarketFallback:
         assert "MARKET" not in price_types
 
 
+class _EndsCancelledOrders:
+    """The stub client as a broker that ends an order once its cancel is accepted: a stub that goes on saying "open"
+    says "canceled" from then until the next order."""
+
+    def __init__(self, client):
+        self._client, self._cancelled = client, False
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+    def place_stock_order(self, **order):
+        self._cancelled = False
+        return self._client.place_stock_order(**order)
+
+    def cancel_order(self, order_id):
+        answer = self._client.cancel_order(order_id)
+        self._cancelled = True
+        return answer
+
+    def order_status(self, order_id):
+        status = self._client.order_status(order_id)
+        return dict(status, status="canceled") if self._cancelled and status.get("status") == "open" else status
+
+
+def place_stock_order(client, **kwargs):
+    return order_executor.place_stock_order(_EndsCancelledOrders(client), **kwargs)
+
+
 def _make_stock_client(bid=329.0, ask=330.0, order_status="open"):
     client = MagicMock()
     client.get_stock_quote.return_value = {
@@ -1547,12 +1575,12 @@ class TestFillStatusUnknownDoesNotCancelOrder:
         assert len(market_calls) == 0
         assert result.get("order_id") == "ord-001"
 
-    def test_stock_status_error_does_not_cancel(self):
+    def test_stock_status_error_cancels_and_stops(self):
         client = _make_stock_client()
         client.order_status.side_effect = RuntimeError("broker API error")
         with patch(f"{_MODULE}.time.sleep", lambda _: None):
             place_stock_order(client=client, ticker="FN", shares=1, order_action="BUY_OPEN")
-        assert client.cancel_order.call_count == 0
+        assert client.cancel_order.call_count == 1 and client.place_stock_order.call_count == 1
 
     def test_stock_status_error_returns_after_first_step(self):
         client = _make_stock_client()

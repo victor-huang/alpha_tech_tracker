@@ -954,14 +954,14 @@ class TestOrderStatus:
 
         assert result["status"] == "canceled"
 
-    def test_order_not_found_returns_open(self):
+    def test_order_not_found_returns_unknown(self):
         client = _make_client()
         client._session.get.return_value = _mock_response([])
 
         result = client.order_status("999999")
 
         assert result["order_id"] == "999999"
-        assert result["status"] == "open"
+        assert result["status"] == "unknown"
 
 
 def _call_with_url(mock_get, fragment):

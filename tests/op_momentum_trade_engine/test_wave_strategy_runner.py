@@ -220,6 +220,13 @@ class TestEntries:
         assert runner.positions == {}
         assert "nothing filled" in notes[-1]
 
+    @pytest.mark.parametrize("filled", [0, 13])
+    def test_live_entry_that_may_still_fill_is_alerted_as_unconfirmed(self, tmp_path, mocker, filled):
+        _, notes = self._live_entry(tmp_path, mocker, {"order_id": "o1", "total_filled_qty": filled,
+                                                       "still_working": True}, {"filled_avg_price": 100.0})
+
+        assert any("ENTRY UNCONFIRMED AMD" in note for note in notes)
+
     def test_skips_when_the_broker_reports_too_little_buying_power(self, tmp_path, mocker):
         runner, _ = _runner(tmp_path, mocker)
         mocker.patch.object(runner.sizer, "compute_stock", side_effect=InsufficientBuyingPowerError("$500 free"))

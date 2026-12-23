@@ -143,7 +143,8 @@ class ExecutionClient(ABC):
         """
         Return current order state.
         Required keys: order_id, status, filled_qty, filled_avg_price.
-        status values: "filled" | "partially_filled" | "open" | "canceled" | "expired"
+        status values: "filled" | "partially_filled" | "open" | "canceled" | "expired" |
+                       "unknown" (the broker's list doesn't have the order)
         """
 
     @abstractmethod

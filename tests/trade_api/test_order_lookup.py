@@ -151,3 +151,18 @@ def test_tradestation_requests_time_out():
         client._session.get("https://x", timeout=(10, 90))
     timeouts = [call[1]["timeout"] for call in request.call_args_list]
     assert timeouts == [(10, 30), (10, 30), (10, 90)]
+
+
+@pytest.mark.parametrize("code,status", [("FLP", "canceled"), ("OUT", "canceled"), ("UCN", "open"), ("FLL", "filled")])
+def test_tradestation_ended_and_working_orders(code, status):
+    client = _tradestation()
+    client._session.get.return_value = _response({"Orders": [_ts_order("7", Status=code)]})
+    order = client.order_status("7")
+    assert order["status"] == status and order["order_type"] == "Limit"
+
+
+@pytest.mark.parametrize("answer", [{"Orders": []}, {"Orders": [], "Errors": [{"Error": "x"}]}])
+def test_tradestation_order_missing_from_the_list_is_unknown(answer):
+    client = _tradestation()
+    client._session.get.return_value = _response(answer)
+    assert client.order_status("7")["status"] == "unknown"
