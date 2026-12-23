@@ -55,7 +55,7 @@ tests/op_momentum_trade_engine/
 | `STRIKE_CALL_OFFSET` | `0.90` | Bull call strike = price × 0.90 |
 | `STRIKE_PUT_OFFSET` | `1.10` | Bear put strike = price × 1.10 |
 | `CAPITAL_PER_SYMBOL` | `0.45` | 45% of window budget per symbol |
-| `EOD_EXIT_TIME` | `"15:55"` | Force-close all positions (ET) |
+| `EOD_EXIT_TIME` | `"15:55"` | Force-close all positions (ET). On days the market closes at 13:00 it is 12:55 and the session ends at 13:05 instead of 16:05 (`_session_time`) |
 | `MA_WARMUP_DAYS` | `7` | Calendar days of 5-min bars to pre-warm MAs |
 | `ROLLING_LOOKBACK_DAYS` | `30` | Days for ticker selection rolling stats |
 | `BEARISH_MA200` | `False` | Require close < MA200 for BEARISH signals |

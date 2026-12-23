@@ -243,3 +243,41 @@ activity-based reconstruction: +$453.30 for CRDO that day, vs. the log's reporte
 history at reconciliation time (the same technique `fetch_broker_pnl.py` uses), or at minimum
 surface these drops prominently in the DAILY TRADE SUMMARY (not just a buried WARNING log line)
 so P&L totals are never silently understated.
+
+---
+
+## ~~G44 — Early closes ignored: positions held past 13:00 on half-days~~ ✓ Fixed
+
+**File:** `trade_engine.py` `_monitor_loop()`, `run()`, `_schedule_dd_check_for_window()`, `run_replay()`
+**Severity:** High — open positions stranded until the next session, and a late window trades on after-hours prints
+
+The engine force-closed at 15:55 and ended at 16:05 on every day, also when the market closes at 13:00 (July 3, the day
+after Thanksgiving, Dec 24). Market orders sent at 15:55 on such a day do not fill until the next open.
+
+**Observed 2026-11-27 (stock engine):** A2's opening range (13:15–13:55) formed on after-hours prints. Its signals at
+13:56 ET sent six limit orders and a market buy of 137 COIN, recorded as 0 filled; whether it filled at the next open is
+only visible at the broker.
+
+**Fix (commit `c81995e`):** the force-close, the session end, the double-down check and the replay's last bar move
+forward by as much as the market closes early (`_session_time`, calendar in `wave_strategy/session.py`): 12:55 and 13:05.
+Entries are refused after the force-close. Regular days are unchanged.
+
+**Left as is:** the batch backtest still runs half-days to 15:55 (`guides/BACKTEST_VS_LIVE.md`), and `_is_nyse_holiday`
+misses MLK Day, Presidents' Day and Juneteenth, so the engine starts on those days (next: 2027-01-18).
+
+---
+
+## ~~G45 — A failed positions request read as "no open positions"~~ ✓ Fixed
+
+**File:** `trade_api/tradestation/client.py`, `trade_api/etrade/client.py` `get_open_positions()`
+**Severity:** High — the engine stops managing a position the broker still holds
+
+Both clients answered `{}` when the request failed (429, 503, expired token). The 2-minute quantity sync reads a missing
+symbol as a position closed by hand, so one failed request dropped every position older than 10 minutes: no stop, no
+end-of-day close. Alpaca's client was not affected, it has always raised.
+
+Reproduced with a stub broker. Live logs of the TradeStation engine from before the fix show it as
+`get_open_positions: failed to parse response`.
+
+**Fix (commit `ddb4848`):** both clients raise, and `{}` only means no open positions. The sync retries three times and
+then leaves its positions alone; the pre-close check goes ahead with the engine's own share count.

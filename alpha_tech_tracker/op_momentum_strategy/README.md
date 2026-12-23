@@ -30,7 +30,7 @@ and manages the position until an exit condition fires or market close.
 - Hard stop: price reverses past `OR_high − 15% × OR_range` (bull) or `OR_low + 15% × OR_range` (bear)
 - Trailing stop: price crosses MA20 (default) or MA50
 - Fallback: price retreats to 20th/80th percentile of OR range before stop arms
-- End of day: force-close at 3:55 PM ET
+- End of day: force-close at 3:55 PM ET (12:55 PM on days the market closes at 1:00 PM)
 
 ---
 

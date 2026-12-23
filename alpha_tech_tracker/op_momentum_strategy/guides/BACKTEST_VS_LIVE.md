@@ -25,6 +25,7 @@ itself has positive EV. It is not a projection of what your brokerage account wi
 | Hard stop exit | Exact stop level (e.g., `OR_high - 15% × OR_range`) | Bar may have already gapped through the level; you fill at the bar low in the worst case |
 | Trailing MA exit | Close of the bar where the MA cross fires | Order executes on the next bar open, which has already moved away from the cross |
 | EOD exit | `max(bar_close, midpoint)` for bullish | Actual 3:55 PM market-order fill depends on real bid at that moment |
+| Early-close days | Holds to 3:55 PM on after-hours bars | Market closes at 1:00 PM; the live engine and the replay close at 12:55 PM |
 | Bid-ask spread | Not modeled (single mid price per bar) | You buy at ask, sell at bid — for liquid large-caps this is $0.01–$0.03/share round trip |
 | Commissions | Not modeled | Alpaca: $0 for stocks (negligible) |
 
