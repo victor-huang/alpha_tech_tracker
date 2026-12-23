@@ -1,8 +1,9 @@
 # High-Growth Ticker Patterns Strategy in the Trade Engine — Plan
 
-**Status:** Draft 6, 2026-12-22, ready to hand off. Nothing of the strategy is built, and **building starts only when the
-user says so.** New in this draft: the two bugs found in the live engines are fixed, so H0 is smaller, and the test baseline
-and line numbers are current. What only the user can settle is at the end.
+**Status:** Draft 7, 2026-12-22, ready to hand off. Nothing of the strategy is built, and **building starts only when the
+user says so.** New in this draft: the plan was tried out the way a new agent would use it, running every script and check
+from clean folders. What was missing or wrong is fixed here: "Start here", "Order safety" and the thresholds under
+"Monitoring". What only the user can settle is at the end.
 **Scope:** `alpha_tech_tracker/op_momentum_strategy/`: a new strategy package, a small strategy interface with a runner
 split out of the wave strategy runner, safer orders, broker accounts chosen by name, a CLI entry, a replay / parity
 harness with a simulated broker, and a monitoring report.
@@ -15,18 +16,41 @@ harness with a simulated broker, and a monitoring report.
 ## Start here (for whoever builds this)
 
 1. **Read** this plan, `guides/WAVE_STRATEGY_ENGINE_GUIDE.md`, sections 12 and 17–21 of the findings doc, and "Working
-   rules for this repo" in `WAVE_STRATEGY_TRADE_ENGINE_PLAN.md`.
+   rules for this repo" in `WAVE_STRATEGY_TRADE_ENGINE_PLAN.md` (the two known test failures it lists are fixed). Skip
+   `multi_account_trade_engine.md` in this folder: another design for accounts, from April, never built.
 2. **Order of work:** H0 (order safety), H1–H3 (ledger, daily context, rules and book), the research R1 and R3, then H4
    to H10. One commit a step, tests first ("Steps").
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
-   account, or turning on an option. The user does the pushing.
-4. **Baseline before the first change:** `python -m pytest tests/op_momentum_trade_engine tests/trade_api -q` from the
-   repo root gives 3,204 passed, 23 skipped in the user's checkout (2026-12-22, about 30 seconds). From the commits alone
-   it is 3,159: 45 tests aren't committed yet.
-5. **Work in the user's own checkout.** The cached bars (`market_data/cache/`), the lab's pickles
+   account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
+   live engine settings in code, docs or commit messages.
+4. **Never start an engine on this machine without `--mock-trade-execution`.** A plain `run` trades the **live**
+   TradeStation account. The `config.json` here holds live keys for both brokers, TradeStation is its default broker, and
+   that client ignores a missing `--live`, although the help says "default: paper trading" (tested with stub clients).
+   Replays are always mock. Paper keys and a TradeStation simulator account come from the user.
+5. **Baseline before the first change:** `python -m pytest tests/op_momentum_trade_engine tests/trade_api -q` from the
+   repo root: about 3,200 passed, 23 skipped, none failed, in about 30 seconds. Write down your own number first, because
+   other work goes on in the same checkout: it went from 3,204 to 3,208 during one evening (2026-12-22). From the commits
+   alone it is 3,159.
+6. **Work in the user's own checkout.** The cached bars (`market_data/cache/`), the lab's pickles
    (`logs/stock_pattern_20261212/switch10/`) and the scripts behind this plan's numbers
-   (`logs/stock_pattern_20261212/plan_checks/`) aren't in git. H1 checks the studies in.
-6. Line numbers refer to commit c81995e. **hgtp** in file and flag names stands for high-growth ticker patterns.
+   (`logs/stock_pattern_20261212/plan_checks/`) aren't in git. H1 checks the studies in, all but
+   `plan_checks/live_replay.sh`, which holds the live engines' settings. **Leave the user's own changes alone:** over 20
+   modified files and about 200 new ones, and more can appear while you work. Stage your files by name; no `git add -A`,
+   `stash`, `checkout` or `clean`.
+7. Line numbers refer to commit c81995e. **hgtp** in file and flag names stands for high-growth ticker patterns.
+
+### How to run the checks
+
+All of these were run on 2026-12-22 (the replays over three days) and gave the results in this plan.
+
+| Step | Check | How |
+|---|---|---|
+| H1, H3 | This plan's numbers and the book | the commands in `plan_checks/README.md` (30 seconds); it also says which script gives which number |
+| H2 | The 12 rule pickles | part 3 of the same commands: made again from the bars, compared byte by byte |
+| H4, H6b | The wave harness | commands: "Replay and parity" in `guides/WAVE_STRATEGY_ENGINE_GUIDE.md`; flags of `prod` and `all_on`: "How to verify a monitor step (A1–A4)" in `WAVE_STRATEGY_TRADE_ENGINE_PLAN.md`. The overnight run leaves out `--trend-filters`. All six runs together: 30 seconds |
+| H0, H4, H6a, H6b, H7 | Both live opening-range engines unchanged | `plan_checks/live_replay.sh`, before and after the change, over 2–3 months: their own flags, mock fills, about 2 seconds a replay. Run it once first to fill the bar cache |
+| R1 | Crash pause | `plan_checks/draft3_study.py` made the tables under "Crash pause" and "Idle cash". The point-in-time gap-down universe is `univ/gapdown_univ.py` in the study's folder; it also needs `leaders_dt/` (next to `switch10/`) and `adr_leader_orb_dec_2026/lib.py`, which aren't in git |
+| R3 | Puts | `plan_checks/ssr.py` finds the 48 shorts, `plan_checks/option_bars.py` fetches minute bars of puts for their days. All 7 days sampled have them, but thin: the busiest put traded in 21 to 169 minutes of the day |
 
 ## Goal
 
@@ -172,6 +196,10 @@ One program, `op_momentum_trade_engine`, already runs as several processes, each
 | Wave engine (`~/alpha_tech_tracker`) | `wave-setups` | Alpaca, paper | $10k |
 | **This one** | `high-growth-ticker-patterns` | Alpaca: paper first, then live | $30k on paper, $10k live, 3 slots |
 
+**The two live command lines** are in `plan_checks/live_replay.sh`, as read on the node on 2026-12-14 (win-rate engine) and
+2026-12-13 (stock engine). Ask the user whether they have changed since. That file stays out of git, because the GitHub repo
+is public. The `trade_engines.sh` in this checkout is from May and has other flags.
+
 **It plugs in beside the opening-range engine, not inside it.** `OpMomentumTradeEngine` (`trade_engine.py`) is built
 around opening-range windows: a 30-second loop, an exit fixed 5 minutes before the close, one state file per checkout and
 day. The new strategy uses the layer below it, as the wave engine does: command line and daemon, broker clients,
@@ -197,6 +225,7 @@ day. The new strategy uses the layer below it, as the wave engine does: command 
 | `stop` waits 10 seconds, then kills the process (`cli/daemon.py`); one entry on 2026-12-21 took 2 min 10 s | saves every order before sending it, waits longer, and looks its orders up at the broker after a restart | H6b, H7 |
 | The node runs `git pull` in both checkouts before it starts anything. A tracked file edited there can make the pull fail, and then neither live engine starts | keeps the config the user edits outside git | H7 |
 | The opening-range engine's holiday calendar misses three holidays (MLK Day, Presidents' Day, Juneteenth) | uses `wave_strategy/session.py`, which has them and the early closes | H4 |
+| `--live` doesn't protect a TradeStation account. That client takes its environment from `config.json`, so without `--live` it still trades live there (tested) | needs `--live` for a live account at any broker, and so do all the other engines. Both live command lines have it | H6a |
 | The runner's session ends 5 minutes after the close | makes that a setting: this engine needs about 15, for the 16:01 check and the extended-hours sale | H6b |
 
 **Two bugs in the live engines,** found on the way, were fixed on 2026-12-22, apart from this plan (`bugs/BUGS.md`, G44 and
@@ -416,6 +445,19 @@ price. If the order did reach the broker and only the answer was lost, a second 
 function the broker held 100 shares and the engine recorded 50, on entries and on exits. **Both live engines** and the wave
 engine (paper) use the same function, so this is its own commit, before anything else.
 
+The same kind of mistake sits in three more places, and H0 covers them too (the first two tested with the real function):
+
+- **The market order,** the last step, has no error handling. When its answer is lost the function raises, the engine
+  notes a failed entry, and the broker holds the shares.
+- **A failed status request** counts the whole order as filled: the engine recorded 100 shares while the broker had filled
+  none and the order was still open. It has to keep asking.
+- **The end-of-day close** sends its market order past this function (`position_monitor.py:822`).
+
+None of this shows in the 159 stock engine logs on this machine: its five failed entries were real refusals. The win-rate
+engine's full logs are only on the node. Option orders stay as they are: both live engines trade stock.
+
+What to build:
+
 - **Every order carries an ID made before it is sent,** at most 22 characters so that it fits TradeStation's
   `OrderConfirmId` (meant to prevent duplicates; check its v3 name on the simulator) as well as Alpaca's `client_order_id`.
   Both clients take it as an optional argument. The new engine also saves each order to its state file before sending it
@@ -427,7 +469,8 @@ engine (paper) use the same function, so this is its own commit, before anything
 - **"Insufficient funds" has to mean that.** Our Alpaca client reads every refusal with code 40310000 that way. On
   2026-08-19 a live CVNA buy was refused because the account held 60 shares the engine didn't know of; the log says
   "insufficient funds".
-- How each broker answers a repeated ID isn't documented: try it once on paper / the TradeStation simulator.
+- How each broker answers a repeated ID isn't documented: try it once on paper and on the TradeStation simulator, with
+  accounts from the user ("Still open").
 
 ### Exit at the close, stops and entries (decision 2)
 
@@ -627,17 +670,17 @@ R3 also checks what Alpaca's asset flags show for a stock under SSR. R1, R3 and 
 
 | # | Commit | Prod impact | Verify |
 |---|---|---|---|
-| H0 | **Order safety:** order IDs, lookup before a resend, a timeout on TradeStation requests, "insufficient funds" only when it is that | 🚀 both live engines and the wave engine (paper) | tests with a broker that loses the first response, the second, or the lookup: broker shares = engine shares, entries and exits, both brokers; a refusal for held shares isn't logged as missing funds; all other order tests unchanged |
+| H0 | **Order safety:** order IDs, lookup before a resend (also for the market order and the end-of-day close), no fill assumed from a failed status request, a timeout on TradeStation requests, "insufficient funds" only when it is that | 🚀 both live engines and the wave engine (paper) | tests with a broker that loses the first response, the second, the market order's, a status answer, or the lookup: broker shares = engine shares, entries and exits, both brokers; a refusal for held shares isn't logged as missing funds; all other order tests unchanged; `plan_checks/live_replay.sh` the same before and after |
 | H1 | **Ledger:** `top3_book.py` writes the picks (`top3_book_trades.csv`: day, rule, side, entry / exit bar, %, taken) and every fired signal; the studies behind this plan's numbers checked in; frozen as `backtest_result/hgtp_baseline/` | none | the ledger sums to the 19.4 table (+$102.4k, 1,530 trades) |
 | H2 | **Daily context:** `strategies/daily_context.py`; `ticker_switch_lab.build` switched to it | none (research code) | the lab's 12 rule pickles unchanged (byte-identical `persistence_*.pkl` / `extra_*.pkl`) |
 | H3 | **Rules and book:** `rules.py`, `trades.py`, `book.py`, `ranks.py`, `config.py`, `slots.py`, `hgtp_replay.py book` + unit tests (each rule type both sides, stop on close vs touch, cap, entry-time order, fixed and rolling ranks, ALAB merge, one per ticker, half-day / $10 / missing-prior skips, even slots) | none | `--lab-settings` = the H1 ledger trade for trade; the live settings recorded as the second baseline (expected: 1,500 trades, +$95.1k at $30k, +$31.1k at $10k); every rule gives the same signal when the bars after its decision bar are cut off |
 | R1, R3 | Research, on H1–H3 | none | above |
 | H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change |
-| H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = the ledger |
-| H6a | **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up stop the start; existing client tests unchanged |
+| H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger |
+| H6a | **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
 | H6b | **Orders:** exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
-| H7 | **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range and wave engines unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 = the ledger, in mock and with the simulated broker |
-| H8 | **Reports:** `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on the backtest ledger reproduces the 12.6 table; a made-up losing record sets the pause flag |
+| H7 | **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |
+| H8 | **Reports:** `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
 | H9 | **Crash pause:** only the mechanisms that passed R1 | none until enabled | replay with it off = unchanged |
 | H10 | **Docs:** `guides/HGTP_ENGINE_GUIDE.md`, rows in `op_momentum_strategy/CLAUDE.md`, a recommendation in the findings doc | none | — |
 
@@ -652,10 +695,10 @@ them at the next 03:30 ET pull. Deploy after the close and before that pull, one
 
 `hgtp_report.py`, after each close and weekly:
 
-- **Per rule:** live trades, $ a trade, last-30 mean vs the rule's bootstrap p5, drawdown vs 2× the backtest max;
-  BE and ASTS judged on 60+ trades. A rule past a threshold is flagged **for the user to pause** (`mode: off` in
-  the config); no automatic pausing or promotion, since the study found month-to-month results uncorrelated and every
-  switch-to-what-works method lost.
+- **Per rule:** live trades, $ a trade, last-30 mean vs the rule's bootstrap p5, drawdown vs 2× the backtest max (table
+  below). BE, APP, CRWV and ASTS are judged on 60+ trades. A rule past a threshold is flagged **for the user to pause**
+  (`mode: off` in the config); no automatic pausing or promotion, since the study found month-to-month results
+  uncorrelated and every switch-to-what-works method lost.
 - **The whole book:** no new entries until the user has reviewed it when the live P&L falls **25% of the capital below its
   peak**, or is **below zero after 250 trades**. The report works it out from the trades CSVs, because no engine keeps P&L
   across days, sets the pause flag and alerts; only the user clears the flag. Resampling 2024–26 days: this fires within a
@@ -669,6 +712,29 @@ them at the next 03:30 ET pull. Deploy after the close and before that pull, one
 - **Same-bet warning:** QBTS and RGTI agree trades the same way on the same day are one bet; the report counts them.
 - **Engine vs recompute:** the engine's trades vs the nightly `hgtp_replay.py book` on that day's SIP bars;
   differences are feed (TradeStation vs SIP) or execution, logged with the cause.
+
+**Thresholds per rule,** from the live-settings backtest at $10k a slot (`plan_checks/rule_stats.py`); the dollars scale
+with the slot money. "p5" is the 5th percentile of the mean of 30 (60) trades drawn from the rule's own trades, so it moves
+by a few dollars from run to run. The table in section 12.6 can't be used: it has seven of the twelve rules and dates from
+before the fix of section 19.4.
+
+| Rule | Trades (2026) | $ a trade | sd | Win | Max drawdown | p5 of 30 | Mean of 30 below zero | p5 of 60 |
+|---|---|---|---|---|---|---|---|---|
+| ALAB prior-big fade | 41 (16) | +$270 | $583 | 68% | −$1.2k | +$105 | under 1% | +$153 |
+| RGTI | 51 (36) | +$136 | $438 | 59% | −$1.4k | +$8 | 4% | +$45 |
+| QBTS | 59 (38) | +$131 | $391 | 54% | −$1.1k | +$17 | 3% | +$50 |
+| PLTR | 86 (14) | +$103 | $412 | 57% | −$2.0k | −$15 | 8% | +$18 |
+| SNDK | 123 (79) | +$84 | $335 | 52% | −$2.0k | −$13 | 8% | +$15 |
+| ALAB weak-close | 37 (15) | +$84 | $416 | 62% | −$1.1k | −$39 | 13% | −$2 |
+| CRWD | 66 (11) | +$80 | $330 | 58% | −$0.9k | −$13 | 8% | +$14 |
+| MRNA | 167 (33) | +$66 | $300 | 62% | −$2.2k | −$23 | 11% | +$3 |
+| BE | 250 (59) | +$56 | $497 | 56% | −$3.0k | −$94 | 26% | −$49 |
+| APP | 446 (65) | +$31 | $306 | 54% | −$3.2k | −$61 | 29% | −$33 |
+| CRWV | 93 (52) | +$23 | $372 | 41% | −$5.3k | −$84 | 38% | −$53 |
+| ASTS | 81 (20) | +$23 | $528 | 38% | −$3.6k | −$119 | 44% | −$81 |
+
+"Mean of 30 below zero" is how often that happens with nothing wrong: often enough for the last four to need 60 trades. CRWV
+leans on its restricted shorts: with them it made $48 a trade.
 
 **Decision log:** one row per rule per session, also when it didn't fire: inputs, distance to the cutoff, rank, what was
 done and why, the config's hash and the code's commit. About 3% of the gap signals since 2025 (20 of 640) cleared their
@@ -716,7 +782,9 @@ are fresh, and alerts if not. On 2026-12-15 the wave monitor never started, and 
 2. **The live account.** Alpaca gives one per person and the stock engine uses the user's: which way around it
    ("Accounts")? And will Alpaca allow closing-auction orders on it? One message to its support can ask about a
    sub-account and about those orders. Needed for the 1-share stage, not before.
-3. **Later, each with its own go-ahead:** the 1-share live test, puts, QQQ overnight, weighted slots, leverage.
+3. **Test accounts for H0:** paper keys for this machine and a TradeStation simulator account, to see how each broker
+   answers a repeated order ID. Without them H0 is tested against stubs only.
+4. **Later, each with its own go-ahead:** the 1-share live test, puts, QQQ overnight, weighted slots, leverage.
 
 ## Working rules
 
