@@ -2,6 +2,7 @@ import threading
 from datetime import date, datetime, timedelta
 from unittest.mock import Mock, patch
 
+import pytest
 import pytz
 
 from alpha_tech_tracker.op_momentum_strategy.config import (
@@ -3539,6 +3540,44 @@ class TestMonitorLoop:
              patch(self._SLEEP):
             engine._monitor_loop(["NVDA"])
 
+    def _run_loop(self, engine, times, session_date):
+        clock = iter([ET.localize(t) for t in times])
+        with patch(self._NOW_ET, side_effect=lambda: next(clock)), \
+             patch(self._SLEEP):
+            engine._monitor_loop(["NVDA"], session_date)
+
+    def test_early_close_day_closes_positions_at_1255_and_ends_at_1305(self):
+        engine = self._make_engine()
+        before, eod, end = (datetime(2026, 12, 24, 12, 54), datetime(2026, 12, 24, 12, 55),
+                            datetime(2026, 12, 24, 13, 5))
+
+        self._run_loop(engine, [before, before, eod, end], date(2026, 12, 24))
+
+        engine._monitor.on_bar.assert_called_once_with("NVDA")
+        engine._monitor.close_all.assert_called_once_with(reason="end_of_day")
+        engine._monitor.stop.assert_called_once()
+
+    def test_regular_day_still_monitors_positions_after_1255(self):
+        engine = self._make_engine()
+        midday, before, eod, end = (datetime(2026, 12, 23, 13, 5), datetime(2026, 12, 23, 15, 54),
+                                    datetime(2026, 12, 23, 15, 55), datetime(2026, 12, 23, 16, 5))
+
+        self._run_loop(engine, [midday, midday, before, eod, end], date(2026, 12, 23))
+
+        assert engine._monitor.on_bar.call_count == 2
+        engine._monitor.close_all.assert_called_once_with(reason="end_of_day")
+
+    def test_no_entry_after_the_force_close(self):
+        engine = self._make_engine()
+        eod, end = datetime(2026, 12, 24, 12, 55), datetime(2026, 12, 24, 13, 5)
+        self._run_loop(engine, [eod, eod, end], date(2026, 12, 24))
+
+        with patch.object(engine, "_enter_option_position") as enter:
+            entered = engine._enter_position(_make_signal_event("NVDA"))
+
+        assert entered is False
+        enter.assert_not_called()
+
 
 _POLL_ENTRY_FILL_PATH = (
     "alpha_tech_tracker.op_momentum_strategy.trade_engine.OpMomentumTradeEngine._poll_entry_fill"
@@ -4728,6 +4767,33 @@ class TestMarketHolidayGuard:
         mock_sel.assert_called_once()
 
 
+class _StopRun(Exception):
+    pass
+
+
+class TestStartOnAnEarlyCloseDay:
+    """run() on 2026-12-24, when the market closes at 13:00 and the engine's session ends at 13:05."""
+
+    def _session_date(self, started_at, woken_at):
+        engine = _make_engine_with_mock_client()
+        clock = iter([started_at] * 3)
+        with patch(_NOW_ET_RUN, side_effect=lambda: next(clock, woken_at)), \
+             patch.object(engine, "_run_window_selectors", return_value=[]), \
+             patch("alpha_tech_tracker.op_momentum_strategy.trade_engine.BarRecorder", side_effect=_StopRun), \
+             pytest.raises(_StopRun):
+            engine.run()
+        return engine._window_state["W1"]["collection_deadline"].date()
+
+    def test_before_the_early_session_end_trades_that_day(self):
+        started_at = ET.localize(datetime(2026, 12, 24, 13, 4))
+        assert self._session_date(started_at, started_at) == date(2026, 12, 24)
+
+    def test_after_the_early_session_end_waits_for_the_next_session(self):
+        started_at = ET.localize(datetime(2026, 12, 24, 13, 5))
+        woken_at = ET.localize(datetime(2026, 12, 28, 9, 21))
+        assert self._session_date(started_at, woken_at) == date(2026, 12, 28)
+
+
 _IS_REPLAY_MODE_PATH = "alpha_tech_tracker.op_momentum_strategy.trade_engine.is_replay_mode"
 
 
@@ -5276,6 +5342,21 @@ class TestDoubleDown:
 
         mock_timer.assert_called_once()
         assert "A2" in engine._dd_timers
+
+    def test_schedule_dd_skips_check_after_an_early_close(self):
+        # Same 13:10 check as above, but 2026-12-24 closes at 13:00 and positions are closed at 12:55.
+        from alpha_tech_tracker.op_momentum_strategy.models import WindowConfig
+        engine = self._make_engine()
+        afternoon_win = WindowConfig(label="A2", opening_start="13:00", opening_bars=1)
+        mock_now = ET.localize(datetime(2026, 12, 24, 9, 30, 0))
+        with patch(_IS_REPLAY_MODE_PATH, return_value=False), \
+             patch("alpha_tech_tracker.op_momentum_strategy.trade_engine._now_et",
+                   return_value=mock_now), \
+             patch("alpha_tech_tracker.op_momentum_strategy.trade_engine.threading.Timer") as mock_timer:
+            engine._schedule_dd_check_for_window(afternoon_win)
+
+        mock_timer.assert_not_called()
+        assert "A2" not in engine._dd_timers
 
     def test_schedule_dd_schedules_timer_when_check_time_before_1300(self):
         # Window opens at 12:30/1-bar → OR closes at 12:35.

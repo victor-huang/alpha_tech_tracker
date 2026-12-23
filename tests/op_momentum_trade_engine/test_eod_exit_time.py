@@ -14,6 +14,7 @@ from contextlib import redirect_stdout
 from datetime import date, datetime
 from unittest.mock import MagicMock, Mock, patch
 
+import pytest
 import pytz
 
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_selector_backtest import (
@@ -118,6 +119,26 @@ class TestReplayClockPinnedToEodBar:
             result = fn()
             assert result.hour < 15 or (result.hour == 15 and result.minute < 55), \
                 f"set_replay_clock unexpectedly set to EOD time {result} when last_bar_time was None"
+
+
+class TestReplayExitTime:
+    def teardown_method(self, _):
+        clear_replay_clock()
+
+    @pytest.mark.parametrize("replay_date, requested, used", [
+        (date(2026, 5, 5), "15:55", "15:55"),
+        (date(2026, 5, 5), "16:05", "16:05"),
+        (date(2026, 11, 27), "15:55", "12:55"),  # the day after Thanksgiving closes at 13:00
+        (date(2026, 11, 27), "16:05", "13:05"),  # --full-day
+    ])
+    def test_replay_stops_earlier_on_an_early_close_day(self, replay_date, requested, used):
+        engine = _make_engine()
+        with patch(_BAR_PATH, return_value=MagicMock(last_bar_time=None)) as driver, \
+             patch(_WINDOW_SELECTORS_PATH, return_value=[]), \
+             patch(_WARMUP_PATH):
+            engine.run_replay(replay_date, replay_exit_time=requested)
+
+        assert driver.call_args[1]["exit_time"] == used
 
 
 # ---------------------------------------------------------------------------

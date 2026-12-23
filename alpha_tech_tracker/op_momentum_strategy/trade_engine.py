@@ -64,6 +64,7 @@ from .position_sizer import InsufficientBuyingPowerError, InsufficientSlotBudget
 from .replay import BarReplayDriver, LiveBarsSource, _now_et, is_replay_mode, set_replay_clock, clear_replay_clock
 from .session_state import save as _save_session, load as _load_session, load_metadata as _load_session_metadata, delete as _delete_session
 from .signal_engine import LiveSignalEngine
+from .wave_strategy.session import REGULAR_CLOSE, session_close
 
 from .selectors import (  # noqa: F401  — re-exported; imported from here by tests
     TickerSelector,
@@ -80,6 +81,11 @@ _PREMARKET_WAIT_TIME = "09:20"  # ET — wake up this early before session open
 
 ET = pytz.timezone("America/New_York")
 
+
+def _session_time(clock: str, day: date):
+    """`clock` (HH:MM, set for a 16:00 close) on `day`: earlier by as much as the market closes early."""
+    early_by = datetime.combine(day, REGULAR_CLOSE) - datetime.combine(day, session_close(day))
+    return (datetime.strptime(clock, "%H:%M") - early_by).time()
 
 
 class OpMomentumTradeEngine:
@@ -281,6 +287,7 @@ class OpMomentumTradeEngine:
         self._reentry_after_next_window_returned = reentry_after_next_window_returned
         self._dd_timers: dict = {}
         self._dd_fired: set = set()
+        self._entries_closed = False  # set by the end-of-day close
         self._monitor: PositionMonitor = None
         self._signal_engine: LiveSignalEngine = None
         self._signal_lock = threading.Lock()
@@ -351,6 +358,14 @@ class OpMomentumTradeEngine:
         reentry_type: Optional[str] = None,
         capital_weight_override: Optional[_D] = None,
     ):
+        if self._entries_closed:
+            logger.warning(
+                "Entry refused [%s]: %s %s came after the end-of-day close",
+                window_label,
+                event.ticker,
+                event.signal,
+            )
+            return False
         logger.info(
             "Entering position [%s]: %s %s @ %.2f (rank=%d%s)",
             window_label,
@@ -1085,15 +1100,13 @@ class OpMomentumTradeEngine:
         or_open = ET.localize(datetime.combine(today, opening_start_t))
         or_close = or_open + timedelta(minutes=win.opening_bars * 5)
         dd_check_time = or_close + timedelta(minutes=self._doubledown_start_min)
-        eod_dt = ET.localize(
-            datetime.combine(today, datetime.strptime(EOD_EXIT_TIME, "%H:%M").time())
-        )
-        if dd_check_time >= eod_dt:
+        eod = _session_time(EOD_EXIT_TIME, today)
+        if dd_check_time >= ET.localize(datetime.combine(today, eod)):
             logger.info(
                 "DD [%s]: check time %s is at/after EOD (%s), skipping",
                 win.label,
                 dd_check_time.strftime("%H:%M"),
-                EOD_EXIT_TIME,
+                eod.strftime("%H:%M"),
             )
             return
         delay = (dd_check_time - _now_et()).total_seconds()
@@ -2355,22 +2368,22 @@ class OpMomentumTradeEngine:
                 logger.exception("Stream reconnect failed")
 
     def _monitor_loop(self, active_tickers: list, session_date: date = None):
-        eod_h, eod_m = [int(x) for x in EOD_EXIT_TIME.split(":")]
-        end_h, end_m = [int(x) for x in SESSION_END_TIME.split(":")]
         last_status_print = _now_et()
+        day = session_date or last_status_print.date()
+        eod = _session_time(EOD_EXIT_TIME, day)
+        session_end = _session_time(SESSION_END_TIME, day)
         eod_triggered = False
         while True:
             now = _now_et()
 
-            if not eod_triggered and (session_date is None or now.date() >= session_date) and (
-                now.hour > eod_h or (now.hour == eod_h and now.minute >= eod_m)
-            ):
+            if not eod_triggered and (session_date is None or now.date() >= session_date) and now.time() >= eod:
                 logger.info("EOD: force-closing all positions")
+                self._entries_closed = True
                 self._monitor.close_all(reason="end_of_day")
                 eod_triggered = True
 
             if eod_triggered:
-                if now.hour > end_h or (now.hour == end_h and now.minute >= end_m):
+                if now.time() >= session_end:
                     logger.info("Session end: all fills confirmed, shutting down")
                     self._monitor.stop()
                     break
@@ -2544,8 +2557,7 @@ class OpMomentumTradeEngine:
             session_date = today
             logger.warning("--force-run active: bypassing market-hours gate (session_date=%s)", session_date)
         else:
-            end_h, end_m = [int(x) for x in SESSION_END_TIME.split(":")]
-            after_close = now_et.hour > end_h or (now_et.hour == end_h and now_et.minute >= end_m)
+            after_close = now_et.time() >= _session_time(SESSION_END_TIME, today)
             if today.weekday() == 6 or after_close:
                 session_date = _next_trading_day(today)
             else:
@@ -2570,6 +2582,13 @@ class OpMomentumTradeEngine:
                     logger.info("Waiting for session %s — ~%dh %dm remaining", session_date, hours, minutes)
                     last_log = _now_et()
             logger.info("Pre-market reached — starting session %s", session_date)
+
+        if session_close(session_date) != REGULAR_CLOSE:
+            logger.warning(
+                "Market closes early (%s ET): positions are force-closed at %s ET, later windows do not trade",
+                session_close(session_date).strftime("%H:%M"),
+                _session_time(EOD_EXIT_TIME, session_date).strftime("%H:%M"),
+            )
 
         api_key = self._api_key or os.environ.get("ALPACA_API_KEY")
         secret_key = self._secret_key or os.environ.get("ALPACA_SECRET_KEY")
@@ -2606,6 +2625,7 @@ class OpMomentumTradeEngine:
         self._daily_realized_pnl = _D("0")
         self._dd_timers = {}
         self._dd_fired = set()
+        self._entries_closed = False
         pre_market_picks = self._run_window_selectors(all_tickers)
         self._rolling_stats = self._rolling_stats_by_window.get(first_window.label, {})
         logger.info("Pre-market top picks: %s", pre_market_picks)
@@ -2980,7 +3000,7 @@ class OpMomentumTradeEngine:
             on_bar_injected=_on_bar,
             on_bar_group_complete=_on_bar_group_complete,
             bars_source=bars_source,
-            exit_time=replay_exit_time,
+            exit_time=_session_time(replay_exit_time, replay_date).strftime("%H:%M"),
             feed=self._alpaca_feed.value,
             market_data_client=self._market_data_client if bars_source is None else None,
         )
