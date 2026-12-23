@@ -1,4 +1,4 @@
-"""C0 of the overnight plan (dev/active/WAVE_ENGINE_OVERNIGHT_PLAN.md): a small paper test of the engine's overnight
+"""C0 of the overnight plan (dev/active/WAVE_ENGINE_OVERNIGHT_PLAN.md): a small test of the engine's overnight
 orders before `--overnight-holds` goes on the paper cron.
 
   buy     ~15:50 ET: buy --shares of each ticker with the engine's overnight entry (limit orders, no market order)
@@ -7,12 +7,14 @@ orders before `--overnight-holds` goes on the paper cron.
   report  each order at the broker (created / routed / filled times, limit, fill) and each fill against the quote at
           placement, the 15:59 1-min close (buy) and the 09:30 1-min open (sell), from SIP bars
 
-Rows go to logs/overnight_fill_test/fills.csv. Run on the Alpaca paper account only; the sell never sells more than
-the test bought and the broker holds.
+Rows go to logs/overnight_fill_test/fills.csv. The sell never sells more than the test bought and the broker holds.
+Runs on the Alpaca paper account; `--live` places REAL orders on the live account and keeps its rows apart in
+fills_live.csv, so neither account's sell touches what the other bought.
 
   python -m alpha_tech_tracker.op_momentum_strategy.analysis_scripts.overnight_fill_test buy --tickers ORCL AMD
   python -m alpha_tech_tracker.op_momentum_strategy.analysis_scripts.overnight_fill_test sell
   python -m alpha_tech_tracker.op_momentum_strategy.analysis_scripts.overnight_fill_test report
+  python -m alpha_tech_tracker.op_momentum_strategy.analysis_scripts.overnight_fill_test buy --live --tickers TSLA --shares 2
 """
 
 import argparse
@@ -40,6 +42,7 @@ DEFAULT_TICKERS = ("ORCL", "AMD")  # a NYSE and a Nasdaq ticker the paper engine
 LIMIT_ATTEMPTS = 2  # the engine's --overnight-limit-attempts default
 OUT_DIR = Path("logs/overnight_fill_test")
 FILLS_CSV = OUT_DIR / "fills.csv"
+LIVE_FILLS_CSV = OUT_DIR / "fills_live.csv"
 COLUMNS = ["time", "ticker", "action", "shares", "bid", "ask", "mid", "filled_qty", "avg_fill_price", "order_id",
            "still_working", "seconds"]
 
@@ -61,8 +64,7 @@ def _quote(client, ticker):
         return None, None, None
 
 
-def _write_row(row):
-    path = FILLS_CSV
+def _write_row(row, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not path.exists()
     with path.open("a", newline="") as handle:
@@ -72,14 +74,14 @@ def _write_row(row):
         writer.writerow(row)
 
 
-def read_rows():
-    if not FILLS_CSV.exists():
+def read_rows(path):
+    if not path.exists():
         return []
-    with FILLS_CSV.open() as handle:
+    with path.open() as handle:
         return list(csv.DictReader(handle))
 
 
-def trade(client, ticker, shares, action, now=_now):
+def trade(client, ticker, shares, action, path, now=_now):
     """One order sequence the way the engine's overnight entry (BUY_OPEN, no market order) or exit (SELL_CLOSE,
     market order last) sends it; the row is written whatever filled. The SIP last trade stands in for the engine's
     signal price (the latest 5-min bar close from the TradeStation stream)."""
@@ -100,7 +102,7 @@ def trade(client, ticker, shares, action, now=_now):
            "avg_fill_price": result.get("avg_fill_price"), "order_id": result.get("order_id"),
            "still_working": bool(result.get("still_working")),
            "seconds": round((now() - started).total_seconds(), 1)}
-    _write_row(row)
+    _write_row(row, path)
     logger.info("C0 %s", row)
     return row
 
@@ -114,13 +116,13 @@ def bought_shares(rows):
     return {ticker: qty for ticker, qty in held.items() if qty > 0}
 
 
-def run_buy(client, tickers, shares):
+def run_buy(client, tickers, shares, path):
     held = client.get_open_positions()
     for ticker in tickers:
         if float(held.get(ticker, {}).get("qty") or 0):
             logger.error("C0 buy skipped for %s: the account already holds it", ticker)
             continue
-        trade(client, ticker, shares, "BUY_OPEN")
+        trade(client, ticker, shares, "BUY_OPEN", path)
 
 
 def wait_for_open(now=_now, sleep=time.sleep):
@@ -131,8 +133,8 @@ def wait_for_open(now=_now, sleep=time.sleep):
         sleep(wait)
 
 
-def run_sell(client):
-    to_sell = bought_shares(read_rows())
+def run_sell(client, path):
+    to_sell = bought_shares(read_rows(path))
     if not to_sell:
         logger.info("C0 nothing to sell")
         return
@@ -143,7 +145,7 @@ def run_sell(client):
         if shares < 1:
             logger.error("C0 sell skipped for %s: the broker holds none", ticker)
             continue
-        trade(client, ticker, shares, "SELL_CLOSE")
+        trade(client, ticker, shares, "SELL_CLOSE", path)
 
 
 def _one_minute_bar(client, ticker, at):
@@ -166,8 +168,8 @@ def _fmt(value):
     return f"{float(value):.2f}" if value not in (None, "") else "-"
 
 
-def run_report(client):
-    for row in read_rows():
+def run_report(client, path):
+    for row in read_rows(path):
         started = datetime.fromisoformat(row["time"])
         buy = row["action"] == "BUY_OPEN"
         reference_time = (started.replace(hour=15, minute=59, second=0) if buy
@@ -199,8 +201,8 @@ def parse_args(argv=None):
     buy = sub.add_parser("buy")
     buy.add_argument("--tickers", nargs="+", default=list(DEFAULT_TICKERS))
     buy.add_argument("--shares", type=int, default=1)
-    sub.add_parser("sell")
-    sub.add_parser("report")
+    for command in (buy, sub.add_parser("sell"), sub.add_parser("report")):
+        command.add_argument("--live", action="store_true", help="the live Alpaca account: REAL orders")
     return parser.parse_args(argv)
 
 
@@ -213,13 +215,15 @@ def main(argv=None):
     sip_quote_client = _build_sip_quote_client(argparse.Namespace(feed="iex"))
     if sip_quote_client is None:
         logger.warning("C0: no TradeStation SIP quote client; quotes come from Alpaca IEX")
-    client = build_execution_client(is_paper=True, broker="alpaca", sip_quote_client=sip_quote_client)
+    path = LIVE_FILLS_CSV if args.live else FILLS_CSV
+    logger.info("C0 %s on the %s account", args.command, "LIVE" if args.live else "paper")
+    client = build_execution_client(is_paper=not args.live, broker="alpaca", sip_quote_client=sip_quote_client)
     if args.command == "buy":
-        run_buy(client, args.tickers, args.shares)
+        run_buy(client, args.tickers, args.shares, path)
     elif args.command == "sell":
-        run_sell(client)
+        run_sell(client, path)
     else:
-        run_report(client)
+        run_report(client, path)
 
 
 if __name__ == "__main__":
