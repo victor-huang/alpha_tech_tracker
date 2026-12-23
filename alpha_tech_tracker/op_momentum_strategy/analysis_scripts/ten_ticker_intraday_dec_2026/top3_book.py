@@ -14,6 +14,7 @@ Each day: signals ranked by the rule's average % a trade over earlier trades (5+
   fixed    $10k a trade, not compounded (the study's standard; needs up to $30k buying power)
   third    each trade 1/3 of the account (no leverage), compounded
   full     each trade = the whole account (up to 3x intraday buying power on 3-trade days), compounded
+Writes top3_book_days.csv and top3_book_trades.csv (every fired signal: its % a trade, its score that day, taken or not).
 usage: top3_book.py [MAXPOS]"""
 import sys
 import numpy as np
@@ -49,7 +50,7 @@ slot = {f"{t}:{r}": w for (t, r), (_, w) in rules.items()}           # 0 = 09:35
 names = list(R.columns)
 hist = {k: [] for k in names}
 eq_third = eq_full = START
-rows, picks = [], []
+rows, picks, signals = [], [], []
 for day, r in R.iterrows():
     fired = [k for k in names if not np.isnan(r[k])]
     score = {k: (np.mean(hist[k]) if len(hist[k]) >= 5 else 0.0) for k in fired}
@@ -64,12 +65,14 @@ for day, r in R.iterrows():
     rows.append(dict(day=day, n=len(take), fired=len(fired), fixed=fixed, third=third, full=full, eq_third=eq_third, eq_full=eq_full))
     for k in take:
         picks.append(dict(day=day, rule=k, pct=r[k]))
+    signals += [dict(day=day, rule=k, pct=r[k], score=score[k], taken=k in take) for k in fired]
     for k in fired:                                                    # every fired signal updates its record
         hist[k].append(r[k])
 d = pd.DataFrame(rows).set_index("day")
 d = d[d.index >= "2020-01-01"]
 P = pd.DataFrame(picks)
 d.to_csv("top3_book_days.csv")
+pd.DataFrame(signals).to_csv("top3_book_trades.csv", index=False)
 print(f"=== book over {len(names)} ticker-rules, max {MAXPOS} trades a day, start ${START:,.0f}; {d.index[0].date()}..{d.index[-1].date()}")
 print(f"   days with a signal {int((d.fired > 0).sum())}, trades {int(d.n.sum())}, days capped (more than {MAXPOS} fired) {int((d.fired > MAXPOS).sum())}")
 

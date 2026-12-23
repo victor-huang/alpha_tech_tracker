@@ -34,8 +34,9 @@ harness with a simulated broker, and a monitoring report.
    alone it is 3,159.
 6. **Work in the user's own checkout.** The cached bars (`market_data/cache/`), the lab's pickles
    (`logs/stock_pattern_20261212/switch10/`) and the scripts behind this plan's numbers
-   (`logs/stock_pattern_20261212/plan_checks/`) aren't in git. H1 checks the studies in, all but
-   `plan_checks/live_replay.sh`, which holds the live engines' settings. **Leave the user's own changes alone:** over 20
+   (`logs/stock_pattern_20261212/plan_checks/`) weren't in git; H1 checked them in as
+   `analysis_scripts/hgtp_plan_checks/`, all but `live_replay.sh`, which holds the live engines' settings and stays where
+   it is. **Leave the user's own changes alone:** over 20
    modified files and about 200 new ones, and more can appear while you work. Stage your files by name; no `git add -A`,
    `stash`, `checkout` or `clean`.
 7. Line numbers refer to commit c81995e. **hgtp** in file and flag names stands for high-growth ticker patterns.
