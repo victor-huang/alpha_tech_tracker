@@ -20,7 +20,8 @@ harness with a simulated broker, and a monitoring report.
    `multi_account_trade_engine.md` in this folder: another design for accounts, from April, never built.
 2. **Order of work:** H0 (order safety), H1–H3 (ledger, daily context, rules and book), the research R1 and R3, then H4
    to H10. One commit a step, tests first ("Steps").
-   **Status (2026-12-22):** H0 to H3 are built and committed, nothing is deployed. Next: R1, R3 and H4.
+   **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
+   failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). Next: H4.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
@@ -530,8 +531,9 @@ A skipped signal is logged as `SKIP` with its reason, alerted, and does not use 
 **Skipping restricted shorts costs little:** 51 shorts that made +$6.7k in 2020–26 (a recount finds 50 and +$7.0k), and
 the max drawdown improves from −$3.4k to −$3.0k.
 
-**Puts instead of restricted shorts: not built unless R3 passes.** Buying a put is not a short sale, so neither short
-restriction applies. The design, if it comes to that:
+**Puts instead of restricted shorts: not built, R3 failed** (2026-12-23: at a 10% spread 35 puts lose $4.9k, or make $0.3k
+and lose $1.8k without the best two, depending on how exits without a print are valued; undecided at a 5% spread). The idea
+was: buying a put is not a short sale, so neither short restriction applies. The design that was tested:
 
 - **Contract:** in the money, delta about 0.7, nearest weekly expiry at least 2 days out (monthly if none), through
   `TimePremiumContractSelector`.
@@ -594,6 +596,9 @@ Every one gave up money, in both 2020–23 and 2024–26: the dip-buys earn most
 flattered by hindsight:** these tickers are known survivors. The same kind of trade on a point-in-time universe lost
 $107k in Feb–Apr 2020 (section 16.2). And the risk is real on the day itself: on QQQ's 20 worst days the dip-buys lost
 $4.6k and the book $2.7k.
+
+**Result (R1, 2026-12-23): none of C1–C4 passes, so the book goes live without an automatic pause;** C5 stays
+(`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). What follows is the test as it was planned.
 
 So if anything helps, it acts on **what happens during the day**, not on yesterday's market. To test in R1:
 
@@ -663,13 +668,13 @@ order code, and paper uses timed exits. Two traps:
 
 | # | Question | Decides | When | It passes if |
 |---|---|---|---|---|
-| R1 | Does a crash pause during the day help? | C1–C4 | after H3 | a mechanism meets the rules in "Crash pause", which are fixed before the run |
+| R1 ✗ | Does a crash pause during the day help? **No** | C1–C4 | after H3 | a mechanism meets the rules in "Crash pause", which are fixed before the run |
 | R2 | Do closing-auction orders work on the live account? | live `moc` | when the account is ready | accepted at 15:48, filled at the official close, reported by 16:05; long and short, a NYSE and a Nasdaq stock |
-| R3 | Do puts pay for restricted shorts? | any put code | after H3 | the 48 restricted shorts since Feb 2024, on Alpaca's historical option prices, still make money at a 10% spread, also without the two best trades. Only matters at $30k capital |
+| R3 ✗ | Do puts pay for restricted shorts? **No** | any put code | after H3 | the 48 restricted shorts since Feb 2024, on Alpaca's historical option prices, still make money at a 10% spread, also without the two best trades. Only matters at $30k capital |
 | R4 | More money than the account holds (leverage)? | capital above the account's equity | after paper and the first live months | the user decides. Section 21 suggests 2× or a capped 3×; past ~$100k a trade the 15 bps no longer holds on ALAB / BE |
 | R5 | Weighted slots instead of even? | a second allocation mode | any time after H3 | better P&L per $ of max drawdown in 2020–23 and in 2024–26, by order of use or by rule |
 
-R3 also checks what Alpaca's asset flags show for a stock under SSR. R1, R3 and R5 only need the ledger and the replay
+R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, it stays shortable and easy to borrow. R1, R3 and R5 only need the ledger and the replay
 (H1–H3), so they can run while the engine is being built. Only their own code waits for them.
 
 ## Steps (one commit each; tests first; full suite each step)
@@ -687,7 +692,7 @@ R3 also checks what Alpaca's asset flags show for a stock under SSR. R1, R3 and 
 | H6b | **Orders:** exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
 | H7 | **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |
 | H8 | **Reports:** `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
-| H9 | **Crash pause:** only the mechanisms that passed R1 | none until enabled | replay with it off = unchanged |
+| H9 | ~~**Crash pause:** only the mechanisms that passed R1~~ none passed, nothing to build | none until enabled | replay with it off = unchanged |
 | H10 | **Docs:** `guides/HGTP_ENGINE_GUIDE.md`, rows in `op_momentum_strategy/CLAUDE.md`, a recommendation in the findings doc | none | — |
 
 **Later, each after its research and with its own go-ahead:** puts (R3), the QQQ overnight strategy, weighted slots (R5),
