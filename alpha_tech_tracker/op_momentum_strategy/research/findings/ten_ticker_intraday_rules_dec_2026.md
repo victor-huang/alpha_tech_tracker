@@ -87,6 +87,10 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
 - **Leverage (section 21):** flat every night, so intraday buying power is enough. Compounded from $10k: 3× (whole
   account a trade) $64.5M, −36.6% drawdown, worst day −28.6%; 2× $4.7M, −24.1%; after a 40% yearly tax 3× ≈ $10.2M.
   Sizes past ~$1M a trade are not tradable in these names; suggested 2× or a capped 3×.
+- **Sizing by trades in the day (section 22), at the planned live settings** (book +$96.1k, drawdown −10.1%): one-trade days
+  barely pay (+$10 a trade, against +$84 and +$113 on two- and three-trade days). Splitting the unused slot over the open
+  trades on two-trade days: +$113.1k, −12.0%, better in all 7 years, worth building. Doubling three-trade days (up to $60k
+  in use): +$146.7k, −12.4%, but 83% of the gain is 2025–26, so paper first. Both: +$163.8k.
 - **Next:** test a market-crash pause for the book's buy-the-dip rules (CRWD, PLTR, ALAB weak-close, BE long, MRNA).
   New tickers are added one at a time only when a ticker-specific rule improves the book (as with MRNA); rules that carry
   across tickers are a bonus.
@@ -1552,8 +1556,66 @@ account is in the market 09:35 → close. Fixed book of 19.4, compounded from $1
 (fixed $10k trades on a $10k account, 3× on 3-trade days): +1,024% (+$102.4k), max drawdown −21% of the peak (−17.7% in
 2020).
 
-- **One day can take over a quarter of the account at 3×:** 2020-07-15, all three trades lost (−28.6%); next worst −15.8%.
+- **One day can take over a quarter of the account at 3×:** 2020-07-15, both trades lost (−28.6%; the BE short alone −24.2%); next worst −15.8%.
 - **The compounded figures are not reachable:** by 2025 a 3× trade is over $1M, more than ALAB, QBTS or RGTI take at
   09:35 at a 15 bps cost; results flatten once trades are large.
 - **Hindsight is multiplied too.** A fast sell-off like Feb–Apr 2020 hits the buy-the-dip rules together.
 - **Suggested:** 2× (−24% drawdown), or 3× with a cap on each trade's size (e.g. $50k–100k).
+
+## 22. Sizing by the number of trades in the day, at the planned live settings (`sizing_live.py`)
+
+The book as the engine would trade it: the config's fixed ranks, restricted shorts skipped, no stop check after 15:45, days
+with missing bars kept. 1,502 trades on 965 days, 2020-01-02 .. 2026-12-22, $10k a slot on $30k, not compounded, after cost:
+**+$96,059, max drawdown −10.1%** (+$102.4k at the study's looser settings of 19.4). Reports with 2026 by month:
+`backtest_result/hgtp_sizing/1_idle_slot_live.md` and `2_three_trade_doubling_live.md`.
+
+### 22.1 One-trade days barely pay
+
+| Trades that day | Days | Trades | Win rate | $ a trade | Total |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 575 | 575 | 51.7% | +$10 | +$5.7k |
+| 2 | 243 | 486 | 54.7% | +$84 | +$40.7k |
+| 3 | 147 | 441 | 58.3% | +$113 | +$49.6k |
+
+One-trade days are 60% of the days and 6% of the P&L. APP is 265 of them at +$2 a trade; MRNA (85, +$54) and BE (95, +$44)
+do better, ASTS alone lost (30, −$136). Not a filter: how many rules will fire is not known at entry.
+
+### 22.2 The two ways to add money, and what they make
+
+- **Idle slot (two-trade days):** the unused $10k is split over the trades still open once no other rule can fire: at 10:00
+  when MRNA (the only rule after 10:00) is not in its MA-up stage, else at 10:30. Never over $30k in use.
+- **Doubling (three-trade days):** when the third trade fires, $10k more in each trade still open. Up to $60k in use: 2×
+  intraday margin on $30k, or $60k of capital.
+
+Added money goes in at that bar's close, pays the same cost, leaves with the trade, and is not added to a restricted short.
+
+| Version | Total | Change | Max drawdown (of $30k) | Worst day | Daily Sharpe* |
+| --- | --- | --- | --- | --- | --- |
+| Book | +$96.1k | | −10.1% | −$2.9k | 2.84 |
+| **Idle slot** | **+$113.1k** | **+$17.1k** | −12.0% | −$3.2k | 2.93 |
+| **Doubling** | **+$146.7k** | **+$50.7k** | −12.4% | −$2.9k | 2.92 |
+| **Both** | **+$163.8k** | **+$67.7k** | −12.4% | −$3.2k | 3.05 |
+| Second trade $20k, third still taken (up to $40k) | +$128.2k | +$32.1k | −16.0% | −$3.3k | 2.82 |
+| Second trade $20k, third skipped (max $30k) | +$109.9k | +$13.9k | −16.4% | −$3.3k | 2.66 |
+| Every trade doubled | +$192.1k | +$96.1k | −20.3% | −$5.7k | 2.84 |
+
+\*Over days with a trade only, so higher than section 20's; compare within this table. Whole shares cost about 1% of each total.
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Book | +$4.2k | +$8.5k | +$6.4k | +$2.2k | +$15.4k | +$29.5k | +$29.8k |
+| Idle slot | +$5.6k | +$9.9k | +$7.1k | +$3.3k | +$20.9k | +$32.0k | +$34.4k |
+| Doubling | +$4.2k | +$9.8k | +$12.2k | +$0.5k | +$18.8k | +$53.1k | +$48.1k |
+| Both | +$5.6k | +$11.2k | +$12.9k | +$1.6k | +$24.2k | +$55.6k | +$52.7k |
+| Three-trade days | 0 | 5 | 4 | 4 | 11 | 45 | 78 |
+
+### 22.3 What to do with them
+
+- **Idle slot: worth building.** Better in all 7 years, +$70 a two-trade day (std err $17), at 10:00 and at 10:30 alike; 41% of
+  the gain is from 2025–26. It is more money at work, not a better edge: the Sharpe hardly moves.
+- **Doubling: paper trade it first.** +$345 a three-trade day (std err $71), but 83% of the gain is from 2025–26, the best 10
+  days make 53% of it, and it hurt 2023. Its small drawdown may not last: the book's worst day (2020-07-15) had two trades.
+- **A third trade at 10:30 is not worth doubling** (−$0.8k over 22 days); the gain comes from 09:35 (+$17.5k, 19 days), 09:45
+  (+$6.2k, 13) and 10:00 (+$27.7k, 93).
+- **Doubling the second trade is worse for its risk:** a deeper drawdown than the idle slot and, kept within $30k, less money.
+- The engine can't add to an open trade yet. The rules were chosen on this data, so all of it carries the book's hindsight.

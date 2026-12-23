@@ -86,6 +86,7 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `check_pc.py T1 T2 ...` | The lab's prior close vs the official previous close (Alpaca daily bars) on every traded session (section 19.4). |
 | `corr/wave_daily.py` | The wave prod plan (Finding 46) rebuilt per year 2020–26 → `wave_trades_<year>.csv` (run in `corr/`). |
 | `corr/corr_check.py` | Daily / weekly / monthly correlation of the book and the wave plan, worst days, and both together on $50k (section 20). |
+| `sizing_live.py [--lab-settings] [--out CSV]` | The book's days by number of trades; the idle slot, the three-trade doubling and other ways to add money at the planned live settings (section 22); `--lab-settings` runs the study's looser settings. Reports in `backtest_result/hgtp_sizing/`. Run from the repo root. |
 | `audit_book.py` | Rebuilds the seven rules from raw bars with its own code and compares trade by trade; 5-min open / close vs the daily bar; trades after a dropped session. |
 | `audit_costs.py` | NBBO quoted spread (Alpaca SIP) the minute after entry and the last minute for book trades; trades on / after early-close days; `audit_costs.csv`. |
 | `top3_addon.py TICKER [MAXPOS]` | The top-3 book's 7 base rules with each candidate rule of a new ticker added: P&L, drawdown, capped days, base trades pushed out, correlation. |
