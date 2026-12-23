@@ -2,7 +2,7 @@ import logging
 import os
 import re
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -16,6 +16,10 @@ logger = logging.getLogger("trade_api.tradestation")
 _AUTH_URL = "https://signin.tradestation.com/authorize"
 _TOKEN_URL = "https://signin.tradestation.com/oauth/token"
 _SCOPES = "openid offline_access profile MarketData ReadAccount Trade OptionSpreads"
+
+_REQUEST_TIMEOUT = (10, 30)  # connect, read seconds
+# how much earlier than our clock TradeStation may stamp an order we sent
+_ORDER_CLOCK_SLACK = timedelta(seconds=5)
 
 _BASE_URLS = {
     "live": "https://api.tradestation.com",
@@ -225,6 +229,8 @@ class TradeStationAPIClient(ExecutionClient):
         self._v3_base_url = _BASE_URLS.get(environment, _BASE_URLS["live"]) + "/v3"
         self._session = None
         self._user_id = None
+        self._sent_orders = {}  # client order ID -> what was sent under it, for find_order()
+        self._order_ids = {}  # OrderID -> client order ID
 
     # ------------------------------------------------------------------
     # Auth
@@ -303,6 +309,13 @@ class TradeStationAPIClient(ExecutionClient):
         )
         adapter = HTTPAdapter(pool_connections=30, pool_maxsize=30)
         self._session.mount("https://", adapter)
+        original_request = self._session.request
+
+        def request_with_timeout(*args, **kwargs):
+            kwargs["timeout"] = kwargs.get("timeout") or _REQUEST_TIMEOUT
+            return original_request(*args, **kwargs)
+
+        self._session.request = request_with_timeout
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -680,6 +693,7 @@ class TradeStationAPIClient(ExecutionClient):
         limit_price: float = None,
         time_in_force: str = "DAY",
         trade_action: str = None,
+        client_order_id: str = None,
     ) -> dict:
         _TS_ACTION_MAP = {
             "BUY_OPEN": "BUY",
@@ -711,20 +725,33 @@ class TradeStationAPIClient(ExecutionClient):
         }
         if ts_order_type == "Limit":
             body["LimitPrice"] = f"{float(limit_price):g}"
+        if client_order_id is not None:
+            body["OrderConfirmID"] = client_order_id
+            self._sent_orders.setdefault(client_order_id, []).append(
+                (body, datetime.now(timezone.utc))
+            )
 
         try:
             response = self._session.post(
                 self._v3_base_url + "/orderexecution/orders", json=body
             )
             data = self._parse(response)
+            order_data = _extract_v3_order(data)
+            order_id = str(order_data.get("OrderID") or "")
+            if not order_id:
+                raise APIError(
+                    code="ORDER_NOT_ACCEPTED",
+                    message=str(order_data.get("Message") or data),
+                )
         except APIError as exc:
             if _is_ts_insufficient_funds(exc):
                 raise InsufficientFundsError(str(exc)) from exc
             raise
-        order_data = _extract_v3_order(data)
+        if client_order_id is not None:
+            self._order_ids[order_id] = client_order_id
 
         return {
-            "order_id": str(order_data.get("OrderID", "")),
+            "order_id": order_id,
             "symbol": symbol.upper(),
             "quantity": float(quantity),
             "filled_qty": 0.0,
@@ -737,13 +764,55 @@ class TradeStationAPIClient(ExecutionClient):
             "raw_response": data,
         }
 
-    def order_status(self, order_id: str) -> dict:
+    def _todays_orders(self) -> dict:
         account_key = self._get_account_key()
         response = self._session.get(
             self._v3_base_url + f"/brokerage/accounts/{account_key}/orders",
             params={"pageSize": 200},
         )
-        data = self._parse(response)
+        return self._parse(response)
+
+    def find_order(self, client_order_id: str):
+        """TradeStation doesn't return the client order ID, so the day's orders are searched for what this client sent
+        under it (ticker, side, shares, type, price, time), leaving out the orders known to belong to another ID."""
+        sent = self._sent_orders.get(client_order_id)
+        if not sent:
+            raise LookupError(f"order {client_order_id} was not sent by this client")
+        data = self._todays_orders()
+        if isinstance(data, dict) and data.get("Errors"):
+            raise APIError(code="ORDERS_FAILED", message=str(data["Errors"]))
+        for order in data if isinstance(data, list) else data["Orders"]:
+            order_id = str(order.get("OrderID", ""))
+            owner = self._order_ids.get(order_id)
+            if owner == client_order_id or (
+                owner is None and any(self._is_sent_order(order, body, at) for body, at in sent)
+            ):
+                self._order_ids[order_id] = client_order_id
+                return self._normalize_order(order, order_id)
+        return None
+
+    @staticmethod
+    def _is_sent_order(order: dict, body: dict, sent_at: datetime) -> bool:
+        leg = (order.get("Legs") or [{}])[0]
+        if (
+            leg.get("Symbol", "").strip().upper() != body["Symbol"]
+            or leg.get("BuyOrSell", "").upper().startswith("BUY") != body["TradeAction"].startswith("BUY")
+            or float(leg.get("QuantityOrdered") or 0) != float(body["Quantity"])
+            or (order.get("OrderType") or body["OrderType"]).lower() != body["OrderType"].lower()
+        ):
+            return False
+        if "LimitPrice" in body and float(order.get("LimitPrice") or 0) != float(body["LimitPrice"]):
+            return False
+        opened = order.get("OpenedDateTime")
+        if not opened:
+            return True
+        opened = datetime.fromisoformat(opened.replace("Z", "+00:00"))
+        if opened.tzinfo is None:
+            opened = opened.replace(tzinfo=timezone.utc)
+        return opened >= sent_at - _ORDER_CLOCK_SLACK
+
+    def order_status(self, order_id: str) -> dict:
+        data = self._todays_orders()
         orders = data if isinstance(data, list) else data.get("Orders", [])
 
         for order in orders:

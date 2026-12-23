@@ -896,6 +896,34 @@ class TestStockClosePosition:
         assert pos.is_closed is True
         assert pos.exit_reason == "end_of_day"
 
+    @pytest.mark.parametrize("reason", ["end_of_day", "trailing_stop_ma20"])
+    def test_a_close_with_an_unknown_outcome_is_looked_up_by_the_retry(self, mocker, reason):
+        client = _make_alpaca_client()
+        client.get_open_positions.return_value = {"NVDA": {"qty": 30.0}}
+        client.get_stock_quote.return_value = {"QuoteResponse": {"QuoteData": [{"All": {"bid": 99.9, "ask": 100.1}}]}}
+        client.place_stock_order.side_effect = ConnectionError("answer lost")
+        client.find_order.side_effect = ConnectionError("lookup lost")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor._notify")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.order_submit._notify")
+        engine = _make_signal_engine_with_history("NVDA", _build_history_df([104.0], ma20=90.0, ma50=90.0, ma200=85.0))
+        monitor = PositionMonitor(client, engine)
+        pos = _make_stock_position(signal="BULLISH", shares=30)
+
+        monitor._close_stock_position(pos, reason)
+
+        sent_id = client.place_stock_order.call_args[1]["client_order_id"]
+        assert pos.close_order_failed is True and pos.unresolved_order_id == sent_id
+        client.find_order.side_effect = None
+        client.find_order.return_value = {"order_id": "o1", "status": "filled", "filled_qty": 30, "quantity": 30.0}
+        client.order_status.return_value = {"status": "filled", "filled_qty": 30, "filled_avg_price": 100.0}
+
+        monitor._close_stock_position(pos, reason)
+
+        client.find_order.assert_called_with(sent_id)
+        client.place_stock_order.assert_called_once()
+        assert pos.close_order_failed is False and pos.exit_order_id == "o1" and pos.unresolved_order_id is None
+        assert pos.exit_fill_price == 100
+
     def _close_with_escalation(self, mocker, sold, still_working=False, avg_fill_price=None, pos=None):
         client = _make_alpaca_client()
         client.get_open_positions.return_value = {"NVDA": {"qty": 30.0}}

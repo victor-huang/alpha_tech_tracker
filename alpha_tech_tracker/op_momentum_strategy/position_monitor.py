@@ -22,7 +22,8 @@ from .config import (
     _fmt_option,
 )
 from .models import ActivePosition, ReentryWatcher, _D, _stock_bid_ask, apply_slippage
-from .order_executor import place_option_order_in_tranches, place_stock_order
+from .order_executor import place_option_order_in_tranches, place_stock_market_order, place_stock_order
+from .order_submit import OrderUnresolvedError
 from .replay import _now_et, is_replay_mode
 
 # Imported lazily to avoid circular imports — OptionPriceMonitor imports from contract_selector
@@ -786,7 +787,6 @@ class PositionMonitor:
 
         is_short = pos.signal == "BEARISH"
         close_order_action = "BUY_COVER" if is_short else "SELL_CLOSE"
-        close_side = "BUY" if is_short else "SELL"
         close_label = "BUY TO COVER" if is_short else "SELL"
 
         mid_str = f" @ ~${float(mid):.2f}" if mid is not None else ""
@@ -819,12 +819,12 @@ class PositionMonitor:
                     pos.ticker,
                     pos.shares,
                 )
-                order = self._client.place_stock_order(
-                    symbol=pos.ticker,
-                    quantity=pos.shares,
-                    side=close_side,
-                    order_type="MARKET",
-                    trade_action=close_order_action,
+                order = place_stock_market_order(
+                    self._client,
+                    pos.ticker,
+                    pos.shares,
+                    close_order_action,
+                    client_order_id=pos.unresolved_order_id,
                 )
             else:
                 logger.info(
@@ -844,8 +844,10 @@ class PositionMonitor:
                     order_action=close_order_action,
                     feed=self._alpaca_feed,
                     signal_price=exit_signal_price,
+                    client_order_id=pos.unresolved_order_id,
                     **(order_options or {}),
                 )
+            pos.unresolved_order_id = None
             pos.exit_order_id = order.get("order_id")
             pos.close_order_failed = False
             logger.info("Stock close order placed: %s", pos.exit_order_id)
@@ -871,8 +873,9 @@ class PositionMonitor:
                 pos.exit_fill_price = _D(str(avg_fill))
                 return
             self._poll_exit_fill_price(pos)
-        except Exception:
+        except Exception as exc:
             logger.exception("Failed to place stock close order for %s", pos.ticker)
+            pos.unresolved_order_id = exc.client_order_id if isinstance(exc, OrderUnresolvedError) else None
             if not pos.close_order_reconciled:
                 pos.close_order_failed = True
             _notify(f"CLOSE FAILED {pos.ticker} x{pos.shares} shares reason={reason} — close manually")

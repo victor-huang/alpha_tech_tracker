@@ -34,7 +34,8 @@ The same signal logic drives both **live trading** (`trade_engine.py`) and **bac
 | `trade_engine.py` | `OpMomentumTradeEngine` orchestrator + `TickerSelector` (top-N ranking) |
 | `signal_engine.py` | `LiveSignalEngine`: 5-min bar aggregation, opening-range signal detection; bar source injected via `MarketDataClient` |
 | `position_monitor.py` | `PositionMonitor`: intraday stop/exit loop (hard stop, trailing MA, EOD) |
-| `order_executor.py` | Alpaca order placement with limit→ask/bid escalation and market fallback |
+| `order_executor.py` | Order placement with limit→ask/bid escalation and market fallback |
+| `order_submit.py` | Sends a stock order without ever sending it twice: an ID before sending, a broker lookup after a lost answer, `OrderUnresolvedError` when that fails too |
 | `wave_strategy_runner.py` | `WaveStrategyRunner`: the wave strategy engine (`--strategy wave-setups`). Trades the wave setup monitor's intraday signals with stock orders: $balance / slots a trade, skips when slots or balance are used, closes on the strategy's exit intents through `PositionMonitor._close_position`, mock fills at the strategy's prices; own log, state, PID and trades CSV (`logs/wave_strategy_engine*`). See `guides/WAVE_STRATEGY_ENGINE_GUIDE.md` |
 | `cli/wave.py` | Builds and runs the `WaveStrategyRunner` from the engine's arguments (config + short tickers, SIGTERM = stop with the state kept) |
 | `wave_strategy/` | The wave setup strategy shared by the monitor and the engine: `strategy.py` (`WaveSetupStrategy`, decisions as intents, `state()` / `restore()`), `feed.py` (`BarFeed`: warm-up, 5-min bars, refetch, backfill, watchdog), `intents.py`, `trades.py` (`evaluate_setup`), `specs.py` (config), `session.py`, `bars.py`, `drive_gate.py` (the engine's `--drive-long-gate`: 2-slot drive long on days the picks' drive long made money, Finding 49), `qqq_sleeve.py` (the engine's `--qqq-sleeve`: idle cash in QQQ while it trends up, Finding 50) |

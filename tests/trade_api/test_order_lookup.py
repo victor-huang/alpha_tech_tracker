@@ -1,0 +1,153 @@
+"""Client order IDs, find_order, refusal wording and request timeouts of the Alpaca and TradeStation clients."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+from alpaca.common.exceptions import APIError as AlpacaError
+
+from alpha_tech_tracker.trade_api.alpaca_client.client import AlpacaAPIClient
+from alpha_tech_tracker.trade_api.execution_client import InsufficientFundsError, OrderRefusedError
+from alpha_tech_tracker.trade_api.tradestation.client import APIError, TradeStationAPIClient
+
+
+def _alpaca():
+    client = AlpacaAPIClient.__new__(AlpacaAPIClient)
+    client._trading_client = MagicMock()
+    return client
+
+
+def _alpaca_error(status, message="x"):
+    return AlpacaError(f'{{"code":{status}10000,"message":"{message}"}}',
+                       SimpleNamespace(response=SimpleNamespace(status_code=status)))
+
+
+@pytest.mark.parametrize("order_type,extra", [("MARKET", {}), ("LIMIT", {"limit_price": 10.0})])
+def test_alpaca_sends_the_client_order_id(order_type, extra):
+    client = _alpaca()
+    client.place_stock_order("BE", 5, "BUY", order_type, client_order_id="abc", **extra)
+    assert client._trading_client.submit_order.call_args[1]["order_data"].client_order_id == "abc"
+
+
+def test_alpaca_find_order():
+    client = _alpaca()
+    found = client._trading_client.get_order_by_client_id.return_value
+    found.qty, found.filled_qty, found.filled_avg_price, found.limit_price, found.stop_price = "5", "5", "9", None, None
+    order = client.find_order("abc")
+    client._trading_client.get_order_by_client_id.assert_called_once_with("abc")
+    assert order["order_id"] == str(found.id) and order["filled_qty"] == 5 and order["quantity"] == 5
+
+
+def test_alpaca_find_order_none_only_when_the_broker_says_so():
+    client = _alpaca()
+    client._trading_client.get_order_by_client_id.side_effect = _alpaca_error(404)
+    assert client.find_order("abc") is None
+    for error in (_alpaca_error(500), ConnectionError("x")):
+        client._trading_client.get_order_by_client_id.side_effect = error
+        with pytest.raises(type(error)):
+            client.find_order("abc")
+
+
+@pytest.mark.parametrize("message,other", [
+    ("insufficient buying power", False),
+    ("insufficient qty available for order (requested: 60, available: 0)", True),
+    ("asset BE cannot be sold short: no locates for account", True),
+])
+def test_alpaca_refusal_wording(message, other):
+    client = _alpaca()
+    client._trading_client.submit_order.side_effect = Exception(f'{{"code":40310000,"message":"{message}"}}')
+    with pytest.raises(InsufficientFundsError) as error:
+        client.place_stock_order("BE", 5)
+    assert isinstance(error.value, OrderRefusedError) is other
+
+
+# --- TradeStation --------------------------------------------------------
+
+
+def _response(data, status=200):
+    return SimpleNamespace(status_code=status, json=lambda: data)
+
+
+def _tradestation():
+    client = TradeStationAPIClient("id", "secret", selected_account_key="SIM1", environment="sim")
+    client._session = MagicMock()
+    return client
+
+
+def _ts_order(order_id="7", side="Buy", quantity="5", symbol="BE", opened=None, **extra):
+    opened = opened or datetime.now(timezone.utc)
+    return dict({"OrderID": order_id, "Status": "FLL", "OpenedDateTime": opened.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "OrderType": "Limit", "LimitPrice": "10", "FilledPrice": "10",
+                 "Legs": [{"Symbol": symbol, "BuyOrSell": side, "QuantityOrdered": quantity,
+                           "ExecQuantity": quantity}]}, **extra)
+
+
+def _lose_answer(client, **order):
+    client._session.post.side_effect = ConnectionError("lost")
+    with pytest.raises(ConnectionError):
+        client.place_stock_order("BE", 5, "BUY", "LIMIT", limit_price=10.0, trade_action="BUY_OPEN",
+                                 client_order_id="abc", **order)
+
+
+def test_tradestation_sends_the_order_confirm_id():
+    client = _tradestation()
+    client._session.post.return_value = _response({"Orders": [{"OrderID": "7"}]})
+    client.place_stock_order("BE", 5, client_order_id="abc")
+    assert client._session.post.call_args[1]["json"]["OrderConfirmID"] == "abc"
+    client.place_stock_order("BE", 5)
+    assert "OrderConfirmID" not in client._session.post.call_args[1]["json"]
+
+
+def test_tradestation_find_order_by_what_was_sent():
+    client = _tradestation()
+    _lose_answer(client)
+    client._session.get.return_value = _response({"Orders": [
+        _ts_order("1", symbol="SNDK"), _ts_order("2", side="Sell"), _ts_order("3", quantity="6"),
+        _ts_order("4", opened=datetime.now(timezone.utc) - timedelta(minutes=10)),
+        _ts_order("5", LimitPrice="11"), _ts_order("6", OrderType="Market"), _ts_order("7")]})
+    order = client.find_order("abc")
+    assert order["order_id"] == "7" and order["filled_qty"] == 5 and order["status"] == "filled"
+
+
+def test_tradestation_find_order_skips_orders_it_already_knows():
+    client = _tradestation()
+    client._session.post.return_value = _response({"Orders": [{"OrderID": "7"}]})
+    client.place_stock_order("BE", 5, "BUY", "LIMIT", limit_price=10.0, trade_action="BUY_OPEN",
+                             client_order_id="earlier")
+    _lose_answer(client)
+    client._session.get.return_value = _response({"Orders": [_ts_order("7")]})
+    assert client.find_order("abc") is None
+    client._session.get.return_value = _response({"Orders": [_ts_order("7"), _ts_order("8")]})
+    assert client.find_order("abc")["order_id"] == "8"
+    assert client.find_order("earlier")["order_id"] == "7"
+
+
+def test_tradestation_find_order_raises_when_the_lookup_failed():
+    client = _tradestation()
+    _lose_answer(client)
+    client._session.get.return_value = _response({"Message": "busy"}, 503)
+    with pytest.raises(APIError):
+        client.find_order("abc")
+    client._session.get.return_value = _response({"Orders": [], "Errors": [{"AccountID": "SIM1", "Error": "x"}]})
+    with pytest.raises(APIError):
+        client.find_order("abc")
+    with pytest.raises(LookupError):
+        client.find_order("sent by another process")
+
+
+def test_tradestation_answer_without_an_order_id_is_an_error():
+    client = _tradestation()
+    client._session.post.return_value = _response({"Orders": [{"Error": "FAILED", "Message": "not accepted"}]})
+    with pytest.raises(APIError, match="not accepted"):
+        client.place_stock_order("BE", 5)
+
+
+def test_tradestation_requests_time_out():
+    client = TradeStationAPIClient("id", "secret", selected_account_key="SIM1", environment="sim")
+    with patch("requests_oauthlib.OAuth2Session.request") as request:
+        client._build_session({"access_token": "x"})
+        client._session.get("https://x")
+        client._session.post("https://x", json={}, timeout=None)
+        client._session.get("https://x", timeout=(10, 90))
+    timeouts = [call[1]["timeout"] for call in request.call_args_list]
+    assert timeouts == [(10, 30), (10, 30), (10, 90)]

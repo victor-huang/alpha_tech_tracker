@@ -23,7 +23,11 @@ from alpaca.data.requests import (
 )
 from alpaca.data.timeframe import TimeFrame
 
-from alpha_tech_tracker.trade_api.execution_client import ExecutionClient, InsufficientFundsError
+from alpha_tech_tracker.trade_api.execution_client import (
+    ExecutionClient,
+    InsufficientFundsError,
+    OrderRefusedError,
+)
 
 logger = logging.getLogger("trade_api.alpaca")
 
@@ -506,6 +510,7 @@ class AlpacaAPIClient(ExecutionClient):
         limit_price=None,
         time_in_force="DAY",
         trade_action=None,
+        client_order_id=None,
     ):
         order_side = OrderSide.BUY if side.upper() == "BUY" else OrderSide.SELL
         tif = getattr(TimeInForce, time_in_force.upper())
@@ -516,6 +521,7 @@ class AlpacaAPIClient(ExecutionClient):
                 qty=quantity,
                 side=order_side,
                 time_in_force=tif,
+                client_order_id=client_order_id,
             )
         elif order_type.upper() == "LIMIT":
             if limit_price is None:
@@ -528,6 +534,7 @@ class AlpacaAPIClient(ExecutionClient):
                 qty=quantity,
                 side=order_side,
                 time_in_force=tif,
+                client_order_id=client_order_id,
                 limit_price=limit_price,
             )
         else:
@@ -540,7 +547,8 @@ class AlpacaAPIClient(ExecutionClient):
             order = self._trading_client.submit_order(order_data=order_data)
         except Exception as exc:
             if "40310000" in str(exc):
-                raise InsufficientFundsError(str(exc)) from exc
+                for_funds = "buying power" in str(exc).lower()
+                raise (InsufficientFundsError if for_funds else OrderRefusedError)(str(exc)) from exc
             raise
 
         return {
@@ -687,8 +695,19 @@ class AlpacaAPIClient(ExecutionClient):
             raise APIError(code="CANCEL_FAILED", message=str(e))
 
     def order_status(self, order_id):
-        order = self._trading_client.get_order_by_id(order_id)
+        return self._order_dict(self._trading_client.get_order_by_id(order_id))
 
+    def find_order(self, client_order_id):
+        try:
+            order = self._trading_client.get_order_by_client_id(client_order_id)
+        except Exception as exc:
+            if getattr(exc, "status_code", None) == 404:
+                return None
+            raise
+        return self._order_dict(order)
+
+    @staticmethod
+    def _order_dict(order):
         return {
             "order_id": str(order.id),
             "client_order_id": order.client_order_id,

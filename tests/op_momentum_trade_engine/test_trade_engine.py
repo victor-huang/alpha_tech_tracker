@@ -5751,6 +5751,20 @@ class TestEntryMissedNotification:
         assert result is False
         engine._monitor.add_position.assert_not_called()
 
+    def test_stock_entry_with_an_unknown_outcome_is_not_reported_as_missed(self):
+        engine = self._make_live_engine(trade_type="stock")
+        order = {"order_id": "stk-1", "total_filled_qty": 0, "still_working": True}
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(10, _D("100.00"))), \
+             patch(_PLACE_STOCK_ORDER_PATH, return_value=order), \
+             patch(_POLL_ENTRY_FILL_PATH, return_value=(None, None)), \
+             patch(_NOTIFY_PATH) as mock_notify:
+            engine._enter_position(_make_signal_event("NVDA"), rank=0)
+
+        messages = [call[0][0] for call in mock_notify.call_args_list]
+        assert any("ENTRY UNCONFIRMED NVDA" in m and "stk-1" in m for m in messages)
+        assert not any("ENTRY MISSED" in m for m in messages)
+
     def test_stock_entry_missed_sends_notify(self):
         engine = self._make_live_engine(trade_type="stock")
 

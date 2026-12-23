@@ -3172,17 +3172,16 @@ class TestPlaceStockOrderStep3MarketOrderNotFilled:
 
         assert result["total_filled_qty"] == 13
 
-    def test_market_order_status_check_fails_assumes_full_fill(self):
-        # order_status() raising is treated the same as step1/step2's "fill
-        # status unknown — not cancelling" path: assume the order went through
-        # rather than risk under-crediting a share count that actually filled.
+    def test_market_order_status_check_fails_assumes_no_fill(self):
+        # A status that stays unreadable is no fill: a full one was assumed here before, and the engine then managed
+        # shares the broker had not bought.
         client = self._make_client_reaching_step3(RuntimeError("API timeout"))
         with patch(f"{_MODULE}.time.sleep", lambda _: None):
             result = place_stock_order(
                 client=client, ticker="META", shares=13, order_action="SELL_SHORT"
             )
 
-        assert result["total_filled_qty"] == 13
+        assert result["total_filled_qty"] == 0 and result["still_working"]
 
 
 class TestPlaceStockOrderCancelSettle:

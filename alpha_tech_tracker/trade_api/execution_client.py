@@ -12,6 +12,11 @@ class InsufficientFundsError(Exception):
     """
 
 
+class OrderRefusedError(InsufficientFundsError):
+    """Refused for good, but not for funds: shares held by another order or not in the account, no shares to borrow.
+    Aborts the escalation the same way."""
+
+
 class ExecutionClient(ABC):
     """
     Abstract interface for broker execution: account management, quotes, and order
@@ -114,13 +119,24 @@ class ExecutionClient(ABC):
         order_type: str,
         limit_price: float = None,
         time_in_force: str = "DAY",
+        trade_action: str = None,
+        client_order_id: str = None,
     ) -> dict:
         """
         Place a stock order.
+        client_order_id: the caller's own ID for the order (at most 22 characters),
+                         which find_order() finds it by.
         side: "BUY" | "SELL"
         order_type: "LIMIT" | "MARKET"
         Returns: {order_id, status, filled_qty, filled_avg_price, ...}
         """
+
+    def find_order(self, client_order_id: str) -> Optional[dict]:
+        """
+        The order sent with client_order_id, in order_status()'s format, or None
+        when the broker has none. Raises when the lookup itself failed.
+        """
+        raise NotImplementedError(f"{type(self).__name__} cannot look up orders by client order ID")
 
     @abstractmethod
     def order_status(self, order_id: str) -> dict:

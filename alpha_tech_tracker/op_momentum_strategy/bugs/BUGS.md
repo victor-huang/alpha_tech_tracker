@@ -296,3 +296,24 @@ paper trading". Found with stub clients; no real order is known to have come fro
 **Fix:** `run`, `start` and `restart` stop with a message when the broker is set to a live account and `--live` is
 missing (`missing_live_flag_error`), before a `restart` stops the running engine. Mock runs, replays, a TradeStation
 `sim` environment, the ETrade sandbox and Alpaca paper start as before.
+
+---
+
+## ~~G47 — A lost answer from the broker could double an order or invent a fill~~ ✓ Fixed
+
+**File:** `order_executor.py` `place_stock_order()`, `position_monitor.py` end-of-day close, both broker clients
+**Severity:** High — broker shares and engine shares drift apart, on entries and exits
+
+Every submit error except "insufficient funds" counted as "not placed", so an order whose answer was lost was followed by
+a second one. The last step's market order and the end-of-day close had no handling at all, a failed status request
+counted the whole order as filled, a failed cancel was followed by the next order on TradeStation, and TradeStation
+requests had no timeout. Found with stub brokers; no real order is known to have been hit.
+
+**Fix:** `order_submit.py` gives each order an ID before it is sent (Alpaca `client_order_id`, TradeStation
+`OrderConfirmID`) and, after an error, asks the broker for that order (`find_order`) before anything else goes out: found →
+carry on with it, not found → send again with the same ID, no answer → alert and no new order. A status that can't be read
+is asked for again (entries about 5 minutes, exits 30 seconds) and is never a fill; it ends in an `ORDER STATUS UNKNOWN`
+alert. An unresolved close is looked up before its retry sends anything. Shares filled before a refusal are kept.
+Refusals for held shares or missing locates no longer read "insufficient funds" (`OrderRefusedError`).
+
+**Still to try with test accounts:** how each broker answers a repeated ID, and TradeStation's spelling of the field.

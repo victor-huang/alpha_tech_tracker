@@ -4,10 +4,16 @@ import time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional, Tuple
 
-from alpha_tech_tracker.trade_api.execution_client import ExecutionClient, InsufficientFundsError
+from alpha_tech_tracker.trade_api.execution_client import (
+    ExecutionClient,
+    InsufficientFundsError,
+    OrderRefusedError,
+)
 
+from .config import _notify
 from .models import _D, _stock_bid_ask
 from .option_price_monitor import _quantize_option_price, ticker_is_penny_pilot
+from .order_submit import ENTRY_ASKS, EXIT_ASKS, OrderSender, OrderUnresolvedError, ask_until_answered
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +45,7 @@ _WORKING_STATUSES = frozenset({"new", "accepted", "pending_new", "partially_fill
                                "pending_replace", "accepted_for_bidding", "held"})
 _CANCEL_SETTLE_POLLS = 60
 _CANCEL_SETTLE_SECONDS = 0.5
+_CANCEL_RETRY_POLLS = 4  # a cancel request that failed is sent again after this many
 # Alpaca (paper at least) can hold an order 2-20 s before routing it at the open and around the close; a step's fill
 # wait starts once it is routed
 _ROUTE_WAIT_POLLS = 60
@@ -750,6 +757,21 @@ def place_option_order_in_tranches(
     return last_order, filled_so_far
 
 
+def place_stock_market_order(
+    client: ExecutionClient, ticker: str, shares: int, order_action: str, client_order_id: Optional[str] = None,
+) -> dict:
+    """One market order (the end-of-day close), as the broker returns it; a lost answer is looked up, see
+    order_submit. client_order_id: as in place_stock_order."""
+    sender = OrderSender(client, ticker, order_action, EXIT_ASKS, client_order_id)
+    return sender.send(
+        symbol=ticker,
+        quantity=shares,
+        side="BUY" if order_action in ("BUY_OPEN", "BUY_COVER") else "SELL",
+        order_type="MARKET",
+        trade_action=order_action,
+    )
+
+
 def place_stock_order(
     client: ExecutionClient,
     ticker: str,
@@ -760,6 +782,7 @@ def place_stock_order(
     feed=None,
     limit_attempts: Optional[int] = None,
     market_fallback: bool = True,
+    client_order_id: Optional[str] = None,
 ) -> dict:
     """
     Place a stock buy or sell order with 3-step fill escalation:
@@ -781,14 +804,20 @@ def place_stock_order(
     limit_attempts: limit orders in all (one at mid, the rest at ask / bid) instead of the default steps 1-2.
     market_fallback: False ends after the limit orders without step 3 (and without a market order when a quote
       fails); total_filled_qty says what filled.
+    client_order_id: of an earlier order for these shares that was left unresolved; it is looked up first, and carried
+      on with when the broker has it.
+    A lost answer never leads to a second order: the broker is asked for the order first (order_submit). Raises
+    OrderUnresolvedError when that fails too.
     Returns: {order_id, status, filled_qty, filled_avg_price} plus total_filled_qty, avg_fill_price (the
       share-weighted price over all its orders when each fill's price is known) and still_working (an order may
-      still fill: a cancel that did not settle, or an exit's market order not yet filled).
+      still fill: a cancel that did not settle, a status that can't be read, or an exit's market order not yet filled).
     """
     is_buy = order_action in ("BUY_OPEN", "BUY_COVER")
     is_exit = order_action in ("BUY_COVER", "SELL_CLOSE")
 
     side = "BUY" if is_buy else "SELL"
+    asks = EXIT_ASKS if is_exit else ENTRY_ASKS
+    sender = OrderSender(client, ticker, order_action, asks, client_order_id)
 
     _STALE_SPREAD_THRESHOLD = _D("0.03")
 
@@ -860,30 +889,59 @@ def place_stock_order(
         )
         return _market_step()
 
+    def _send(**order_fields) -> dict:
+        sent = sender.send(
+            symbol=ticker,
+            quantity=_shares_remaining[0],
+            side=side,
+            trade_action=order_action,
+            **order_fields,
+        )
+        # an order found after a lost answer can be an earlier, larger one (shares cut for buying power since)
+        quantity = sent.get("quantity")
+        if isinstance(quantity, (int, float)) and quantity > _shares_remaining[0]:
+            _shares_remaining[0] = int(quantity)
+        return sent
+
     def _place_limit(price) -> dict:
         rounded = float(price.quantize(_D("0.01"), rounding=ROUND_HALF_UP))
-        return client.place_stock_order(
-            symbol=ticker,
-            quantity=_shares_remaining[0],
-            side=side,
-            order_type="LIMIT",
-            limit_price=rounded,
-            trade_action=order_action,
-        )
+        return _send(order_type="LIMIT", limit_price=rounded)
 
     def _place_market() -> dict:
-        return client.place_stock_order(
-            symbol=ticker,
-            quantity=_shares_remaining[0],
-            side=side,
-            order_type="MARKET",
-            trade_action=order_action,
+        return _send(order_type="MARKET")
+
+    def _placement_ended(exc: Exception) -> dict:
+        """No further order after exc: raised, unless earlier orders filled shares the caller has to know of. An exit
+        left unresolved is always raised: its retry reads the broker's shares first."""
+        unresolved = isinstance(exc, OrderUnresolvedError)
+        if not _total_filled[0] or (unresolved and is_exit):
+            raise exc
+        logger.error(
+            "STOCK FILL_ESC %s %s: stopped with %d of %d shares filled: %s",
+            order_action, ticker, _total_filled[0], shares, exc,
         )
+        _still_working[0] = unresolved
+        return _enrich_result(order)
+
+    def _status_unknown(step: str, attempt: int) -> dict:
+        """The order's status stayed unreadable: its fills are not known, so none are assumed."""
+        logger.error(
+            "STOCK FILL_ESC %s attempt=%d %s %s: fill status unknown — not cancelling, no fill assumed, order=%s",
+            step, attempt, order_action, ticker, order.get("order_id"),
+        )
+        _still_working[0] = True
+        _notify(
+            f"ORDER STATUS UNKNOWN {order_action} {ticker}: order {order.get('order_id')} may be open or filled at the "
+            f"broker, {_total_filled[0]} of {shares} shares confirmed — check the broker"
+        )
+        return _enrich_result(order)
 
     def _check_fill_status(order_id: str):
-        """Return (is_filled, filled_qty). is_filled=None means status unknown."""
+        """Return (is_filled, filled_qty). is_filled=None means the status stayed unreadable for all the asking."""
         try:
-            status = client.order_status(order_id)
+            status = ask_until_answered(
+                lambda: client.order_status(order_id), f"ORDER {order_action} {ticker} status", asks
+            )
             filled_qty = int(status.get("filled_qty") or 0)
             _note_fill(order_id, status)
             return status.get("status") == "filled", filled_qty
@@ -894,13 +952,15 @@ def place_stock_order(
             )
             return None, 0
 
-    def _cancel_safely(order_id: str):
+    def _cancel_safely(order_id: str) -> bool:
         try:
             client.cancel_order(order_id)
+            return True
         except Exception:
             logger.warning(
                 "Could not cancel order %s (may already be filled)", order_id
             )
+            return False
 
     def _absorb_partial(order_id: str, step: str, attempt: int, filled_qty: int):
         """Record a partial fill from a cancelled order and reduce _shares_remaining."""
@@ -937,8 +997,8 @@ def place_stock_order(
     def _cancel_and_settle(order_id: str, step: str, attempt: int, filled_seen: int) -> bool:
         """Cancel the order and wait until the broker has finished it, absorbing fills that landed meanwhile. False
         when it is still working: another order could then double the position or find the shares held."""
-        _cancel_safely(order_id)
-        for _ in range(_CANCEL_SETTLE_POLLS):
+        cancelled = _cancel_safely(order_id)
+        for poll in range(1, _CANCEL_SETTLE_POLLS + 1):
             time.sleep(_CANCEL_SETTLE_SECONDS)
             try:
                 status = client.order_status(order_id)
@@ -949,8 +1009,11 @@ def place_stock_order(
             if filled > filled_seen:
                 _absorb_partial(order_id, f"{step}-post-cancel", attempt, filled - filled_seen)
                 filled_seen = filled
-            if status.get("status") not in _WORKING_STATUSES:
+            working = status.get("status") in _WORKING_STATUSES
+            if not working and (cancelled or status.get("status") != "open"):
                 return True
+            if not cancelled and poll % _CANCEL_RETRY_POLLS == 0:
+                cancelled = _cancel_safely(order_id)
         logger.error(
             "STOCK FILL_ESC %s attempt=%d %s %s: order %s still working after cancel — stopping escalation "
             "with %d of %d shares filled",
@@ -961,7 +1024,11 @@ def place_stock_order(
 
     def _market_step() -> dict:
         """Step 3 (and a failed quote with the market fallback): a market order, credited with what really fills."""
-        order = _place_market()
+        nonlocal order
+        try:
+            order = _place_market()
+        except Exception as exc:
+            return _placement_ended(exc)
         order_id = order.get("order_id")
         logger.info("STOCK FILL_ESC step3 market order placed: id=%s", order_id)
         _wait_until_routed(order)
@@ -980,6 +1047,8 @@ def place_stock_order(
             fill_status, filled_qty = _check_fill_status(order_id)
             if fill_status is not False:
                 break
+        if fill_status is None:
+            return _status_unknown("step3", 1)
         if fill_status is False and is_exit:
             # an exit's market order stays working: cancelling it would leave the shares held
             logger.error(
@@ -1043,10 +1112,13 @@ def place_stock_order(
                         _shares_remaining[0] = new_shares
                         continue
                 logger.warning(
-                    "STOCK FILL_ESC step1 attempt=%d %s %s: insufficient funds — aborting",
+                    "STOCK FILL_ESC step1 attempt=%d %s %s: %s — aborting",
                     attempt, order_action, ticker,
+                    f"refused by the broker ({exc})" if isinstance(exc, OrderRefusedError) else "insufficient funds",
                 )
-                raise
+                return _placement_ended(exc)
+            if isinstance(exc, OrderUnresolvedError):
+                return _placement_ended(exc)
             logger.warning(
                 "STOCK FILL_ESC step1 attempt=%d %s %s: placement failed, escalating",
                 attempt, order_action, ticker, exc_info=True,
@@ -1065,12 +1137,7 @@ def place_stock_order(
             _total_filled[0] += _shares_remaining[0]
             return _enrich_result(order)
         if fill_status is None:
-            logger.warning(
-                "STOCK FILL_ESC step1 attempt=%d %s %s: fill status unknown — not cancelling, returning order",
-                attempt, order_action, ticker,
-            )
-            _total_filled[0] += _shares_remaining[0]
-            return _enrich_result(order)
+            return _status_unknown("step1", attempt)
         _absorb_partial(order_id, "step1", attempt, filled_qty)
         settled = _cancel_and_settle(order_id, "step1", attempt, filled_qty)
         if _shares_remaining[0] <= 0 or not settled:
@@ -1109,10 +1176,13 @@ def place_stock_order(
                         _shares_remaining[0] = new_shares
                         continue
                 logger.warning(
-                    "STOCK FILL_ESC step2 attempt=%d %s %s: insufficient funds — aborting",
+                    "STOCK FILL_ESC step2 attempt=%d %s %s: %s — aborting",
                     attempt, order_action, ticker,
+                    f"refused by the broker ({exc})" if isinstance(exc, OrderRefusedError) else "insufficient funds",
                 )
-                raise
+                return _placement_ended(exc)
+            if isinstance(exc, OrderUnresolvedError):
+                return _placement_ended(exc)
             logger.warning(
                 "STOCK FILL_ESC step2 attempt=%d %s %s: placement failed, escalating",
                 attempt, order_action, ticker, exc_info=True,
@@ -1130,12 +1200,7 @@ def place_stock_order(
             _total_filled[0] += _shares_remaining[0]
             return _enrich_result(order)
         if fill_status is None:
-            logger.warning(
-                "STOCK FILL_ESC step2 attempt=%d %s %s: fill status unknown — not cancelling, returning order",
-                attempt, order_action, ticker,
-            )
-            _total_filled[0] += _shares_remaining[0]
-            return _enrich_result(order)
+            return _status_unknown("step2", attempt)
         _absorb_partial(order_id, "step2", attempt, filled_qty)
         settled = _cancel_and_settle(order_id, "step2", attempt, filled_qty)
         if _shares_remaining[0] <= 0 or not settled:

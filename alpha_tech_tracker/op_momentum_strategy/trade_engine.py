@@ -575,6 +575,17 @@ class OpMomentumTradeEngine:
             # retry attempts; polled_qty only reflects the last order placed.
             filled_qty = order.get("total_filled_qty") if order.get("total_filled_qty") is not None else polled_qty
             if filled_qty is not None:
+                if filled_qty == 0 and order.get("still_working"):
+                    logger.error(
+                        "Entry order %s for %s stock: no fill confirmed, it may still be at the broker — not tracked",
+                        order.get("order_id"),
+                        event.ticker,
+                    )
+                    _notify(
+                        f"ENTRY UNCONFIRMED {event.ticker} stock — order {order.get('order_id')} may still fill at the"
+                        f" broker, the engine doesn't track it: check the broker"
+                    )
+                    return False
                 if filled_qty == 0:
                     logger.error(
                         "Entry order for %s stock filled 0 shares (rejected/missed) — discarding position",

@@ -441,6 +441,9 @@ account number, so the engine doesn't start with open positions from another acc
 
 ### Order safety (step H0)
 
+**Built 2026-12-22, not deployed** (`order_submit.py`, `bugs/BUGS.md` G47). Pushing the branch deploys it to both live
+engines at the node's next pull. Repeated order IDs still have to be tried on paper and on the TradeStation simulator.
+
 `place_stock_order` treats every error on submit, except "insufficient funds", as "not placed" and goes on to the next
 price. If the order did reach the broker and only the answer was lost, a second one goes out. In a test with the real
 function the broker held 100 shares and the engine recorded 50, on entries and on exits. **Both live engines** and the wave

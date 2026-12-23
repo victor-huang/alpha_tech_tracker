@@ -119,6 +119,8 @@ class ActivePosition:
     exit_fill_pending: bool = False
     exit_partial_qty: int = 0
     exit_partial_price: Optional[Decimal] = None
+    # a close order whose fate at the broker is unknown: looked up before the close is retried (not saved)
+    unresolved_order_id: Optional[str] = None
     use_ma_fast: bool = False
     max_favorable_move: Decimal = Decimal("0")
     timed_exit_minutes: Optional[int] = None
