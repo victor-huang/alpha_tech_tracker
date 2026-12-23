@@ -744,6 +744,10 @@ class TradeStationAPIClient(ExecutionClient):
                     code="ORDER_NOT_ACCEPTED",
                     message=str(order_data.get("Message") or data),
                 )
+            if str(order_data.get("Error") or "OK").upper() != "OK":
+                # a refused order gets status 200 and an OrderID too; it must not be found as the one sent
+                self._order_ids[order_id] = "refused"
+                raise APIError(code="400", message=str(order_data.get("Message") or data))
         except APIError as exc:
             if _is_ts_insufficient_funds(exc):
                 raise InsufficientFundsError(str(exc)) from exc
@@ -775,22 +779,28 @@ class TradeStationAPIClient(ExecutionClient):
 
     def find_order(self, client_order_id: str):
         """TradeStation doesn't return the client order ID, so the day's orders are searched for what this client sent
-        under it (ticker, side, shares, type, price, time), leaving out the orders known to belong to another ID."""
+        under it (ticker, side, shares, type, price, time), leaving out the orders known to belong to another ID. A
+        repeat of the ID that was refused looks the same: an order that ended unfilled is the last choice."""
         sent = self._sent_orders.get(client_order_id)
         if not sent:
             raise LookupError(f"order {client_order_id} was not sent by this client")
         data = self._todays_orders()
         if isinstance(data, dict) and data.get("Errors"):
             raise APIError(code="ORDERS_FAILED", message=str(data["Errors"]))
+        ended = None
         for order in data if isinstance(data, list) else data["Orders"]:
             order_id = str(order.get("OrderID", ""))
             owner = self._order_ids.get(order_id)
             if owner == client_order_id or (
                 owner is None and any(self._is_sent_order(order, body, at) for body, at in sent)
             ):
+                found = self._normalize_order(order, order_id)
+                if found["status"] in ("canceled", "expired") and not found["filled_qty"]:
+                    ended = ended or found
+                    continue
                 self._order_ids[order_id] = client_order_id
-                return self._normalize_order(order, order_id)
-        return None
+                return found
+        return ended
 
     @staticmethod
     def _is_sent_order(order: dict, body: dict, sent_at: datetime) -> bool:

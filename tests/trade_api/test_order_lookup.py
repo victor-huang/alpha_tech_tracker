@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from alpaca.common.exceptions import APIError as AlpacaError
 
+from alpha_tech_tracker.op_momentum_strategy.order_submit import is_refusal
 from alpha_tech_tracker.trade_api.alpaca_client.client import AlpacaAPIClient
 from alpha_tech_tracker.trade_api.execution_client import InsufficientFundsError, OrderRefusedError
 from alpha_tech_tracker.trade_api.tradestation.client import APIError, TradeStationAPIClient
@@ -166,3 +167,35 @@ def test_tradestation_order_missing_from_the_list_is_unknown(answer):
     client = _tradestation()
     client._session.get.return_value = _response(answer)
     assert client.order_status("7")["status"] == "unknown"
+
+
+REPEATED = {"Orders": [{"Error": "FAILED", "OrderID": "9",  # as the simulator answers, with status 200
+                        "Message": "Order failed. OrderConfirmID must be unique and no longer than 22 characters."}]}
+
+
+def test_tradestation_refused_order_is_not_a_placed_one():
+    client = _tradestation()
+    client._session.post.return_value = _response(REPEATED)
+    with pytest.raises(APIError, match="must be unique") as error:
+        client.place_stock_order("BE", 5, client_order_id="abc")
+    assert is_refusal(error.value)
+    client._session.post.return_value = _response(
+        {"Orders": [{"Error": "FAILED", "OrderID": "9", "Message": "Order failed. Not enough buying power."}]})
+    with pytest.raises(APIError):
+        client.place_stock_order("BE", 5)
+
+
+@pytest.mark.parametrize("status,filled", [("DON", "0"), ("FLL", "5"), ("FLP", "2"), ("OUT", "0")])
+def test_tradestation_repeated_id_finds_the_first_order(status, filled):
+    client = _tradestation()
+    _lose_answer(client)
+    first, refused = _ts_order("7", Status=status), _ts_order("9", Status="REJ")
+    first["Legs"][0]["ExecQuantity"], refused["Legs"][0]["ExecQuantity"] = filled, "0"
+    client._session.get.return_value = _response({"Orders": [refused, first]})
+    found = client.find_order("abc")  # the refusal's answer lost too
+    assert found["order_id"] == "7" or (status == "OUT" and not found["filled_qty"])
+    client._session.post.side_effect = None
+    client._session.post.return_value = _response(REPEATED)
+    with pytest.raises(APIError):
+        client.place_stock_order("BE", 5, "BUY", "LIMIT", limit_price=10.0, trade_action="BUY_OPEN", client_order_id="abc")
+    assert client.find_order("abc")["order_id"] == "7"

@@ -329,4 +329,10 @@ Refusals for held shares or missing locates no longer read "insufficient funds" 
 **Left open:** the wave engine only alerts an unconfirmed entry (`ENTRY UNCONFIRMED`), it doesn't take it over; the ID of an
 unresolved close is lost over a restart.
 
-**Still to try with test accounts:** the end states TradeStation really sends, how each broker answers a repeated ID, and TradeStation's spelling of the field.
+**Tried on Alpaca paper and the TradeStation simulator (2026-12-23, market closed, one-share limits, all cancelled):** both
+refuse a repeated ID, also after the first order was cancelled, and a lost answer led to one order only. TradeStation's field
+name `OrderConfirmID` is right and a cancelled order ends as `OUT`. It refuses an order with status 200, `"Error": "FAILED"`
+and an OrderID, which the client took for a placed order: now an error for stock orders, and the refused repeat is never
+found in place of the first order. Option orders still take such an answer for a placed order.
+
+**Not tried yet:** fills, part fills (`FLP`) and market orders at the brokers; they need an open market.
