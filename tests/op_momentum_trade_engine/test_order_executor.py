@@ -2462,7 +2462,7 @@ class TestTrancheFilling:
             )
         assert mock_inner.call_count == 2
         assert filled == 5
-        assert order == {}
+        assert order["order_id"] == self._filled_order()[0]["order_id"]  # the entry's ID and price come from it
 
     def test_tranche1_misses_immediately_stops_with_zero_filled(self):
         """contracts=10, tranche 1 MISSes (confirmed_filled=0) → filled_so_far=0, last_order={}."""
@@ -3496,3 +3496,78 @@ class TestPlaceStockOrderQuoteFailMarketFill:
         result = self._place({"status": "filled", "filled_qty": 10, "filled_avg_price": 100.0})
 
         assert result["total_filled_qty"] == 10
+
+
+class TestRefusedOptionOrder:
+    """A broker that refuses an option order when it is sent, instead of rejecting it later."""
+
+    @staticmethod
+    def _escalate(client, contracts=2, **options):
+        with patch("alpha_tech_tracker.op_momentum_strategy.order_executor.time.sleep"):
+            return _place_with_fill_escalation(
+                client=client, ticker="TSLA", option_symbol="TSLA250420C00240000", option_type="CALL",
+                contracts=contracts, order_action="BUY_OPEN", **options)
+
+    def test_a_refused_market_order_fills_nothing(self):
+        client = _make_client()
+        client.get_option_quote_by_occ.side_effect = RuntimeError("no quote")
+        client.place_option_order.side_effect = RuntimeError("Order failed")
+        assert self._escalate(client) == ({}, 0)
+
+    @pytest.mark.parametrize("error", [InsufficientFundsError("no"), RuntimeError("Order failed")])
+    @pytest.mark.parametrize("quotes", ["live", "lost after the first order"])
+    def test_contracts_filled_before_the_refusal_are_kept(self, error, quotes):
+        client = _make_client()
+        sent = []
+
+        def place(**order):
+            if sent:
+                raise error
+            sent.append(order)
+            if quotes != "live":
+                client.get_option_quote_by_occ.side_effect = RuntimeError("no quote")
+            return {"order_id": "first"}
+
+        client.place_option_order.side_effect = place
+        client.order_status.return_value = {"status": "open", "filled_qty": 1}
+        order, filled = self._escalate(client)
+        assert (order["order_id"], filled) == ("first", 1)
+
+    def test_a_tick_refusal_is_sent_again_at_the_tick(self):
+        client = _make_client(bid=41.60, ask=41.70)
+
+        def place(**order):
+            if round(order["price"] * 10, 6) % 1:
+                raise RuntimeError("Price = 41.65 not rounded to a valid price increment [ 0.1 ]")
+            return {"order_id": "second"}
+
+        client.place_option_order.side_effect = place
+        client.order_status.return_value = {"status": "filled", "filled_qty": 2}
+        order, filled = self._escalate(client)
+        assert (order["order_id"], filled) == ("second", 2)
+        assert [c.kwargs["price"] for c in client.place_option_order.call_args_list] == [41.65, 41.7]
+
+    @pytest.mark.parametrize("filled_first", [2, 1])
+    def test_a_refused_later_tranche_keeps_the_order_that_filled(self, filled_first):
+        client = _make_client()
+
+        def place(**order):
+            if client.place_option_order.call_count > 1:
+                raise InsufficientFundsError("no")
+            return {"order_id": "first"}
+
+        client.place_option_order.side_effect = place
+        client.order_status.return_value = {
+            "status": "filled" if filled_first == 2 else "canceled", "filled_qty": filled_first, "filled_avg_price": 5.0}
+        with patch("alpha_tech_tracker.op_momentum_strategy.order_executor.time.sleep"):
+            order, filled = place_option_order_in_tranches(
+                client=client, ticker="TSLA", option_symbol="TSLA250420C00240000", option_type="CALL", contracts=4,
+                order_action="BUY_OPEN")
+        assert (order["order_id"], filled, order["avg_fill_price"]) == ("first", filled_first, 5)
+
+    def test_an_unfilled_last_order_does_not_hide_the_partly_filled_one(self):
+        client = _make_client()
+        client.place_option_order.side_effect = [{"order_id": str(n)} for n in range(1, 60)]
+        client.order_status.side_effect = lambda order_id: {"status": "canceled", "filled_qty": int(order_id == "1")}
+        order, filled = self._escalate(client)
+        assert (order["order_id"], filled) == ("1", 1) and client.place_option_order.call_count > 2
