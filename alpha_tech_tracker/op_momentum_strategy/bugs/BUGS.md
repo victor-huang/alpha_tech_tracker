@@ -281,3 +281,18 @@ Reproduced with a stub broker. Live logs of the TradeStation engine from before 
 
 **Fix (commit `ddb4848`):** both clients raise, and `{}` only means no open positions. The sync retries three times and
 then leaves its positions alone; the pre-close check goes ahead with the engine's own share count.
+
+---
+
+## ~~G46 — An engine started without `--live` traded a live TradeStation account~~ ✓ Fixed
+
+**File:** `op_momentum_trade_engine.py` `main()`, `cli/windows.py`
+**Severity:** High — real orders from a run meant to be on paper
+
+`--live` only chose between Alpaca's paper and live accounts. The TradeStation and ETrade clients take the account from
+`config.json`, so with a live account there, `run` or `start` without `--live` traded it, while the help said "default:
+paper trading". Found with stub clients; no real order is known to have come from it.
+
+**Fix:** `run`, `start` and `restart` stop with a message when the broker is set to a live account and `--live` is
+missing (`missing_live_flag_error`), before a `restart` stops the running engine. Mock runs, replays, a TradeStation
+`sim` environment, the ETrade sandbox and Alpaca paper start as before.

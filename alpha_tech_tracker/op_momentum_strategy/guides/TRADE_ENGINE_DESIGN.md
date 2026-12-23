@@ -400,7 +400,7 @@ python -m alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine \
 
 | Flag | Default | Description |
 |---|---|---|
-| `--live` | off | Use live trading account (default: paper) |
+| `--live` | off | Use live trading account (default: paper). Without it `run` / `start` / `restart` refuse a TradeStation or ETrade account that `config.json` sets to live; mock runs and replays are exempt |
 | `--simulate` | off | Simulate fills at mid price, no orders placed |
 | `--tickers NVDA CRWD …` | universe | Override ticker watchlist |
 | `--stop-pct FLOAT` | `0.15` | Hard stop as fraction of OR range |

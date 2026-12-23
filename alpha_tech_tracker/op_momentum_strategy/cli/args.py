@@ -44,7 +44,8 @@ def parse_args(argv=None):
         "--live",
         action="store_true",
         default=False,
-        help="Use live trading account (default: paper trading)",
+        help="Use live trading account (default: paper trading). Required for any live account: without it the "
+        "engine does not start when config.json points TradeStation or ETrade at a live account",
     )
     parser.add_argument(
         "--mock-trade-execution",

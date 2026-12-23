@@ -1,6 +1,10 @@
 from argparse import Namespace
 from unittest.mock import Mock, patch
 
+import pytest
+
+from alpha_tech_tracker.op_momentum_strategy import config
+from alpha_tech_tracker.op_momentum_strategy import op_momentum_trade_engine as engine_cli
 from alpha_tech_tracker.op_momentum_strategy.contract_selector import (
     ITMOptionContractSelector,
     TimePremiumContractSelector,
@@ -11,6 +15,8 @@ from alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine import (
     _build_option_price_monitor,
     _build_sip_quote_client,
     _resolve_is_paper,
+    missing_live_flag_error,
+    parse_args,
 )
 from alpha_tech_tracker.op_momentum_strategy.option_price_monitor import (
     OptionPriceMonitor,
@@ -124,6 +130,86 @@ class TestResolveIsPaper:
 
     def test_replay_range_with_live_flag_is_not_paper(self):
         assert _resolve_is_paper(_args(live=True, replay_start="2026-04-01", replay_end="2026-04-10")) is False
+
+
+@pytest.fixture
+def live_tradestation(monkeypatch):
+    monkeypatch.setattr(config, "EXECUTION_BROKER", "tradestation")
+    monkeypatch.setattr(config, "TRADESTATION_ENVIRONMENT", "live")
+
+
+@pytest.mark.usefixtures("live_tradestation")
+class TestMissingLiveFlagError:
+    @pytest.mark.parametrize("argv", [
+        ["run"],
+        ["start"],
+        ["restart"],
+        ["run", "--strategy", "wave-setups"],
+        ["run", "--execution-broker", "tradestation"],
+        ["start", "--replay-date", "2026-04-01"],  # only `run` replays
+        ["run", "--replay-start", "2026-04-01"],  # a range needs both ends
+    ])
+    def test_refuses_a_live_account(self, argv):
+        assert "--live is missing" in missing_live_flag_error(parse_args(argv))
+
+    @pytest.mark.parametrize("argv", [
+        ["start", "--live"],
+        ["start", "--mock-trade-execution"],
+        ["run", "--replay-date", "2026-04-01"],
+        ["run", "--replay-start", "2026-04-01", "--replay-end", "2026-04-10"],
+        ["start", "--execution-broker", "alpaca"],  # paper account
+    ])
+    def test_allows_live_mock_replay_and_alpaca_paper(self, argv):
+        assert missing_live_flag_error(parse_args(argv)) is None
+
+    @pytest.mark.parametrize("environment, refused", [("sim", False), ("live", True), ("simulation", True)])
+    def test_only_the_sim_environment_is_not_live(self, monkeypatch, environment, refused):
+        monkeypatch.setattr(config, "TRADESTATION_ENVIRONMENT", environment)
+        assert bool(missing_live_flag_error(parse_args(["run"]))) is refused
+
+    @pytest.mark.parametrize("sandbox, refused", [(True, False), (False, True)])
+    def test_etrade_is_live_outside_the_sandbox(self, monkeypatch, sandbox, refused):
+        monkeypatch.setattr(config, "ETRADE_SANDBOX", sandbox)
+        assert bool(missing_live_flag_error(parse_args(["run", "--execution-broker", "etrade"]))) is refused
+
+
+@pytest.mark.usefixtures("live_tradestation")
+class TestMainLiveGuard:
+    @pytest.fixture
+    def engine(self, monkeypatch, mocker, tmp_path):
+        """main() with everything that acts replaced; call it with the command line."""
+        for name in ("_load_config", "_daemon_stop", "_run_daemon", "_run_foreground", "build_execution_client"):
+            mocker.patch.object(engine_cli, name)
+        mocker.patch.object(engine_cli, "_read_pid", return_value=None)
+
+        def main(*argv):
+            monkeypatch.setattr("sys.argv", ["engine", *argv, "--log-file", str(tmp_path / "engine.log")])
+            engine_cli.main()
+        return main
+
+    @pytest.mark.parametrize("action", ["run", "start", "restart"])
+    def test_refused_start_touches_nothing(self, engine, action):
+        with pytest.raises(SystemExit) as exit_info:
+            engine(action)
+
+        assert "--live is missing" in exit_info.value.code
+        engine_cli._daemon_stop.assert_not_called()
+        engine_cli._run_daemon.assert_not_called()
+        engine_cli._run_foreground.assert_not_called()
+
+    def test_restart_with_live_goes_ahead(self, engine):
+        engine("restart", "--live")
+
+        engine_cli._daemon_stop.assert_called_once()
+        engine_cli._run_daemon.assert_called_once()
+
+    def test_stop_and_status_need_no_flag(self, engine):
+        for action in ("stop", "status"):
+            with pytest.raises(SystemExit) as exit_info:
+                engine(action)
+            assert exit_info.value.code == 0
+
+        engine_cli._daemon_stop.assert_called_once()
 
 
 class TestBuildMarketDataClient:

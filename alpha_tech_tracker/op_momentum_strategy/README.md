@@ -151,7 +151,8 @@ positional arguments:
       run: foreground | start: daemon | stop | status | restart
 
 optional arguments:
-  --live                    Use live trading account (default: paper trading)
+  --live                    Use live trading account (default: paper trading); without it the engine refuses to
+                            start on a live TradeStation / ETrade account
   --mock-trade-execution    Simulate order fills at mid bid/ask — no real orders placed
   --tickers                 Override ticker universe, e.g. --tickers NVDA TSLA
   --stop-pct                Hard stop as fraction of OR range (default: 0.15)

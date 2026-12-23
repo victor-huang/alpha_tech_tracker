@@ -27,6 +27,7 @@ from .cli import (  # noqa: F401  — re-exported for backward compatibility
     _warn_replay_feed_mismatch,
     _write_pid,
     build_engine,
+    missing_live_flag_error,
     parse_args,
 )
 from .cli.args import WAVE_STRATEGY
@@ -194,6 +195,12 @@ def main():
     _TICKER_SETS = {"V3": DEFAULT_TICKERS, "AT": ACTIVELY_TRADE_TICKERS}
     args.tickers = args.tickers or _TICKER_SETS.get(args.ticker_set)
     _load_config()
+
+    # before anything else, so that a refused restart leaves the running engine alone
+    if args.action in ("run", "start", "restart"):
+        error = missing_live_flag_error(args)
+        if error:
+            sys.exit(error)
 
     if args.no_notify:
         disable_notifications()

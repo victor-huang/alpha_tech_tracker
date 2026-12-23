@@ -23,9 +23,10 @@ harness with a simulated broker, and a monitoring report.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
-4. **Never start an engine on this machine without `--mock-trade-execution`.** A plain `run` trades the **live**
-   TradeStation account. The `config.json` here holds live keys for both brokers, TradeStation is its default broker, and
-   that client ignores a missing `--live`, although the help says "default: paper trading" (tested with stub clients).
+4. **Never start an engine on this machine without `--mock-trade-execution`.** The `config.json` here holds live keys for
+   both brokers, and TradeStation is its default broker. The engine now refuses to start on a live account without
+   `--live` (`missing_live_flag_error`), but `--live` trades real money, and scripts that build a client themselves
+   have no such check.
    Replays are always mock. Paper keys and a TradeStation simulator account come from the user.
 5. **Baseline before the first change:** `python -m pytest tests/op_momentum_trade_engine tests/trade_api -q` from the
    repo root: about 3,200 passed, 23 skipped, none failed, in about 30 seconds. Write down your own number first, because
@@ -225,7 +226,7 @@ day. The new strategy uses the layer below it, as the wave engine does: command 
 | `stop` waits 10 seconds, then kills the process (`cli/daemon.py`); one entry on 2026-12-21 took 2 min 10 s | saves every order before sending it, waits longer, and looks its orders up at the broker after a restart | H6b, H7 |
 | The node runs `git pull` in both checkouts before it starts anything. A tracked file edited there can make the pull fail, and then neither live engine starts | keeps the config the user edits outside git | H7 |
 | The opening-range engine's holiday calendar misses three holidays (MLK Day, Presidents' Day, Juneteenth) | uses `wave_strategy/session.py`, which has them and the early closes | H4 |
-| `--live` doesn't protect a TradeStation account. That client takes its environment from `config.json`, so without `--live` it still trades live there (tested) | needs `--live` for a live account at any broker, and so do all the other engines. Both live command lines have it | H6a |
+| `--live` doesn't protect a TradeStation account. That client takes its environment from `config.json`, so without `--live` it still traded live there. **Fixed 2026-12-22** for the trade engine: it refuses to start (`missing_live_flag_error` in `cli/windows.py`) | needs `--live` for a live account at any broker, and so do all the other engines. Both live command lines have it | H6a (keep the check for `--account`) |
 | The runner's session ends 5 minutes after the close | makes that a setting: this engine needs about 15, for the 16:01 check and the extended-hours sale | H6b |
 
 **Two bugs in the live engines,** found on the way, were fixed on 2026-12-22, apart from this plan (`bugs/BUGS.md`, G44 and

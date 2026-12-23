@@ -2,6 +2,7 @@
 
 Extracted verbatim from op_momentum_trade_engine.py.
 """
+from .. import config
 from ..models import WindowConfig
 
 
@@ -61,3 +62,34 @@ def _parse_windows(args) -> list:
 def _resolve_is_paper(args) -> bool:
     """Return True unless --live is set. --live is the sole control for paper vs live account."""
     return not getattr(args, "live", False)
+
+
+def _places_orders(args) -> bool:
+    """False with --mock-trade-execution and for a replay. Only `run` replays: `start` ignores the replay flags."""
+    if args.mock_trade_execution:
+        return False
+    is_replay = bool(args.replay_date) or bool(args.replay_start and args.replay_end)
+    return not (is_replay and args.action == "run")
+
+
+def missing_live_flag_error(args):
+    """Why this start must be refused: it would trade a live account without --live. None when it may start.
+
+    Alpaca goes to the paper account without --live. TradeStation and ETrade take the account from config.json, so
+    there the flag alone does not keep an engine off a live account. Call _load_config() first.
+    """
+    if not _resolve_is_paper(args) or not _places_orders(args):
+        return None
+    broker = args.execution_broker or config.EXECUTION_BROKER
+    # the TradeStation client uses the live API for every environment it doesn't know
+    is_live_account = {
+        "tradestation": config.TRADESTATION_ENVIRONMENT != "sim",
+        "etrade": not config.ETRADE_SANDBOX,
+    }.get(broker, False)
+    if not is_live_account:
+        return None
+    return (
+        f"Refusing to start: {broker} is set to a live account in config.json and --live is missing. "
+        "Add --live to trade real money, --mock-trade-execution to simulate fills, or "
+        "--execution-broker alpaca for the Alpaca paper account."
+    )
