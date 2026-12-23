@@ -337,4 +337,9 @@ is never found in place of the first order. An option entry or exit whose later 
 contracts filled before; it used to report 0. Still open for option entries: a cancelled order that was partly filled counts
 as never opened (`_entry_confirmed_filled_no_manual_close`), and a lost answer is not looked up.
 
-**Not tried yet:** fills, part fills (`FLP`) and market orders at the brokers; they need an open market.
+**Tried with fills (2026-12-23, market open, one share, both test accounts):** a limit buy whose answer was lost was found and
+counted once at its fill price; an end-of-day close found and cancelled a resting limit whose answer was lost, then sold the
+share at market. Both accounts ended flat.
+
+**Not tried yet:** part fills (`FLP`), which one share can't show, and a real lost connection (the answers were dropped after
+the broker had accepted the order).
