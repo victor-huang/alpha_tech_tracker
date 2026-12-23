@@ -5427,6 +5427,18 @@ class TestQtySyncRetryBackoff:
 
         assert client.get_open_positions.call_count == 3
 
+    def test_position_kept_when_every_attempt_fails(self, mocker):
+        pos = _make_active_position(contracts=1)
+        monitor, client = self._make_monitor(pos)
+
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor.time.sleep")
+        client.get_open_positions.side_effect = RuntimeError("broker down")
+
+        monitor._sync_open_position_qtys()
+
+        assert monitor.get_all_positions() == [pos]
+        assert pos.contracts == 1
+
     def test_no_retry_when_first_attempt_succeeds(self, mocker):
         pos = _make_active_position(contracts=1)
         pos.entry_fill_price = _D("22.95")

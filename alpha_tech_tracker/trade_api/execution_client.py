@@ -144,7 +144,8 @@ class ExecutionClient(ABC):
         Options use OCC format (e.g. "NVDA260418C00120000").
         Stocks use the ticker symbol (e.g. "MU").
         Each value: {"qty": float}
-        Returns empty dict on error.
+        Raises when the request fails: the engine reads a missing symbol as a
+        position closed by hand, so an empty dict must mean no open positions.
         """
 
     @abstractmethod

@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 from datetime import date
 
 from alpha_tech_tracker.trade_api.etrade.client import (
+    APIError,
     EtradeAPIClient,
     _parse_occ_symbol,
     _build_occ_symbol,
@@ -128,6 +129,39 @@ class TestGetAccounts:
 
         assert client._account_id_key == _ACCOUNT_ID_KEY
         assert result["buying_power"] == 1000.0
+
+
+class TestGetOpenPositions:
+    def test_returns_quantity_by_symbol(self):
+        client = _make_client()
+        client._session.get.return_value = _mock_response(
+            {
+                "PortfolioResponse": {
+                    "AccountPortfolio": [
+                        {
+                            "Position": [
+                                {"Product": {"symbol": "AMD"}, "quantity": 25},
+                                {"Product": {"symbol": "APP"}, "quantity": 0},
+                            ]
+                        }
+                    ]
+                }
+            }
+        )
+        assert client.get_open_positions() == {"AMD": {"qty": 25.0}}
+
+    def test_no_content_response_means_no_positions(self):
+        client = _make_client()
+        client._session.get.return_value = MagicMock(status_code=204, text="")
+        assert client.get_open_positions() == {}
+
+    def test_failed_request_raises_instead_of_reporting_no_positions(self):
+        client = _make_client()
+        client._session.get.return_value = _mock_response(
+            {"Error": {"code": 611, "message": "Portfolio information service is not available"}}, status_code=500
+        )
+        with pytest.raises(APIError):
+            client.get_open_positions()
 
 
 class TestGetOptionQuoteByOcc:

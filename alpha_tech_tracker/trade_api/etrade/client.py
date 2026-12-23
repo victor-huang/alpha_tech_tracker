@@ -699,11 +699,10 @@ class EtradeAPIClient(ExecutionClient):
         url = (
             f"{self._base_url()}/v1/accounts/{self._selected_account_id}/portfolio.json"
         )
-        try:
-            data = self._parse_response(self._session.get(url))
-        except Exception:
-            logger.warning("get_open_positions: ETrade portfolio call failed", exc_info=True)
+        response = self._session.get(url)
+        if response.status_code == 204:  # E*TRADE's answer for "success with no data"
             return {}
+        data = self._parse_response(response)
         result = {}
         for account in data.get("PortfolioResponse", {}).get("AccountPortfolio", []):
             for pos in account.get("Position", []):

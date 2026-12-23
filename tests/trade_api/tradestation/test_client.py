@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 from alpha_tech_tracker.trade_api.tradestation.client import (
     TradeStationAPIClient,
+    APIError,
     APIInvalidArgumentError,
     _occ_to_ts,
     _ts_to_occ,
@@ -1309,6 +1310,32 @@ class TestGetOpenPositions:
         result = client.get_open_positions()
         assert "TSLA250420C00240000" not in result
         assert "APP260522C00442500" in result
+
+    def test_account_without_positions_returns_empty_dict(self):
+        client = _make_client()
+        client._session.get.return_value = _mock_response({"Positions": [], "Errors": []})
+        assert client.get_open_positions() == {}
+
+    @pytest.mark.parametrize("status_code", [401, 429, 503])
+    def test_failed_request_raises_instead_of_reporting_no_positions(self, status_code):
+        client = _make_client()
+        client._session.get.return_value = _mock_response({"Message": "try later"}, status_code=status_code)
+        with pytest.raises(APIError):
+            client.get_open_positions()
+
+    def test_error_inside_a_200_response_raises(self):
+        client = _make_client()
+        client._session.get.return_value = _mock_response(
+            {"Positions": [], "Errors": [{"AccountID": _ACCOUNT_KEY, "Error": "Forbidden", "Message": "no access"}]}
+        )
+        with pytest.raises(APIError):
+            client.get_open_positions()
+
+    def test_200_response_without_a_positions_list_raises(self):
+        client = _make_client()
+        client._session.get.return_value = _mock_response({"Message": "unexpected"})
+        with pytest.raises(KeyError):
+            client.get_open_positions()
 
 
 class TestRestoreSession:

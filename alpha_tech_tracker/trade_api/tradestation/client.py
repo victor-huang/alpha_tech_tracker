@@ -774,14 +774,12 @@ class TradeStationAPIClient(ExecutionClient):
         response = self._session.get(
             self._v3_base_url + f"/brokerage/accounts/{account_key}/positions"
         )
-        try:
-            data = self._parse(response)
-        except Exception:
-            logger.warning("get_open_positions: failed to parse response")
-            return {}
-        positions_list = data.get("Positions", []) if isinstance(data, dict) else []
+        data = self._parse(response)
+        # A lookup can also fail with status 200: no positions, and the reason under Errors.
+        if data.get("Errors"):
+            raise APIError(code="POSITIONS_FAILED", message=str(data["Errors"]))
         result = {}
-        for p in positions_list:
+        for p in data["Positions"]:
             qty = float(p.get("Quantity", 0))
             if qty == 0:
                 continue
