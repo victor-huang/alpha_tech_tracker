@@ -9,6 +9,7 @@ TAKEN = "taken"
 CAPPED = "no slot left"
 SAME_TRADE = "same trade as another rule"
 TICKER_TRADED = "ticker already traded today"
+SHADOW = "shadow rule"
 
 
 @dataclass(frozen=True)
@@ -24,20 +25,35 @@ class Decision:
 
 class DailyBook:
     """At most `slots` trades a day: a slot is used once, also when its trade ends early. Entry times are offered in order;
-    within one the best score goes first, ties in the config's order."""
+    within one the best score goes first, ties in the config's order. The signals of shadow rules are only reported: they
+    are not entered, take no slot and don't stand in a live rule's way. One book per session; state() and restore() carry it
+    over a restart."""
 
     def __init__(self, slots: int, ranks):
         self.slots = slots
         self.ranks = ranks
-        self.used = 0
-        self.traded = set()
+        self.holders = set()  # tickers that use a slot
+        self.traded = set()  # tickers done for the day
+
+    @property
+    def used(self) -> int:
+        return len(self.holders)
+
+    def state(self) -> dict:
+        return {"holders": sorted(self.holders), "traded": sorted(self.traded)}
+
+    def restore(self, state: dict):
+        self.holders, self.traded = set(state["holders"]), set(state["traded"])
 
     def select(self, signals: Sequence[Signal], enter: Callable[[Signal], Optional[str]]) -> List[Decision]:
         """The signals of one entry time, in the config's order. enter(signal) sends the entry and returns None, or why it
-        was refused; a refused signal leaves its slot to the next one."""
+        was refused; a refused signal leaves its slot to the next one. While enter() runs, and when it raises, the ticker
+        counts as entered."""
         own, decisions = [], []
         for signal in signals:
-            if any(self._same_trade(signal, other) for other in own):
+            if signal.spec.mode != "live":
+                decisions.append(Decision(signal, SHADOW, self.ranks.score(signal.spec)))
+            elif any(self._same_trade(signal, other) for other in own):
                 decisions.append(Decision(signal, SAME_TRADE))
             else:
                 own.append(signal)
@@ -45,21 +61,24 @@ class DailyBook:
             decisions.append(Decision(signal, self._offer(signal, enter), self.ranks.score(signal.spec)))
         return decisions
 
-    def free_slot(self):
-        """A sent entry that failed: its slot can be used at a later entry time, its ticker stays done for the day."""
-        self.used -= 1
+    def free_slot(self, ticker: str):
+        """The ticker's sent entry failed: its slot can be used at a later entry time, the ticker stays done for the day.
+        A second report of the same failure changes nothing."""
+        self.holders.discard(ticker)
 
     def _offer(self, signal, enter) -> str:
         if signal.ticker in self.traded:
             return TICKER_TRADED
         if self.used >= self.slots:
             return CAPPED
-        refusal = enter(signal)
-        if refusal is not None:
-            return refusal
-        self.used += 1
+        self.holders.add(signal.ticker)  # before sending: a crash on the way must not lead to a second order
         self.traded.add(signal.ticker)
-        return TAKEN
+        refusal = enter(signal)
+        if refusal is None:
+            return TAKEN
+        self.holders.discard(signal.ticker)
+        self.traded.discard(signal.ticker)
+        return refusal
 
     @staticmethod
     def _same_trade(a, b) -> bool:

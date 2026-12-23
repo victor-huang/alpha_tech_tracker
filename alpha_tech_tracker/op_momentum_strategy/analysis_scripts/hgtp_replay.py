@@ -24,8 +24,8 @@ from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import Da
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import load_config  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import evaluate  # noqa: E402
-from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import STOP, PatternTrade  # noqa: E402
-from alpha_tech_tracker.op_momentum_strategy.strategies.checks import short_sale_restricted  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import LAST_STOP_BAR, STOP, PatternTrade  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.strategies.checks import entry_refusal  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import (  # noqa: E402
     FULL_SESSION_BARS, context_at, context_table, daily_bars,
 )
@@ -33,8 +33,6 @@ from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots  
 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"
-LAST_STOP_BAR = time(15, 40)
-RESTRICTED = "short-sale restriction"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
 
@@ -75,7 +73,7 @@ def _bar_number(t):
     return ((t.hour - 9) * 60 + t.minute - 30) // 5
 
 
-def run_trade(signal, day, bars, last_stop_bar=None):
+def run_trade(signal, day, bars, last_stop_bar):
     trade = PatternTrade(signal.ticker, signal.spec.rule, signal.side, datetime.combine(day, signal.spec.decision_bar),
                          signal.entry_price, signal.stop, last_stop_bar)
     for t, bar in bars.items():
@@ -90,7 +88,8 @@ def ticker_signals(ticker, rules, start, end, lab_settings):
     """[(day, signal, facts)] of one ticker's rules."""
     lab = _lab(end)
     sessions = lab.load(ticker, full_only=False)
-    reference = lab.load("QQQ")  # days with all bars
+    # the lab's days are those with all of QQQ's bars; at 09:35 nobody knows yet whether it will have them
+    reference = lab.load("QQQ", full_only=lab_settings)
     daily = daily_bars(sessions)
     table = context_table(daily)
     splits = lab.sp.SPLITS.get(ticker, [])
@@ -119,8 +118,7 @@ def ticker_signals(ticker, rules, start, end, lab_settings):
                 entry=signal.entry_price * factor, exit=trade.exit_price * factor,
                 entry_bar=_bar_number(trade.entry_time), exit_bar=_bar_number(trade.exit_time),
                 stopped=trade.exit_reason == STOP,
-                restricted=signal.side == -1 and short_sale_restricted(low, ctx.prior_close, ctx.prior_low,
-                                                                       ctx.close_before_prior))))
+                refusal=None if lab_settings else entry_refusal(signal.side, ctx, own[time(9, 30)]["open"], low))))
     return out
 
 
@@ -142,12 +140,10 @@ def run_book(config, start, end, lab_settings=False, workers=6):
         signals = sorted((s for s, _ in days[day]), key=lambda s: order[s.key])
         book = DailyBook(config.slots, ranks)
 
-        def enter(signal):
-            return RESTRICTED if facts[signal.key]["restricted"] and not lab_settings else None
-
         decisions = []
         for entry in sorted({s.spec.entry for s in signals}):
-            decisions += book.select([s for s in signals if s.spec.entry == entry], enter)
+            decisions += book.select([s for s in signals if s.spec.entry == entry],
+                                     lambda s: facts[s.key]["refusal"])
         for d in decisions:
             f = facts[d.signal.key]
             rows.append(dict(f, day=day, ticker=d.signal.ticker, rule=d.signal.spec.rule, side=d.signal.side, score=d.score,

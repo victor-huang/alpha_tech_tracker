@@ -64,13 +64,13 @@ def test_the_session_itself_and_later_days_change_nothing():
         assert (before.adr, before.ma20, before.stage) == (row.adr, row.ma20, row.stage)
 
 
-def test_a_blank_day_blocks_the_ticker_for_20_sessions():
-    daily = _daily(np.arange(100, 180))
-    daily.iloc[-20] = np.nan
-    ctx = day_context("BE", daily, SESSION)
-    assert not ctx.tradable and "data gap" in ctx.skip_reason and str(daily.index[-20].date()) in ctx.skip_reason
+def test_a_blank_day_blocks_the_ticker_for_21_sessions():
     daily = _daily(np.arange(100, 180))
     daily.iloc[-21] = np.nan
+    ctx = day_context("BE", daily, SESSION)
+    assert not ctx.tradable and "data gap" in ctx.skip_reason and str(daily.index[-21].date()) in ctx.skip_reason
+    daily = _daily(np.arange(100, 180))
+    daily.iloc[-22] = np.nan
     ctx = day_context("BE", daily, SESSION)
     assert ctx.tradable and ctx.stage == 0
 
@@ -83,3 +83,57 @@ def test_skips():
     assert day_context("BE", cheap, SESSION, raw_factor=2).tradable
     assert day_context("BE", cheap, SESSION, raw_factor=2).raw_prior_close == 12
     assert "early close" in day_context("BE", _daily(np.full(60, 50.0)), date(2026, 11, 27)).skip_reason
+
+
+@pytest.mark.parametrize("day,regular", [("2026-06-29", 78), ("2025-11-28", 42)])
+def test_bars_outside_the_regular_hours_do_not_count(day, regular):
+    day = pd.Timestamp(day)
+    whole = _session_bars(day, regular)
+    before = _session_bars(day, 6, price=500.0).set_index(pd.date_range(f"{day:%Y-%m-%d} 09:00", periods=6, freq="5min"))
+    after = _session_bars(day, 6, price=1.0).set_index(
+        pd.date_range(whole.index[-1] + pd.Timedelta("5min"), periods=6, freq="5min"))
+    assert daily_bars({day: pd.concat([before, whole, after])}).equals(daily_bars({day: whole}))
+    short = whole.iloc[:int(regular * 0.8)]  # the bars after the close don't fill up a session with a gap
+    assert daily_bars({day: pd.concat([short, after, after])}).isna().values.all()
+
+
+def test_the_session_before_has_to_be_there():
+    daily = _daily(np.arange(100, 180))
+    ctx = day_context("BE", daily.iloc[:-1], SESSION)
+    assert not ctx.tradable and "2026-06-30" in ctx.skip_reason
+    ctx = day_context("BE", daily.drop(daily.index[-2]), SESSION)  # the short-sale check needs that close
+    assert not ctx.tradable and "2026-06-29" in ctx.skip_reason
+    assert day_context("BE", daily, SESSION).tradable
+    # Monday after a long weekend, and the day after a day of mourning
+    daily.index = pd.bdate_range(end="2026-07-02", periods=80)
+    assert day_context("BE", daily, date(2026, 7, 6)).tradable
+    daily.index = pd.bdate_range(end="2025-01-08", periods=80)
+    assert day_context("BE", daily, date(2025, 1, 10)).tradable
+    # 12-31 is a session, also when New Year's Day falls on a Saturday
+    daily.index = pd.bdate_range(end="2021-12-31", periods=80)
+    assert day_context("BE", daily, date(2022, 1, 3)).tradable
+
+
+@pytest.mark.parametrize("ago,unknown", [(21, True), (22, True), (60, True), (61, False)])
+def test_a_stage_that_cannot_be_known_says_so(ago, unknown):
+    daily = _daily(np.arange(100, 180))
+    daily.iloc[-ago] = np.nan
+    ctx = day_context("BE", daily, SESSION)
+    assert (ctx.stage_unknown is not None) is unknown and (ctx.stage == 0) is unknown
+    if unknown:
+        assert f"back in {61 - ago} sessions" in ctx.stage_unknown
+
+
+@pytest.mark.parametrize("sessions,unknown", [(59, True), (60, False)])
+def test_a_new_listing_has_no_stage_for_60_sessions(sessions, unknown):
+    ctx = day_context("BE", _daily(np.arange(100, 100 + sessions)), SESSION)
+    assert ctx.tradable and (ctx.stage_unknown is not None) is unknown and (ctx.stage == 0) is unknown
+
+
+def test_a_ticker_that_does_not_move_is_skipped():
+    assert not day_context("BE", _daily(np.full(60, 50.0), spread=0.0), SESSION).tradable
+
+
+def test_the_range_known_a_session_earlier_is_needed_too():
+    assert not day_context("BE", _daily(np.arange(100, 120)), SESSION).tradable
+    assert day_context("BE", _daily(np.arange(100, 121)), SESSION).tradable

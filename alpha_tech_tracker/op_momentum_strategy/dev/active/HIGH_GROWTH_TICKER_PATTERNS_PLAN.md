@@ -132,7 +132,7 @@ Definitions (all from `ticker_switch_lab.build`, prior sessions only):
 Data rules the engine has to respect:
 
 - **A data gap costs more than one day.** A session under 90% of its bars is blank in the daily series. That blocks the
-  ticker for the next 20 sessions (its ADR and MA20 include the blank day), and 60 for the MA-stage rules (ALAB, MRNA).
+  ticker for the next 21 sessions (its ADR, MA20 and the prior day's ADR include the blank day), and 60 for the MA-stage rules (ALAB, MRNA).
   Since 2024 it happened to BE (2024-11-14) and QBTS (2025-03-12). The engine alerts it with the date the ticker comes
   back. Filling the blank day from the official daily bar would avoid it, but that changes the shared function: a
   separate commit with a new baseline.
@@ -141,7 +141,7 @@ Data rules the engine has to respect:
   and never enters when the open is more than 45% away from the prior close. The largest real gap the book traded was
   36.5%; an uncorrected 2-for-1 split looks like −50%.
 - **No look-ahead filter.** The lab only trades days that ended with all 78 bars, which nobody knows at 09:35. That and
-  its volume warm-up hide 13 signals (−$1.3k together, 12 of them in 2021–22). The live settings trade them; only the
+  its volume warm-up hide 16 signals (−$2.3k together: 12 in 2021–22, 1 in 2025, 3 on days with a market-wide halt in March 2020). The live settings trade them; only the
   lab settings drop them.
 
 ### Backtest, with the lab's and the live settings (2020-01-02 .. 2026-12-18)
@@ -149,8 +149,8 @@ Data rules the engine has to respect:
 | Settings | Trades | P&L | Max drawdown | Worst day | Months + | 2020–23, a trade | 2026 |
 |---|---|---|---|---|---|---|---|
 | Lab, $10k a trade (section 19.4) | 1,530 | +$102.4k | −11.3% | −9.5% | 58 / 84 | +$43 | +$34.7k |
-| **Live, $30k capital** ($10,000 a slot) | 1,500 | **+$95.1k** | −10.1% | −9.5% | 59 / 84 | +$40 | +$29.2k |
-| **Live, $10k capital** ($3,333 a slot) | 1,500 | **+$31.1k** | −9.9% | −9.5% | 58 / 84 | +$13 | +$9.3k |
+| **Live, $30k capital** ($10,000 a slot) | 1,503 | **+$94.1k** | −10.1% | −9.5% | 57 / 84 | +$37 | +$29.2k |
+| **Live, $10k capital** ($3,333 a slot) | 1,503 | **+$30.8k** | −9.9% | −9.5% | 57 / 84 | +$12 | +$9.3k |
 
 Drawdown and worst day are in % of the capital. "Live" = fixed ranks, restricted shorts skipped, no stop checks after
 15:45, no 78-bar filter, whole shares. Cost as in the study (15 bps a round trip).
@@ -679,7 +679,7 @@ R3 also checks what Alpaca's asset flags show for a stock under SSR. R1, R3 and 
 | H0 | **Order safety:** order IDs, lookup before a resend (also for the market order and the end-of-day close), no fill assumed from a failed status request, a timeout on TradeStation requests, "insufficient funds" only when it is that | 🚀 both live engines and the wave engine (paper) | tests with a broker that loses the first response, the second, the market order's, a status answer, or the lookup: broker shares = engine shares, entries and exits, both brokers; a refusal for held shares isn't logged as missing funds; all other order tests unchanged; `plan_checks/live_replay.sh` the same before and after |
 | H1 | **Ledger:** `top3_book.py` writes the picks (`top3_book_trades.csv`: day, rule, side, entry / exit bar, %, taken) and every fired signal; the studies behind this plan's numbers checked in; frozen as `backtest_result/hgtp_baseline/` | none | the ledger sums to the 19.4 table (+$102.4k, 1,530 trades) |
 | H2 | **Daily context:** `strategies/daily_context.py`; `ticker_switch_lab.build` switched to it | none (research code) | the lab's 12 rule pickles unchanged (byte-identical `persistence_*.pkl` / `extra_*.pkl`) |
-| H3 | **Rules and book:** `rules.py`, `trades.py`, `book.py`, `ranks.py`, `config.py`, `slots.py`, `hgtp_replay.py book` + unit tests (each rule type both sides, stop on close vs touch, cap, entry-time order, fixed and rolling ranks, ALAB merge, one per ticker, half-day / $10 / missing-prior skips, even slots) | none | `--lab-settings` = the H1 ledger trade for trade; the live settings recorded as the second baseline (expected: 1,500 trades, +$95.1k at $30k, +$31.1k at $10k); every rule gives the same signal when the bars after its decision bar are cut off |
+| H3 | **Rules and book:** `rules.py`, `trades.py`, `book.py`, `ranks.py`, `config.py`, `slots.py`, `hgtp_replay.py book` + unit tests (each rule type both sides, stop on close vs touch, cap, entry-time order, fixed and rolling ranks, ALAB merge, one per ticker, half-day / $10 / missing-prior skips, even slots) | none | `--lab-settings` = the H1 ledger trade for trade; the live settings recorded as the second baseline (1,503 trades, +$94.1k at $30k, +$30.8k at $10k); every rule gives the same signal when the bars after its decision bar are cut off |
 | R1, R3 | Research, on H1–H3 | none | above |
 | H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change |
 | H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger |

@@ -57,14 +57,15 @@ class RuleType:
     decide: Callable
     params: tuple
     reference: Optional[str] = None  # another ticker whose bars it reads
+    long_only: bool = False
 
 
 RULE_TYPES: Dict[str, RuleType] = {}
 
 
-def rule_type(name, *params, reference=None):
+def rule_type(name, *params, reference=None, long_only=False):
     def register(decide):
-        RULE_TYPES[name] = RuleType(decide, params, reference)
+        RULE_TYPES[name] = RuleType(decide, params, reference, long_only)
         return decide
     return register
 
@@ -106,7 +107,7 @@ def _gap_fade(v, gap_adr):
     return -_sign(v.gap) if abs(v.gap) > gap_adr else 0
 
 
-@rule_type("gap_down_bounce", "gap_adr")
+@rule_type("gap_down_bounce", "gap_adr", long_only=True)
 def _gap_down_bounce(v, gap_adr):
     return LONG if v.gap < -gap_adr and v.first["close"] > v.first["open"] else 0
 
@@ -117,18 +118,18 @@ def _prior_big_fade(v, move_adr):
     return -_sign(move) if abs(move) > move_adr else 0
 
 
-@rule_type("prior_weak_close_buy", "range_share")
+@rule_type("prior_weak_close_buy", "range_share", long_only=True)
 def _prior_weak_close_buy(v, range_share):
     prior_range = max(v.ctx.prior_high - v.ctx.prior_low, 1e-9)
     return LONG if (v.ctx.prior_close - v.ctx.prior_low) / prior_range < range_share else 0
 
 
-@rule_type("qqq_agree_long", reference="QQQ")
+@rule_type("qqq_agree_long", reference="QQQ", long_only=True)
 def _qqq_agree_long(v):
     return LONG if v.move > 0 and v.reference_move > 0 else 0
 
 
-@rule_type("qqq_catchup_long", reference="QQQ")
+@rule_type("qqq_catchup_long", reference="QQQ", long_only=True)
 def _qqq_catchup_long(v):
     return LONG if v.move < 0 and v.reference_move > 0 else 0
 

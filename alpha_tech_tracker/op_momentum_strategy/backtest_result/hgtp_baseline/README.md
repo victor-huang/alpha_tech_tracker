@@ -6,9 +6,10 @@ The book the engine's own code has to reproduce (`dev/active/HIGH_GROWTH_TICKER_
   book's 1,530 trades, +$102,377 at $10k a trade. Made and checked by `analysis_scripts/hgtp_plan_checks/` (part 2 of the
   commands in its README); columns are explained in `baseline_ledger.py`.
 - **`live_signals.csv`** (H3): the live settings (the config's ranks, restricted shorts skipped, no stop check after 15:45, no
-  filter for incomplete days). 1,500 trades: +$96,013 at $10k a trade, +$95,105 in whole shares at $30k capital, +$31,104 at
-  $10k. That is $26 less than the plan's one-off script, which still stopped two trades after 15:45 (CRWV 2026-02-25, SNDK
-  2026-09-08); every other trade is the same.
+  filter for incomplete days). 1,503 trades: +$94,984 at $10k a trade, +$94,079 in whole shares at $30k capital, +$30,763 at
+  $10k. Differences from the plan's one-off script: it still stopped two trades after 15:45 (CRWV 2026-02-25, SNDK
+  2026-09-08, $26 together), and it missed three trades in March 2020 (CRWD and MRNA on 2020-03-09, CRWD on 2020-03-18,
+  -$1,029 together) because QQQ's sessions with a market-wide halt were dropped as incomplete.
 
 Check the strategy's code against both (5 seconds each; no output from `cmp` = unchanged):
 
