@@ -20,6 +20,7 @@ harness with a simulated broker, and a monitoring report.
    `multi_account_trade_engine.md` in this folder: another design for accounts, from April, never built.
 2. **Order of work:** H0 (order safety), H1–H3 (ledger, daily context, rules and book), the research R1 and R3, then H4
    to H10. One commit a step, tests first ("Steps").
+   **Status (2026-12-22):** H0 to H3 are built and committed, nothing is deployed. Next: R1, R3 and H4.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.

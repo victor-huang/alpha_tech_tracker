@@ -17,6 +17,7 @@ MIN_BAR_SHARE = 0.9  # of a session's 5-min bars; with fewer the day is blank
 FULL_SESSION_BARS = 78
 EARLY_CLOSE_BARS = 42
 UP, FLAT, DOWN = 1, 0, -1
+_STAGE_NAMES = {UP: "up", FLAT: "flat", DOWN: "down"}
 
 
 @dataclass(frozen=True)
@@ -29,12 +30,17 @@ class DayContext:
     prior_high: float
     prior_low: float
     prior_close: float
+    close_before_prior: float
     raw_prior_close: float  # as traded that day, before any later split
     adr: float  # mean high - low of the last 20 sessions
     prior_adr: float  # the same, as known one session earlier
     ma20: float
     ma50: float
     stage: int  # UP, DOWN or FLAT
+
+
+def stage_name(stage: int) -> str:
+    return _STAGE_NAMES[stage]
 
 
 def daily_bars(sessions) -> pd.DataFrame:
@@ -66,6 +72,7 @@ def context_table(daily: pd.DataFrame) -> pd.DataFrame:
         efficiency = (daily.close.shift(1) - daily.close.shift(21)) / path
     return pd.DataFrame({
         "prior_open": prior.open, "prior_high": prior.high, "prior_low": prior.low, "prior_close": prior.close,
+        "close_before_prior": daily.close.shift(2),
         "adr": adr, "prior_adr": adr.shift(1), "ma20": ma20, "ma50": ma50,
         "stage": np.where(up, UP, np.where(down, DOWN, FLAT)), "efficiency20": efficiency,
     }, index=daily.index)
@@ -78,13 +85,19 @@ def day_context(ticker: str, daily: pd.DataFrame, session: date, raw_factor: flo
     day = pd.Timestamp(session)
     before = daily[daily.index < day]
     with_session = before.reindex(before.index.append(pd.DatetimeIndex([day])))
-    row = context_table(with_session).iloc[-1]
+    return context_at(ticker, before, context_table(with_session).iloc[-1], session, raw_factor, min_price)
+
+
+def context_at(ticker: str, before: pd.DataFrame, row: pd.Series, session: date, raw_factor: float = 1.0,
+               min_price: float = MIN_PRICE) -> DayContext:
+    """The same from a row of context_table, for a run over many sessions. before: the daily bars before the session."""
     raw = row.prior_close * raw_factor
     reason = _skip_reason(before, session, row, raw, min_price)
     return DayContext(
         ticker=ticker, session=session, tradable=reason is None, skip_reason=reason, raw_prior_close=float(raw),
         stage=int(row.stage), **{name: float(row[name]) for name in (
-            "prior_open", "prior_high", "prior_low", "prior_close", "adr", "prior_adr", "ma20", "ma50")})
+            "prior_open", "prior_high", "prior_low", "prior_close", "close_before_prior", "adr", "prior_adr", "ma20",
+            "ma50")})
 
 
 def _skip_reason(before, session, row, raw, min_price) -> Optional[str]:

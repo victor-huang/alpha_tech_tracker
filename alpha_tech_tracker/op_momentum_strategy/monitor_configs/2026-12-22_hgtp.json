@@ -1,0 +1,23 @@
+{
+ "account": "hgtp_paper",
+ "capital": 30000,
+ "slots": 3,
+ "allocation": "even",
+ "exit": {"mode": "timed"},
+ "restrictions": {"short_action": "skip"},
+ "reference_tickers": ["QQQ"],
+ "rules": [
+  {"ticker": "QBTS", "rule": "gap_trend_agree", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 1.20, "mode": "live"},
+  {"ticker": "RGTI", "rule": "gap_trend_agree", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 1.37, "mode": "live"},
+  {"ticker": "ASTS", "rule": "gap_trend_agree", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 0.42, "mode": "live"},
+  {"ticker": "BE", "rule": "gap_fade", "entry": "09:35", "side": "both", "stage": "all", "params": {"gap_adr": 0.5}, "stop_adr": null, "rank": 0.67, "mode": "live"},
+  {"ticker": "ALAB", "rule": "prior_big_fade", "entry": "09:35", "side": "both", "stage": "down", "params": {"move_adr": 0.8}, "stop_adr": null, "rank": 2.46, "mode": "live"},
+  {"ticker": "ALAB", "rule": "prior_weak_close_buy", "entry": "09:35", "side": "long", "stage": "down", "params": {"range_share": 0.2}, "stop_adr": null, "rank": 1.59, "mode": "live"},
+  {"ticker": "CRWD", "rule": "gap_down_bounce", "entry": "09:35", "side": "long", "stage": "all", "params": {"gap_adr": 0.5}, "stop_adr": null, "rank": 0.80, "mode": "live"},
+  {"ticker": "PLTR", "rule": "gap_fade", "entry": "09:35", "side": "long", "stage": "all", "params": {"gap_adr": 0.5}, "stop_adr": null, "rank": 1.09, "mode": "live"},
+  {"ticker": "SNDK", "rule": "gap_follow", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 0.87, "mode": "live"},
+  {"ticker": "CRWV", "rule": "gap_follow", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 0.28, "mode": "live"},
+  {"ticker": "APP", "rule": "qqq_agree_long", "entry": "09:45", "side": "long", "stage": "all", "params": {}, "stop_adr": null, "rank": 0.37, "mode": "live"},
+  {"ticker": "MRNA", "rule": "qqq_catchup_long", "entry": "10:30", "side": "long", "stage": "up", "params": {}, "stop_adr": null, "rank": 0.67, "mode": "live"}
+ ]
+}

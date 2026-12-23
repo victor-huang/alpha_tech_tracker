@@ -1,0 +1,308 @@
+"""The high-growth ticker patterns strategy: rules, trades, book, ranks, config, slots and the short-sale check."""
+import copy
+import json
+from dataclasses import replace
+from datetime import date, datetime, time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import alpha_tech_tracker.op_momentum_strategy as op
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns import book as book_module
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import DailyBook
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import ConfigError, load_config, parse_config
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import RuleSpec, Signal, evaluate
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import PatternTrade
+from alpha_tech_tracker.op_momentum_strategy.strategies.checks import short_sale_restricted
+from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import DOWN, FLAT, UP, DayContext
+from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots
+
+CONFIG_FILE = Path(op.__path__[0]) / "monitor_configs" / "2026-12-22_hgtp.json"
+CONFIG = load_config(CONFIG_FILE)
+RAW = json.loads(CONFIG_FILE.read_text())
+SPEC = {r.key: r for r in CONFIG.rules}
+DAY = date(2026, 12, 1)
+
+
+def _ctx(**changes):
+    """Prior close 100, ADR 10, so the gap in ADR is (open - 100) / 10."""
+    base = DayContext(ticker="X", session=DAY, tradable=True, skip_reason=None, prior_open=100, prior_high=105,
+                      prior_low=95, prior_close=100, close_before_prior=100, raw_prior_close=100, adr=10, prior_adr=10,
+                      ma20=100, ma50=100, stage=FLAT)
+    return replace(base, **changes)
+
+
+def _bars(open_, closes):
+    """{start time: bar}: the first bar opens at open_; closes = {"09:30": close, ...}."""
+    out = {}
+    for text, close in closes.items():
+        out[time.fromisoformat(text)] = {"open": open_, "high": max(open_, close), "low": min(open_, close),
+                                         "close": close}
+    return out
+
+
+def _side(key, ctx, own, qqq=None):
+    spec = SPEC[key]
+    signal = evaluate(spec, ctx, {spec.ticker: own, "QQQ": qqq or {}})
+    return signal.side if signal else 0
+
+
+@pytest.mark.parametrize("key,open_,close,side", [
+    ("BE:gap_fade", 105.1, 106, -1), ("BE:gap_fade", 94.9, 94, 1), ("BE:gap_fade", 105, 106, 0),
+    ("PLTR:gap_fade", 94.9, 94, 1), ("PLTR:gap_fade", 105.1, 106, 0),
+    ("CRWD:gap_down_bounce", 94.9, 95, 1), ("CRWD:gap_down_bounce", 94.9, 94.9, 0),
+    ("CRWD:gap_down_bounce", 95, 96, 0), ("CRWD:gap_down_bounce", 105.1, 106, 0),
+])
+def test_gap_rules_at_0935(key, open_, close, side):
+    assert _side(key, _ctx(), _bars(open_, {"09:30": close})) == side
+
+
+@pytest.mark.parametrize("prior_open,stage,side", [
+    (91.9, DOWN, -1), (108.1, DOWN, 1), (92, DOWN, 0), (91.9, FLAT, 0), (91.9, UP, 0),
+])
+def test_prior_big_fade(prior_open, stage, side):
+    assert _side("ALAB:prior_big_fade", _ctx(prior_open=prior_open, stage=stage), _bars(100, {"09:30": 101})) == side
+
+
+@pytest.mark.parametrize("prior_low,stage,side", [(99, DOWN, 1), (98, DOWN, 0), (99, UP, 0)])
+def test_prior_weak_close_buy(prior_low, stage, side):
+    ctx = _ctx(prior_low=prior_low, prior_high=prior_low + 10, stage=stage)
+    assert _side("ALAB:prior_weak_close_buy", ctx, _bars(100, {"09:30": 101})) == side
+
+
+@pytest.mark.parametrize("close,qqq,side", [(101, 501, 1), (101, 499, 0), (99, 501, 0), (100, 501, 0), (99, 499, 0)])
+def test_qqq_agree_long(close, qqq, side):
+    assert _side("APP:qqq_agree_long", _ctx(), _bars(100, {"09:30": 90, "09:40": close}),
+                 _bars(500, {"09:30": 510, "09:40": qqq})) == side
+
+
+@pytest.mark.parametrize("close,qqq,stage,side", [(99, 501, UP, 1), (99, 501, FLAT, 0), (101, 501, UP, 0),
+                                                  (99, 499, UP, 0)])
+def test_qqq_catchup_long(close, qqq, stage, side):
+    assert _side("MRNA:qqq_catchup_long", _ctx(stage=stage), _bars(100, {"09:30": 110, "10:25": close}),
+                 _bars(500, {"09:30": 490, "10:25": qqq})) == side
+
+
+@pytest.mark.parametrize("open_,close,ma20,follow,agree", [
+    (101.7, 102, 99, 1, 1), (101.7, 102, 101, 1, 0), (101.7, 101, 99, 0, 0), (101.6, 102, 99, 0, 0),
+    (98.3, 98, 101, -1, -1), (98.3, 98, 99, -1, 0), (98.3, 99, 101, 0, 0), (101.7, 101.7, 99, 0, 0),
+])
+def test_gap_follow_and_gap_trend_agree(open_, close, ma20, follow, agree):
+    bars = _bars(open_, {"09:30": 100, "09:55": close})
+    assert _side("SNDK:gap_follow", _ctx(ma20=ma20), bars) == follow
+    assert _side("QBTS:gap_trend_agree", _ctx(ma20=ma20), bars) == agree
+
+
+def test_entry_price_and_stop():
+    signal = evaluate(SPEC["SNDK:gap_follow"], _ctx(), {"SNDK": _bars(98, {"09:30": 97, "09:55": 96})})
+    assert (signal.side, signal.entry_price, signal.stop) == (-1, 96, 99)
+    assert evaluate(SPEC["BE:gap_fade"], _ctx(), {"BE": _bars(110, {"09:30": 111})}).stop is None
+
+
+def test_no_signal_without_the_bars_or_on_a_skipped_ticker():
+    spec, bars = SPEC["APP:qqq_agree_long"], _bars(100, {"09:30": 101, "09:40": 101})
+    assert evaluate(spec, _ctx(), {"APP": bars, "QQQ": bars})
+    assert evaluate(spec, _ctx(tradable=False, skip_reason="early close"), {"APP": bars, "QQQ": bars}) is None
+    for missing in ({"APP": bars}, {"QQQ": bars}, {"APP": _bars(100, {"09:30": 101}), "QQQ": bars},
+                    {"APP": _bars(100, {"09:40": 101}), "QQQ": bars}):
+        assert evaluate(spec, _ctx(), missing) is None
+
+
+@pytest.mark.parametrize("spec", CONFIG.rules, ids=lambda s: s.key)
+def test_bars_after_the_decision_bar_change_nothing(spec):
+    rng, fired = np.random.RandomState(7), 0
+    times = [time(9 + (30 + 5 * k) // 60, (30 + 5 * k) % 60) for k in range(78)]
+    for _ in range(300):
+        def path(level):
+            prices = level * (1 + np.cumsum(rng.normal(0, 0.01, 79)))
+            return {t: {"open": o, "high": max(o, c), "low": min(o, c), "close": c}
+                    for t, o, c in zip(times, prices, prices[1:])}
+        bars = {spec.ticker: path(rng.uniform(85, 115)), "QQQ": path(500)}
+        ctx = _ctx(ma20=rng.uniform(90, 110), prior_open=rng.uniform(85, 115), prior_low=rng.uniform(95, 100),
+                   stage={"up": UP, "down": DOWN, "all": FLAT}[spec.stage])
+        cut = {name: {t: b for t, b in x.items() if t <= spec.decision_bar} for name, x in bars.items()}
+        signal = evaluate(spec, ctx, bars)
+        assert evaluate(spec, ctx, cut) == signal
+        fired += signal is not None
+    assert fired > 10
+
+
+# --- trades ---------------------------------------------------------------
+
+
+def _trade(side=1, stop=97.0, **more):
+    return PatternTrade("SNDK", "gap_follow", side, datetime(2026, 12, 1, 9, 55), 100.0, stop, **more)
+
+
+def test_a_stop_needs_a_close_beyond_it():
+    trade = _trade()
+    assert not trade.on_bar(datetime(2026, 12, 1, 9, 55), 90)  # the decision bar itself
+    assert not trade.on_bar(datetime(2026, 12, 1, 10, 0), 97.0)  # touched only
+    assert trade.on_bar(datetime(2026, 12, 1, 10, 5), 96.5)
+    assert (trade.exit_price, trade.exit_reason, trade.exit_time) == (96.5, "stop", datetime(2026, 12, 1, 10, 5))
+    assert not trade.on_bar(datetime(2026, 12, 1, 10, 10), 90)
+    trade.close_at(datetime(2026, 12, 1, 15, 55), 120)
+    assert trade.exit_price == 96.5
+
+
+def test_a_short_stops_above():
+    trade = _trade(side=-1, stop=103.0)
+    assert not trade.on_bar(datetime(2026, 12, 1, 10, 0), 103.0)
+    assert trade.on_bar(datetime(2026, 12, 1, 10, 5), 103.1)
+
+
+def test_no_stop_check_after_the_last_stop_bar():
+    trade = _trade(last_stop_bar=time(15, 40))
+    assert not trade.on_bar(datetime(2026, 12, 1, 15, 45), 50)
+    trade.close_at(datetime(2026, 12, 1, 15, 55), 51)
+    assert (trade.exit_reason, trade.exit_price) == ("close", 51)
+    assert _trade(last_stop_bar=time(15, 40)).on_bar(datetime(2026, 12, 1, 15, 40), 50)
+
+
+def test_a_trade_without_a_stop_is_held():
+    assert not _trade(stop=None).on_bar(datetime(2026, 12, 1, 10, 0), 1)
+
+
+@pytest.mark.parametrize("trade", [_trade(), _trade(stop=None, last_stop_bar=time(15, 40))])
+def test_trade_round_trip(trade):
+    assert PatternTrade.from_dict(json.loads(json.dumps(trade.to_dict()))) == trade
+    trade.close_at(datetime(2026, 12, 1, 15, 55), 101.0)
+    assert PatternTrade.from_dict(json.loads(json.dumps(trade.to_dict()))) == trade
+
+
+# --- book and ranks -------------------------------------------------------
+
+
+def _signal(ticker, rank=0.0, side=1, rule="gap_fade", price=100.0, stop=None):
+    return Signal(RuleSpec(ticker, rule, time(9, 35), rank=rank), side, price, stop)
+
+
+def _outcomes(decisions):
+    return {d.signal.key: d.outcome for d in decisions}
+
+
+def test_the_best_scores_take_the_slots():
+    signals = [_signal("A", 0.1), _signal("B", 0.9), _signal("C", 0.5), _signal("D", 0.5)]
+    decisions = DailyBook(3, FixedRanks()).select(signals, lambda s: None)
+    assert [d.signal.ticker for d in decisions if d.taken] == ["B", "C", "D"]
+    assert _outcomes(decisions)["A:gap_fade"] == book_module.CAPPED
+
+
+def test_an_earlier_entry_time_goes_first_whatever_the_score():
+    book = DailyBook(1, FixedRanks())
+    assert book.select([_signal("A", 0.1)], lambda s: None)[0].taken
+    assert book.select([_signal("B", 0.9)], lambda s: None)[0].outcome == book_module.CAPPED
+
+
+def test_a_refused_signal_leaves_its_slot_to_the_next():
+    signals = [_signal("A", 0.9), _signal("B", 0.5)]
+    decisions = DailyBook(1, FixedRanks()).select(signals, lambda s: "halted" if s.ticker == "A" else None)
+    assert _outcomes(decisions) == {"A:gap_fade": "halted", "B:gap_fade": "taken"}
+
+
+def test_a_failed_entry_frees_the_slot_but_not_the_ticker():
+    book = DailyBook(1, FixedRanks())
+    book.select([_signal("A")], lambda s: None)
+    book.free_slot()
+    assert book.select([_signal("A")], lambda s: None)[0].outcome == book_module.TICKER_TRADED
+    assert book.select([_signal("B")], lambda s: None)[0].taken
+
+
+def test_two_rules_with_the_same_trade_count_once():
+    fade, weak = _signal("ALAB", 0.1, rule="prior_big_fade"), _signal("ALAB", 0.9, rule="prior_weak_close_buy")
+    decisions = DailyBook(3, FixedRanks()).select([fade, weak], lambda s: None)
+    assert _outcomes(decisions) == {"ALAB:prior_big_fade": "taken",
+                                    "ALAB:prior_weak_close_buy": book_module.SAME_TRADE}
+    assert [d.score for d in decisions if not d.taken] == [None]
+
+
+def test_one_position_per_ticker():
+    short, long = _signal("ALAB", 0.9, side=-1, rule="prior_big_fade"), _signal("ALAB", 0.1, rule="other")
+    decisions = DailyBook(3, FixedRanks()).select([short, long], lambda s: None)
+    assert [d.outcome for d in decisions] == ["taken", book_module.TICKER_TRADED]
+
+
+def test_rolling_ranks_count_from_five_signals():
+    ranks, spec = RollingRanks(), SPEC["BE:gap_fade"]
+    for pct in (1, 2, 3, 4):
+        ranks.record(spec, pct)
+    assert ranks.score(spec) == 0
+    ranks.record(spec, 5)
+    assert ranks.score(spec) == 3
+    assert ranks.score(SPEC["APP:qqq_agree_long"]) == 0
+
+
+# --- config ---------------------------------------------------------------
+
+
+def test_the_checked_in_config():
+    assert len(CONFIG.rules) == 12 and len(CONFIG.tickers) == 11
+    assert (CONFIG.capital, CONFIG.slots, CONFIG.exit_mode, CONFIG.reference_tickers) == (30000, 3, "timed", ("QQQ",))
+    assert SPEC["MRNA:qqq_catchup_long"].decision_bar == time(10, 25)
+
+
+def _edited(edit):
+    raw = copy.deepcopy(RAW)
+    edit(raw)
+    return raw
+
+
+@pytest.mark.parametrize("edit,message", [
+    (lambda c: c.pop("account"), "missing account"),
+    (lambda c: c.update(slot=3), "unknown slot"),
+    (lambda c: c.update(capital=0), "capital"),
+    (lambda c: c.update(slots=2.5), "slots"),
+    (lambda c: c.update(allocation="weighted"), "allocation"),
+    (lambda c: c.update(exit={"mode": "late"}), "exit mode"),
+    (lambda c: c.update(restrictions={"short_action": "put"}), "short_action"),
+    (lambda c: c.update(reference_tickers=[]), "reference_tickers"),
+    (lambda c: c.update(reference_tickers=["QQQ", "BE"]), "only read"),
+    (lambda c: c["rules"].append(c["rules"][0]), "listed twice"),
+    (lambda c: c["rules"][0].update(rule="gap_fad"), "no such rule type"),
+    (lambda c: c["rules"][0].update(params={}), "params"),
+    (lambda c: c["rules"][0].update(params={"gap_adr": 0.2, "x": 1}), "params"),
+    (lambda c: c["rules"][0].update(stop_adr=-1), "stop_adr"),
+    (lambda c: c["rules"][0].update(entry="9:35"), "entry"),
+    (lambda c: c["rules"][0].update(entry="09:33"), "entry"),
+    (lambda c: c["rules"][0].update(entry="09:30"), "entry"),
+    (lambda c: c["rules"][0].update(entry="15:55"), "entry"),
+    (lambda c: c["rules"][0].update(side="buy"), "side"),
+    (lambda c: c["rules"][0].update(stage="ma-up"), "stage"),
+    (lambda c: c["rules"][0].update(mode="on"), "mode"),
+    (lambda c: c["rules"][0].update(rank=None), "rank"),
+    (lambda c: c["rules"][0].update(enabled=True), "unknown enabled"),
+])
+def test_a_wrong_config_is_refused(edit, message):
+    with pytest.raises(ConfigError, match=message):
+        parse_config(_edited(edit))
+
+
+def test_a_rule_that_is_off_is_not_active():
+    config = parse_config(_edited(lambda c: (c["rules"][3].update(mode="off"), c["rules"][6].update(mode="shadow"))))
+    assert "BE" not in config.tickers and "CRWD" in config.tickers and len(config.active_rules) == 11
+
+
+def test_a_broken_file_names_itself(tmp_path):
+    path = tmp_path / "book.json"
+    path.write_text("{")
+    with pytest.raises(ConfigError, match="book.json"):
+        load_config(path)
+
+
+# --- shared parts ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("capital,price,shares", [(30000, 100, 100), (30000, 100.01, 99), (10000, 2167, 1),
+                                                  (10000, 3334, 0)])
+def test_even_slots(capital, price, shares):
+    assert EvenSlots(capital, 3).shares(price) == shares
+
+
+@pytest.mark.parametrize("low_today,prior_low,restricted", [
+    (95, 95, False), (90, 95, True), (90.1, 95, False), (95, 180, True), (95, 181, False), (95, float("nan"), False),
+])
+def test_short_sale_restricted(low_today, prior_low, restricted):
+    close_before_prior = 200 if prior_low > 100 else 100
+    assert short_sale_restricted(low_today, 100, prior_low, close_before_prior) is restricted
