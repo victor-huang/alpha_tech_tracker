@@ -12,12 +12,12 @@ from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns import strateg
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import parse_config
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.strategy import HighGrowthTickerPatternsStrategy
 from alpha_tech_tracker.op_momentum_strategy.strategies.base import (
-    ALREADY_SENT, CLOSE_FAILED, CLOSED, ENTRY_FAILED, FILLED, Report, SessionContext,
+    ADDED, ALREADY_SENT, CLOSE_FAILED, CLOSED, ENTRY_FAILED, FILLED, Report, SessionContext,
 )
 from alpha_tech_tracker.op_momentum_strategy.strategies.checks import RESTRICTED
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import FLAT, UP, DayContext
 from alpha_tech_tracker.op_momentum_strategy.strategies.runner import StrategyRunner
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import ENTER, EXIT, INFO, MOC, SKIP, STOP, SYSTEM
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import ADD, ENTER, EXIT, INFO, MOC, SKIP, STOP, SYSTEM
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET
 
 DAY, HALF_DAY = date(2026, 12, 1), date(2026, 12, 24)
@@ -27,8 +27,14 @@ FOLLOW = {"rule": "gap_follow", "entry": "10:00", "params": {"gap_adr": 0.16}, "
 CATCH_UP = {"rule": "qqq_catchup_long", "entry": "10:30", "side": "long"}
 
 
-def _config(*rules, slots=3):
+IDLE = {"name": "idle", "source": "idle", "when": {"trades": 1, "no_more_entries": True}, "share": 0.5}
+DOUBLE = {"name": "double", "source": "backup", "when": {"trades": 2, "latest": "10:00"}, "multiple": 1.0,
+          "into": "just_opened"}
+
+
+def _config(*rules, slots=3, additions=()):
     return parse_config({"account": "x", "capital": 30_000, "slots": slots, "reference_tickers": ["QQQ"],
+                         "additions": list(additions), "backup_capital": 20_000,
                          "rules": [dict(rank=0.0, **r) if "rank" not in r else r for r in rules]})
 
 
@@ -50,11 +56,11 @@ def _at(text, day=DAY):
 class Day:
     """A session the test moves by hand. `answer`: what sink says to an entry."""
 
-    def __init__(self, monkeypatch, *rules, slots=3, now="09:00", contexts=None, day=DAY):
+    def __init__(self, monkeypatch, *rules, slots=3, now="09:00", contexts=None, day=DAY, additions=()):
         contexts = contexts or {}
         monkeypatch.setattr(strategy_module, "day_context", lambda ticker, daily, session: contexts.get(ticker, _ctx(ticker)))
         self.day, self.clock, self.intents, self.answer = day, _at(now, day), [], {}
-        self.config = _config(*rules, slots=slots)
+        self.config = _config(*rules, slots=slots, additions=additions)
         self.start()
 
     def start(self):
@@ -79,7 +85,7 @@ class Day:
 
     def take(self, intent):
         self.intents.append(intent)
-        if intent.kind == ENTER:
+        if intent.kind in (ENTER, ADD):
             json.dumps(self.strategy.state())
             return self.answer.get(intent.ticker)
 
@@ -268,6 +274,109 @@ class TestStops:
         d.bar("AA", "09:55", 104).report(FILLED, "AA").bar("AA", "10:00", 100).report(CLOSED, "AA")
         d.bar("MR", "10:25", 99).bar("QQQ", "10:25", 501)
         assert [o[:2] for o in d.orders()] == [("BUY", "AA"), ("SELL", "AA")]
+
+
+class TestAdditions:
+    def _two(self, day, *additions, **options):
+        """AA in at 09:35, BB at 10:00, both filled: 100 shares at 1.0 as far as the reports say."""
+        d = day(_rule("AA", FADE), _rule("BB", FOLLOW), additions=additions, **options)
+        d.bar("BB", "09:30", 102, open_=102).bar("AA", "09:30", 94, open_=94).report(FILLED, "AA").tick("09:35:03")
+        assert not d.of(ADD)
+        d.bar("BB", "09:55", 104).report(FILLED, "BB")
+        return d
+
+    def _adds(self, d):
+        return [(i.action, i.ticker, i.name, round(i.money, 2), i.price) for i in d.of(ADD)]
+
+    def test_just_opened_waits_for_every_position_s_bar(self, day):
+        d = self._two(day, DOUBLE).tick("10:00:05")
+        assert self._adds(d) == [], "AA's 09:55 bar isn't there yet, its price and stop are unknown"
+        d.bar("AA", "09:55", 95).tick("10:00:06").tick("10:00:07")
+        assert self._adds(d) == [("BUY", "BB", "double", 100.0, 104.0)]
+        add, = d.of(ADD)
+        assert (add.setup, add.side, add.entry_time) == ("gap_follow", 1, _at("09:55"))
+
+    def test_not_while_an_entry_is_out(self, day):
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).tick("09:35:03")
+        assert not d.of(ADD)
+        d.report(FILLED, "AA").tick("09:35:20")
+        assert self._adds(d) == [("BUY", "AA", "idle", 10_000.0, 94.0)]
+
+    def test_five_minutes_after_the_entry_time_it_is_too_late(self, day):
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).tick("09:40:01").report(FILLED, "AA")
+        d.tick("09:40:02")
+        assert not d.of(ADD) and d.strategy.added_for == {time(9, 35)}
+
+    def test_a_stopped_trade_counts_but_gets_nothing(self, day):
+        everything = {**DOUBLE, "into": "all_open"}
+        d = self._two(day, everything)
+        d.bar("AA", "09:55", 95).bar("BB", "10:00", 90).tick("10:00:31")
+        assert [i.ticker for i in d.of(ADD)] == ["AA"]
+
+    def test_a_restricted_short_gets_nothing(self, day):
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 107, open_=106)
+        d.bars["AA"].loc[:, "low"] = 89.0
+        d.report(FILLED, "AA").tick("09:35:20")
+        assert d.orders() and not d.of(ADD)
+
+    def test_a_shadow_addition_is_only_noted(self, day):
+        d = self._two(day, {**DOUBLE, "mode": "shadow"}).bar("AA", "09:55", 95).tick("10:00:06")
+        row, = d.strategy.added
+        assert not d.of(ADD) and (row["ticker"], row["outcome"], row["price"]) == ("BB", "shadow rule", 104.0)
+        assert "SHADOW 10:00 BB | double" in d.of(INFO)[-1].message and d.strategy.grown == {}
+
+    def test_what_became_of_it_is_noted(self, day):
+        d = self._two(day, DOUBLE).bar("AA", "09:55", 95).tick("10:00:06")
+        d.strategy.on_report(Report(ADDED, "k", "BB", "gap_follow", 0, 104.5, name="double"))
+        row, = d.strategy.added
+        assert (row["outcome"], row["fill_price"]) == ("sent", 104.5) and d.strategy.status["BB"] == "open"
+
+    def test_a_refusal(self, day):
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).report(FILLED, "AA")
+        d.answer["AA"] = "paused"
+        d.tick("09:35:20").tick("09:35:21")
+        assert len(d.of(ADD)) == 1 and d.strategy.added[0]["outcome"] == "paused" and "paused" in d.of(SKIP)[-1].message
+
+    @pytest.mark.parametrize("sent", [False, True])
+    def test_killed_between_the_decision_and_the_order(self, day, sent, monkeypatch):
+        """The state on the disk has the decision: it is not taken again, and what wasn't sent is sent."""
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).report(FILLED, "AA")
+        saved = []
+        take = d.take
+
+        def killed(intent):
+            if intent.kind == ADD:
+                saved.append(json.loads(json.dumps(d.strategy.state())))
+                raise KeyboardInterrupt
+            return take(intent)
+
+        d.strategy.sink = killed
+        with pytest.raises(KeyboardInterrupt):
+            d.tick("09:35:20")
+        d.strategy.state = lambda: saved[0]
+        d.restart("09:36").tick("09:36:01")
+        if sent:
+            d.answer["AA"] = ALREADY_SENT
+        assert self._adds(d) == [("BUY", "AA", "idle", 10_000.0, 94.0)] and d.strategy.added[0]["outcome"] == "sent"
+        assert not d.strategy.pending
+
+    def test_a_restart_before_and_after_the_decision(self, day):
+        once = {**DOUBLE, "when": {"trades": 1}, "into": "all_open"}
+        d = day(_rule("AA", FADE), _rule("BB", FOLLOW), additions=[once])
+        d.bar("BB", "09:30", 102, open_=102).bar("AA", "09:30", 94, open_=94).report(FILLED, "AA")
+        d.restart("09:35:20").tick("09:35:21")
+        assert self._adds(d) == [("BUY", "AA", "double", 100.0, 94.0)]
+        d.restart("09:36").bar("AA", "09:55", 95).bar("BB", "09:55", 101).tick("10:00:03")
+        assert len(d.of(ADD)) == 1 and d.strategy.added_for == {time(9, 35), time(10)}
+
+    def test_a_position_without_its_bar_gets_nothing_after_the_wait(self, day):
+        d = self._two(day, {**DOUBLE, "into": "all_open"}).tick("10:00:31")
+        assert [i.ticker for i in d.of(ADD)] == ["BB"]
+
+    def test_a_restart_later_sends_nothing(self, day):
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).report(FILLED, "AA")
+        d.restart("09:41").tick("09:41:01")
+        assert not d.of(ADD)
 
 
 def test_a_fill_after_the_closing_time_is_closed_at_once(day):

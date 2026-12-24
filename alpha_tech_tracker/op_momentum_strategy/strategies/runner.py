@@ -25,9 +25,12 @@ from alpha_tech_tracker.op_momentum_strategy.cli.daemon import _LOG_DIR
 from alpha_tech_tracker.op_momentum_strategy.config import _notify
 from alpha_tech_tracker.op_momentum_strategy.models import ActivePosition, _D
 from alpha_tech_tracker.op_momentum_strategy.order_executor import place_stock_order
+from alpha_tech_tracker.op_momentum_strategy.order_submit import ask_until_answered
 from alpha_tech_tracker.op_momentum_strategy.position_monitor import EXIT_FILLED, EXIT_UNFILLED, PositionMonitor
 from alpha_tech_tracker.op_momentum_strategy.strategies import exits
 from alpha_tech_tracker.op_momentum_strategy.strategies.base import (
+    ADD_FAILED,
+    ADDED,
     ALREADY_SENT,
     CLOSE_FAILED,
     CLOSED,
@@ -36,11 +39,12 @@ from alpha_tech_tracker.op_momentum_strategy.strategies.base import (
     Report,
     SessionContext,
 )
-from alpha_tech_tracker.op_momentum_strategy.strategies.broker_side import StillUnknown, average_fill, what_became
+from alpha_tech_tracker.op_momentum_strategy.strategies.broker_side import StillUnknown, average_fill, what_became, within
 from alpha_tech_tracker.op_momentum_strategy.strategies.checks import BrokerChecks
 from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.feed import BarFeed
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
+    ADD,
     BAR_CLOSE,
     ENTER,
     EXIT,
@@ -75,13 +79,20 @@ LATE_FILL = "LATE_FILL"  # the fill of an exit order that was still working when
 # the last retry of failed closes runs before the close: a market order sent after it waits for the next open
 FINAL_RETRY_LEAD = timedelta(minutes=3)
 LATE_CLOSE_SECONDS = 20  # between two tries at a position that is still open when it should not be
+LEFT_OVER_SECONDS = 600  # for one left over the time doubles up to this
 LEFT_OVER = "left_over"  # a position an earlier session couldn't close: sold from the open
-BY_HAND = "by_hand"  # sold by the user, or by an exit order that filled only in part
+BY_HAND = "by_hand"  # sold by the user
+PART = "part"  # what an exit sold before its orders ended short of the shares
 MANUAL_CLOSE = "manual_close"  # PositionMonitor's exit reason for it
 LOOK_SECONDS = 120  # between two looks at the broker's positions
 LOOK_AGAIN_SECONDS = 30  # before a difference is believed: the broker's list can lag behind its fills
+EXIT_LOOKS = 4  # at the broker's shares before an exit order; without an answer it is sent all the same
+UNREAD_LOOKS = 5  # looks without an answer before the user is told
 PRICE_LOOKS = 4  # looks to wait for the price of a sale by hand
 LATEST_BAR_AGE = timedelta(minutes=5)  # after the end of the ticker's last bar; without a newer one it is not traded
+ADD_MINUTES = 5  # an addition is given up after that
+# limit orders only: one at the mid, then at the ask (bid) of the moment for as long as it is wanted
+ADD_OPTIONS = {"limit_attempts": 1 + ADD_MINUTES * 60 // 10, "market_fallback": False}
 AFTER_CLOSE_WAIT = timedelta(minutes=1)  # the broker reports the last fills and ends the day's orders
 
 
@@ -191,6 +202,8 @@ class StrategyRunner:
         self.acted = False  # the strategy gave an order since this was last cleared
         self.takes_entries = False  # from the catch-up to the end of the session
         self.entered = {}  # this session's entry keys, in order: each is sent once, also over a restart
+        self.added = {}  # this session's additions, in order: key|name, each is sent once
+        self.exit_wanted = set()  # keys of positions whose exit has been given: nothing is added to them any more
         self.closing = set()  # keys of positions whose close is out on an order thread
         self.orders_out = {}  # key -> the job whose orders are out: its facts and the orders' client IDs
         self.left_over = set()  # keys of positions from an earlier session; the strategy doesn't know them
@@ -198,6 +211,7 @@ class StrategyRunner:
         self.short_of = {}  # ticker -> (shares the broker lacks, looks that said so)
         self.not_ours = None  # ticker -> shares at the broker the engine didn't buy; None: never read
         self.next_look = None
+        self.unread_looks = 0
         self.late_closes = {}  # key -> when the next try may go out; None while one is out
         self.done = {"final_retry": False}
 
@@ -329,13 +343,16 @@ class StrategyRunner:
                 self.in_strategy -= 1
             self._deliver_reports()
 
-    def _report(self, kind, key, pos=None, shares=0, price=None, unconfirmed=False):
-        if key in self.left_over:
+    def _report(self, kind, key, pos=None, shares=0, price=None, unconfirmed=False, name=None):
+        """key: of the position, or of an addition, whose own shares the strategy doesn't know as a position."""
+        if key in self.left_over or (key.count("|") > 2 and name is None):
             return
+        if name is not None:
+            key = key.rsplit("|", 1)[0]
         ticker, setup = key.split("|")[:2]
         with self.lock:
             self.reports.append(Report(kind=kind, key=key, ticker=ticker, setup=setup, shares=int(shares),
-                                       price=None if price is None else float(price), unconfirmed=unconfirmed))
+                                       price=None if price is None else float(price), unconfirmed=unconfirmed, name=name))
             self._deliver_reports()
 
     def _deliver_reports(self):
@@ -524,6 +541,8 @@ class StrategyRunner:
             self._system_alert(intent.message, intent.level)
         elif intent.kind == ENTER:
             return self._enter(intent)
+        elif intent.kind == ADD:
+            return self._add(intent)
         elif intent.kind == EXIT:
             self._exit(intent)
         elif intent.kind == MOVE_STOP:
@@ -576,6 +595,119 @@ class StrategyRunner:
         self.entered[key] = True
         self._send_entry(intent, _D(str(intent.price)), shares, 1, _D(str(self.sizing.slot_money)))
         return None
+
+    # --- more money into an open position -----------------------------------
+
+    def _add(self, intent):
+        """An ADD: limit orders for a few minutes, given up as soon as the position is to be closed. Live it holds up its
+        ticker's order thread that long, so without parallel orders the whole engine."""
+        key, now = trade_key(intent), self.now()
+        add_key = f"{key}|{intent.name}"
+        if not intent.name or not intent.money or intent.money <= 0:
+            raise ValueError(f"an addition needs a name and money: {intent}")
+        if add_key in self.added:
+            return self._skip(intent, ALREADY_SENT)
+        if not self.takes_entries or not MARKET_OPEN <= now.time() < min(self.close_time, self.context.close_orders_at):
+            return self._skip(intent, "too late in the session")
+        pos = self.positions.get(key)
+        if pos is None or pos.is_closed or key in self.closing or key in self.exit_wanted or _side(pos) != intent.side:
+            return self._skip(intent, "no such open position")
+        shares = self.sizing.capped(int(intent.money / float(intent.price) + 1e-9))  # 3 x 33.1 at 33.1 is 3
+        why = "less than one share" if shares < 1 else self._refusal(intent.ticker, intent.side)
+        if why is not None:
+            self._system_alert(f"NOT ADDED {intent.ticker} | {intent.setup} | {intent.name} | {why}")
+            return self._skip(intent, why)
+        self.added[add_key] = True
+        price = _D(str(intent.price))
+        if self.mock:
+            self._grow(add_key, intent, price, shares)
+            return None
+        self.orders_out[add_key] = {
+            "kind": ADD, "ids": [], "ticker": intent.ticker, "setup": intent.setup, "side": intent.side,
+            "entry_time": intent.entry_time.isoformat(), "action": intent.action, "price": float(price),
+            "money": float(intent.money), "name": intent.name}
+        try:
+            self._entry_going_out()
+        except Exception:
+            self.orders_out.pop(add_key, None)
+            self._add_failed(add_key, intent, "the state could not be saved, not sent")
+            self._unexpected_error("saving the state before an addition")
+            return None
+        until = now + timedelta(minutes=ADD_MINUTES)
+        self._dispatch(intent.ticker, lambda: self._place_add(add_key, key, intent, price, shares, until))
+        return None
+
+    def _place_add(self, add_key, key, intent, price, shares, until):
+        def unwanted():
+            now = self.now()
+            return (key in self.exit_wanted or now >= until or self.inline_orders
+                    or now.time() >= self.context.close_orders_at)
+
+        order = unresolved = None
+        why = "nothing filled"
+        try:
+            money = float(within(3, self.client.get_accounts)["buying_power"])
+            if unwanted():
+                why = "no longer wanted"
+            elif money < shares * float(price):
+                why = f"${money:,.0f} buying power left"
+            else:
+                order = self._place_order(intent.ticker, shares, "BUY_OPEN" if intent.side == 1 else "SELL_SHORT", float(price),
+                                          **ADD_OPTIONS, **self.entry_options, give_up=unwanted,
+                                          note_id=lambda order_id: self._note_order(add_key, order_id))
+        except Exception as exc:
+            self.log.exception("%s addition failed for %s", self.log_label, intent.ticker)
+            unresolved, why = getattr(exc, "client_order_id", None), f"{type(exc).__name__}"
+        with self.lock:
+            filled = int((order or {}).get("total_filled_qty") or 0)
+            fill = self._fill_price(order) if filled else None
+            if unresolved or (order or {}).get("still_working") or (filled and fill is None):
+                self.orders_out[add_key]["lost"] = True  # all its orders are read again together, with their prices
+                self.next_look = self.now() + timedelta(seconds=LOOK_AGAIN_SECONDS)
+            else:
+                self.orders_out.pop(add_key)
+                if filled:
+                    self._grow(add_key, intent, fill, filled, order.get("order_id"))
+                else:
+                    self._add_failed(add_key, intent, why)
+            self._save_state()
+
+    def _add_failed(self, add_key, intent, why):
+        self._system_alert(f"NOT ADDED {intent.ticker} | {intent.setup} | {intent.name} | {why}")
+        self._report(ADD_FAILED, add_key, name=intent.name)
+
+    def _grow(self, add_key, intent, fill, shares, order_id=None):
+        """The shares go into the position, at the average price of all of them; every exit then closes them too."""
+        pos = self.positions.get(add_key.rsplit("|", 1)[0])
+        self._record(intent.ticker, intent.setup, intent.action, fill, shares, f"add:{intent.name}",
+                     signal_price=_D(str(intent.price)))
+        self._notify(f"{'[SIMULATE] ' if self.mock else ''}ADDED {intent.action} {intent.ticker} x{shares} @ {fill:.2f} | "
+                     f"{intent.setup} | {intent.name}")
+        if pos is None or not self._unclosed(pos):
+            self._sell_alone(add_key, intent, fill, shares, order_id)
+        else:
+            pos.entry_stock_price = (pos.entry_stock_price * pos.shares + fill * shares) / (pos.shares + shares)
+            pos.shares += shares
+            if self.mock:
+                pos.simulated_entry_mid = pos.entry_stock_price
+            else:
+                pos.entry_fill_price = pos.entry_stock_price
+            if pos.slot_capital is not None:
+                pos.slot_capital += fill * shares
+        self._report(ADDED, add_key, shares=shares, price=fill, name=intent.name)
+
+    def _sell_alone(self, add_key, intent, fill, shares, order_id):
+        """An addition whose fills came to light only after its position was closed: closed on its own."""
+        pos = self._add_position(add_key, intent.ticker, intent.side == 1, order_id, fill, shares, intent.entry_time, None)
+        self.slot_weights[add_key] = 0
+        if add_key not in self.left_over:  # else at the open
+            self._system_alert(f"ADDED TOO LATE {intent.ticker} x{shares}: its position is closed, selling them")
+            self._try_close(add_key, pos, self.other_exit, None)
+
+    def _end_additions(self, key):
+        """Before a position is closed: an addition the broker gave no answer for is cancelled and counted first."""
+        if any(k.rsplit("|", 1)[0] == key and out["kind"] == ADD and out.get("lost") for k, out in self.orders_out.items()):
+            self._ask_for_lost_orders(key)
 
     def _refusal(self, ticker, side):
         """Why no money may go into this stock now, whatever the strategy; None when it may."""
@@ -720,9 +852,12 @@ class StrategyRunner:
         return pos
 
     def _exit(self, intent):
+        key = trade_key(intent.facts)
+        self.exit_wanted.add(key)
         if self.parallel_orders and not self.inline_orders:
             self._dispatch(intent.facts.ticker, lambda: self._exit_on_order_thread(intent))
             return
+        self._end_additions(key)
         pos = self._exit_position(intent)
         if pos is None:
             return
@@ -752,6 +887,7 @@ class StrategyRunner:
         """The exit's order without the lock (after the ticker's entry, on the same order thread); the position is
         marked closed first, so nothing else closes it meanwhile."""
         reason = self.exit_reasons.get(intent.order, self.other_exit)
+        self._end_additions(trade_key(intent.facts))
         with self.lock:
             pos = self._exit_position(intent)
             if pos is None:
@@ -782,12 +918,15 @@ class StrategyRunner:
 
     def _record_close(self, pos, reason, price, action, order, setup=None):
         pos.exit_time = self.now()
+        order_from_monitor = order != BY_HAND  # else _sold_by_hand has the right price already
         if self.tracks_orders and pos.exit_reason == MANUAL_CLOSE:
             order = BY_HAND
             price = None  # not the price it was sold at
             if pos.close_order_reconciled:  # sold, but the broker's list has no price for it yet
                 self._system_alert(f"CLOSED BY HAND {pos.ticker} x{pos.shares}: price unknown, enter the P&L by hand")
                 pos.close_order_failed = False
+            elif not pos.close_order_failed and order_from_monitor:
+                pos.exit_fill_price = self._hand_price(self._key_of(pos), pos, pos.shares, pos.exit_fill_price)
         if pos.close_order_failed:
             self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares} | {reason}: retried on the next bars, then "
                                f"at the end of the session")
@@ -816,7 +955,7 @@ class StrategyRunner:
         for key, pos in list(self.positions.items()):
             if not (pos.is_closed and pos.close_order_failed) or pos.close_order_reconciled:
                 continue
-            if ticker is not None and pos.ticker != ticker:
+            if key in self.left_over or (ticker is not None and pos.ticker != ticker):
                 continue
             if not final and pos.close_retry_count >= MAX_CLOSE_RETRIES:
                 if not pos.close_alert_sent:
@@ -836,7 +975,7 @@ class StrategyRunner:
             except Exception:
                 self.log.exception("%s close retry failed for %s", self.log_label, pos.ticker)
                 pos.close_order_failed = True
-            if pos.close_order_failed:
+            if pos.close_order_failed or (self.tracks_orders and pos.exit_fill_pending):
                 continue
             exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
             self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
@@ -846,26 +985,26 @@ class StrategyRunner:
     # --- what the broker knows -------------------------------------------------
 
     def _note_order(self, key, order_id):
-        """An order is about to go out: its ID is saved first. An entry whose ID can't be saved isn't sent; an exit is."""
+        """An order is about to go out: its ID is saved first. An entry or addition whose ID can't be saved isn't
+        sent; an exit is."""
         with self.lock:
             out = self.orders_out[key]
             out["ids"].append(order_id)
             try:
                 self._save_state()
             except Exception:
-                if out["kind"] == ENTER:
+                if out["kind"] != EXIT:
                     raise
                 self._unexpected_error("saving the state before an exit")
 
     def _note_exit(self, key, pos, order_id, after_hours):
-        """What must not be sent is stopped here: an order that would wait for the next open, and another one for shares
-        that the user has sold since the last."""
+        """What must not be sent is stopped here: an order that would wait for the next open, and one for shares that
+        the user has sold: it would open a position the other way. _look_at_broker then records the sale."""
         if not after_hours and self.now().time() >= self.close_time:
             raise RuntimeError(f"{pos.ticker}: the session is over, an order now would wait for the next open")
-        if self.orders_out[key]["ids"]:
-            held = self._broker_shares("before another exit order")
-            if held is not None and held[pos.ticker] * _side(pos) <= 0:
-                raise RuntimeError(f"{pos.ticker}: the broker holds nothing to close any more")
+        held = self._broker_shares("before an exit order", asks=EXIT_LOOKS)
+        if held is not None and held[pos.ticker] * _side(pos) <= 0:
+            raise RuntimeError(f"{pos.ticker}: the broker holds nothing to close")
         self._note_order(key, order_id)
 
     @contextmanager
@@ -885,7 +1024,26 @@ class StrategyRunner:
                 self.orders_out.pop(key, None)
         missing = shares - pos.shares - (self.sold_apart.get(key, 0) - apart)
         if missing > 0:  # PositionMonitor found fewer shares at the broker and no price for the others
-            self._record_part(key, pos, missing, None)
+            self._record_part(key, pos, missing, self._hand_price(key, pos, missing))
+        self._book_ended_exit(key, pos)
+
+    def _book_ended_exit(self, key, pos):
+        """What the exit's orders sold before they ended short; the position keeps the rest."""
+        sold, price = pos.__dict__.pop("ended_exit", None) or (0, None)
+        if self.tracks_orders and sold:
+            with self.lock:
+                self._record_part(key, pos, sold, price, PART)
+                pos.shares -= sold
+
+    def _hand_price(self, key, pos, shares, otherwise=None):
+        """What the user got for `shares` shares, after those already recorded."""
+        try:
+            fills = self.client.get_filled_orders(pos.ticker, limit=50)
+            price = average_fill(fills, "sell" if _side(pos) == 1 else "buy", pos.entry_time, self.sold_apart.get(key, 0), shares)
+        except Exception:
+            self.log.warning("%s could not read the filled orders of %s", self.log_label, pos.ticker, exc_info=True)
+            price = None
+        return otherwise if price is None else _D(str(price))
 
     def _sold_apart(self, part):
         """PositionMonitor's callback: a close is over (then `part` is the position itself), or it found that a part of the
@@ -893,19 +1051,21 @@ class StrategyRunner:
         key = next((k for k, p in self.positions.items() if p.entry_order_id == part.entry_order_id
                     and p.entry_time == part.entry_time and p.ticker == part.ticker), None)
         if key is not None and self.positions[key] is not part:
-            self._record_part(key, self.positions[key], part.shares, part.exit_fill_price)
+            pos = self.positions[key]
+            self._record_part(key, pos, part.shares, self._hand_price(key, pos, part.shares, part.exit_fill_price))
 
-    def _record_part(self, key, pos, shares, price):
+    def _record_part(self, key, pos, shares, price, order=BY_HAND):
         with self.lock:
             self.sold_apart[key] = self.sold_apart.get(key, 0) + shares
             pnl = None if price is None else (_D(str(price)) - pos.entry_stock_price) * shares * _side(pos)
-            self._record(pos.ticker, key.split("|")[1], _exit_action(pos), price, shares, BY_HAND, pnl=pnl)
+            self._record(pos.ticker, key.split("|")[1], _exit_action(pos), price, shares, order, pnl=pnl)
 
-    def _ask_for_lost_orders(self):
+    def _ask_for_lost_orders(self, position=None):
         """Orders whose fate the engine doesn't know: those out when it stopped, and entries the broker gave no answer for.
-        Before the first bar their reports only join the queue."""
+        Before the first bar their reports only join the queue. position: only the additions to that one."""
         with self.lock:
-            lost = [(key, out) for key, out in self.orders_out.items() if out.get("lost")]
+            lost = [(key, out) for key, out in self.orders_out.items() if out.get("lost")
+                    and (position is None or (out["kind"] == ADD and key.rsplit("|", 1)[0] == position))]
         for key, out in lost:
             label = f"{out['kind']} {key.split('|')[0]}"
             try:
@@ -918,12 +1078,16 @@ class StrategyRunner:
                                        f"broker")
                 continue
             with self.lock:
-                self.orders_out.pop(key, None)
+                if self.orders_out.get(key) is not out:  # another thread has asked too
+                    continue
+                self.orders_out.pop(key)
                 self.reserved.pop(key, None)
                 self.in_strategy += not self.takes_entries  # the reports wait for _catch_up
                 try:
                     if out["kind"] == ENTER:
                         self._entry_found(key, out, shares, price, order_id)
+                    elif out["kind"] == ADD:
+                        self._addition_found(key, out, shares, price, order_id)
                     else:
                         self._exit_found(key, out, shares, price, order_id)
                 finally:
@@ -944,6 +1108,17 @@ class StrategyRunner:
         self._open(intent, key, out["side"] == 1, order_id, _D(str(price)), shares, out["slots"], _D(out["budget"]),
                    out["order"])
 
+    def _addition_found(self, add_key, out, shares, price, order_id):
+        intent = Intent(ADD, f"{out['action']} {out['ticker']}", out["action"], ticker=out["ticker"], setup=out["setup"],
+                        price=out["price"], side=out["side"], entry_time=datetime.fromisoformat(out["entry_time"]),
+                        money=out["money"], name=out["name"])
+        if shares:
+            self._grow(add_key, intent, _D(str(price)), shares, order_id)
+        else:
+            self._add_failed(add_key, intent, "the broker has filled nothing")
+        if add_key not in self.positions:
+            self.left_over.discard(add_key)
+
     def _exit_found(self, key, out, shares, price, order_id):
         """An exit that was out when the engine stopped: what it sold is recorded, the rest is a failed close."""
         pos = self.positions.get(key)
@@ -955,7 +1130,7 @@ class StrategyRunner:
             self._record_close(pos, out["reason"], None, _exit_action(pos), RETRY)
             return
         if shares:
-            self._record_part(key, pos, shares, _D(str(price)))
+            self._record_part(key, pos, shares, _D(str(price)), PART)
             pos.shares -= shares
         pos.close_order_failed = True
 
@@ -973,7 +1148,11 @@ class StrategyRunner:
         with self.lock:
             before = self._quiet_holdings()
         held = self._broker_shares("during the session")
+        self.unread_looks = 0 if held is not None else self.unread_looks + 1
         if held is None:
+            if self.unread_looks == UNREAD_LOOKS:
+                self._system_alert(f"the broker's positions could not be read {UNREAD_LOOKS} times in a row: shares sold by "
+                                   f"hand go unnoticed")
             return
         short = {}
         with self.lock:
@@ -1048,9 +1227,14 @@ class StrategyRunner:
         for key in sorted(self.left_over & set(self.positions)):  # the others: entries still to be asked for
             pos = self.positions[key]
             tried = self.late_closes.get(key, now)
-            if self._unclosed(pos) and key not in self.closing and tried is not None and now >= tried:
-                self._sync_overnight_shares(pos)
-                self._try_close(key, pos, LEFT_OVER, None)
+            if not self._unclosed(pos) or key in self.closing or tried is None or now < tried:
+                continue
+            held = self._broker_shares("before selling what was left over")
+            if held is None or held[pos.ticker] * _side(pos) <= 0:  # sold by hand: _look_at_broker records it
+                self.late_closes[key] = now + timedelta(seconds=LATE_CLOSE_SECONDS)
+                continue
+            self._sync_overnight_shares(pos)
+            self._try_close(key, pos, LEFT_OVER, None)
 
     def _sync_overnight_shares(self, pos):
         """The broker's share count wins over the position's (a split overnight changes it)."""
@@ -1117,8 +1301,10 @@ class StrategyRunner:
         """Another order for a position that should be closed, on its ticker's order thread; the broker's shares are read
         before it goes out. until: the end of an after-hours try."""
         self.late_closes[key] = None
+        self.exit_wanted.add(key)
 
         def job():
+            self._end_additions(key)
             now = self.now()
             with self.lock:
                 if not self._unclosed(pos) or key in self.closing or (until is None and now >= self._closes_at(now)):
@@ -1136,7 +1322,9 @@ class StrategyRunner:
                 pos.close_order_failed = True
             with self.lock:
                 self.closing.discard(key)
-                self.late_closes[key] = self.now() + timedelta(seconds=LATE_CLOSE_SECONDS)
+                pos.close_retry_count += 1
+                self.late_closes[key] = self.now() + timedelta(seconds=LATE_CLOSE_SECONDS if reason != LEFT_OVER else min(
+                    LATE_CLOSE_SECONDS * 2 ** min(pos.close_retry_count, 10), LEFT_OVER_SECONDS))
                 if not pos.close_order_failed or pos.close_order_reconciled:
                     order = LEFT_OVER if key in self.left_over else RETRY if until is None else AFTER_CLOSE
                     self._record_close(pos, reason, None, _exit_action(pos), order)
@@ -1162,6 +1350,7 @@ class StrategyRunner:
                              f"{key.split('|')[1]}")
                 self._report(CLOSED, key, shares=pos.shares, price=pos.exit_fill_price)
             elif outcome == EXIT_UNFILLED:
+                self._book_ended_exit(key, pos)
                 self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: the working exit order "
                                    f"{pos.exit_order_id} ended unfilled; retrying the close")
                 self._report(CLOSE_FAILED, key, shares=pos.shares)
@@ -1226,10 +1415,11 @@ class StrategyRunner:
             listed = ", ".join(f"{t} {q:+g}" for t, q in sorted(extra.items()))
             self._system_alert(f"BROKER NOT FLAT {when}: {listed} shares the engine does not hold; close manually")
 
-    def _broker_shares(self, when):
+    def _broker_shares(self, when, asks=1):
         """{ticker: signed shares}, or None when they can't be read."""
         try:
-            held = self.client.get_open_positions()
+            request = self.client.get_open_positions
+            held = request() if asks == 1 else ask_until_answered(request, f"positions {when}", asks)
         except Exception:
             self.log.warning("%s could not read the broker's positions %s", self.log_label, when, exc_info=True)
             return None
@@ -1296,7 +1486,7 @@ class StrategyRunner:
         return {"session": self.session.isoformat(), "strategy": self.strategy.state(),
                 "bars_seen": {t: stamp.isoformat() for t, stamp in self._seen.items()},
                 "bars_late": [(t, stamp.isoformat()) for t, stamp in sorted(self._late)],
-                "entered": list(self.entered), "orders_out": self.orders_out, "left_over": sorted(self.left_over),
+                "entered": list(self.entered), "added": list(self.added), "orders_out": self.orders_out, "left_over": sorted(self.left_over),
                 "sold_apart": self.sold_apart, "reports": [asdict(report) for report in self.reports]}
 
     def _restore_strategy(self, state):
@@ -1307,6 +1497,7 @@ class StrategyRunner:
         self._seen = {t: pd.Timestamp(stamp) for t, stamp in state["bars_seen"].items()}
         self._late = {(t, pd.Timestamp(stamp)) for t, stamp in state["bars_late"]}
         self.entered = dict.fromkeys(state["entered"], True)
+        self.added = dict.fromkeys(state["added"], True)
         self.reports = deque(Report(**report) for report in state["reports"])
         self.left_over = set(state["left_over"])
         self._restore_orders(state)

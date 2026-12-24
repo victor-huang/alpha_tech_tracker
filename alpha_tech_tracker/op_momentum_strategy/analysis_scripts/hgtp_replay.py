@@ -10,7 +10,7 @@
                          together; shadow ones apart. --additions-out writes them (live_additions.csv)
 
   run    the live strategy itself, day by day through the shared runner (mock fills, a fake clock, the tickers' bars in random
-         order), then every signal and trade compared with `book`. --restart HH:MM[:SS] kills the engine then and starts a
+         order), then every signal, trade and addition compared with `book`. --restart HH:MM[:SS] kills the engine then and starts a
          new one from its state file; no value = no restart
 
 P&L is after the study's cost: 15 bps a round trip, or 1 cent + 5 bps when that is more. Exits are at the last bar's close.
@@ -31,7 +31,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import DailyBook  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import SHADOW, DailyBook  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import load_config  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import evaluate  # noqa: E402
@@ -251,7 +251,7 @@ def _bars_until(ticker, start, end):
 
 
 def run_day(config, day, frames, restarts=(), seed=0):
-    """One session of the strategy in the shared runner: (its decisions, its positions, those the strategy left open).
+    """One session of the strategy in the shared runner: (the strategy at the end, its decisions, its positions, those it left open).
     frames: each ticker's bars up to the session, split-adjusted as of it."""
     shuffle, clock = random.Random(seed), [ET.localize(datetime.combine(day, time(9)))]
     today = {t: f[f.index.date == day] for t, f in frames.items()}
@@ -300,30 +300,34 @@ def run_day(config, day, frames, restarts=(), seed=0):
         left = runner.open_positions()
         keep(runner)
         runner.finish()
-    return decisions, runner.positions, left
+    return runner.strategy, decisions, runner.positions, left
 
 
 def _run_days(config, days, frames, factors, restarts):
-    signals, trades = [], []
+    signals, trades, added = [], [], []
     for day in days:
         first, last = (ET.localize(datetime.combine(d, time(0))) for d in (day - timedelta(days=HISTORY_DAYS + 5),
                                                                            day + timedelta(days=1)))
         near = {t: f[(f.index >= first) & (f.index < last)][["Open", "High", "Low", "Close"]] * factors[day][t]
                 for t, f in frames.items()}
-        decisions, positions, left = run_day(config, day, near, restarts, seed=day.toordinal())
+        strategy, decisions, positions, left = run_day(config, day, near, restarts, seed=day.toordinal())
         assert not left, f"{day}: still open after the closing orders: {left}"
         signals += [dict(day=day, key=key, side=d.signal.side, score=d.score, outcome=d.outcome) for key, d in decisions.items()]
         for key, p in positions.items():
             ticker, rule, stamp = key.split("|")
+            shares, price = strategy.fills[ticker]
+            more = [r for r in strategy.added if r["ticker"] == ticker and r["outcome"] == "sent"]
+            assert p.shares == shares + sum(r["filled"] for r in more), f"{day} {key}: {p.shares} shares"
             trades.append(dict(day=day, key=f"{ticker}:{rule}", side=1 if p.signal == "BULLISH" else -1,
-                               entry_bar=_bar_number(datetime.fromisoformat(stamp)), shares=p.shares,
-                               entry=float(p.entry_stock_price), exit=float(p.simulated_exit_mid),
+                               entry_bar=_bar_number(datetime.fromisoformat(stamp)), shares=shares,
+                               entry=price, exit=float(p.simulated_exit_mid),
                                stopped=p.exit_reason == "stop"))
-    return signals, trades
+        added += [dict(r, day=day, key=f"{r['ticker']}:{r['name']}") for r in strategy.added]
+    return signals, trades, added
 
 
 def run_engine(config, start, end, restarts=(), workers=6):
-    """(every decision, every trade) of the strategy in the runner, as data frames"""
+    """(every decision, every trade, every addition) of the strategy in the runner, as data frames"""
     with ProcessPoolExecutor(workers) as pool:
         frames = dict(pool.map(_bars_until, *zip(*[(t, start, end) for t in config.tickers + config.reference_tickers])))
         days = [d for d in sorted(set(frames["QQQ"].index.date)) if start <= d <= end]
@@ -331,8 +335,21 @@ def run_engine(config, start, end, restarts=(), workers=6):
         factors = {d: {t: _raw_factor(pd.Timestamp(d), splits.get(t, [])) for t in frames} for d in days}
         jobs = [pool.submit(_run_days, config, days[i::workers], frames, factors, restarts) for i in range(workers)]
         parts = [j.result() for j in jobs]
-    return tuple(pd.DataFrame([row for part in parts for row in part[i]]).sort_values(["day", "key"]).reset_index(drop=True)
-                 for i in (0, 1))
+    return tuple(pd.DataFrame([row for part in parts for row in part[i]] or None, columns=None if any(p[i] for p in parts) else
+                              ["day", "key"]).sort_values(["day", "key"]).reset_index(drop=True) for i in (0, 1, 2))
+
+
+def addition_differences(ledger, added):
+    """What the strategy added otherwise than the ledger, one text each. An addition below one share isn't sent."""
+    def rows(frame, time_column, name):
+        return {(pd.Timestamp(r["day"]).date(), r[name], r["ticker"]): (r["mode"], r[time_column], int(r["shares"]),
+                                                                       round(r["money"], 4), round(r["price"], 6))
+                for r in frame.to_dict("records")}
+    want, got = rows(ledger, "time", "addition"), rows(added, "entry", "name")
+    out = [f"{at}: ledger {want.get(at)}, strategy {got.get(at)}" for at in sorted(set(want) | set(got))
+           if want.get(at) != got.get(at)]
+    refused = [r for r in added.to_dict("records") if r["outcome"] not in ("sent", SHADOW) and r["shares"]]
+    return out + [f"{r['day']} {r['key']}: {r['outcome']}" for r in refused]
 
 
 def differences(ledger, signals, trades, config):
@@ -416,12 +433,12 @@ def main():
         if args.end > DATA_END:
             parser.error(f"the study's bars end on {DATA_END}")
         config = load_config(args.config)
-        signals, trades = run_engine(config, args.start, args.end, sorted(args.restart))
-        ledger = run_book(config, args.start, DATA_END)
-        ledger = ledger[ledger.day <= pd.Timestamp(args.end)]
-        wrong = differences(ledger, signals, trades, config)
+        signals, trades, more = run_engine(config, args.start, args.end, sorted(args.restart))
+        ledger, added = run_with_additions(config, args.start, DATA_END)
+        ledger, added = (f[f.day <= pd.Timestamp(args.end)] for f in (ledger, added))
+        wrong = differences(ledger, signals, trades, config) + addition_differences(added, more)
         print(f"{len(ledger)} signals and {int(ledger.taken.sum())} trades in the ledger, {len(signals)} and {len(trades)} by the "
-              f"strategy: {'MATCH' if not wrong else f'{len(wrong)} DIFFERENT'}")
+              f"strategy, {len(added)} and {len(more)} additions: {'MATCH' if not wrong else f'{len(wrong)} DIFFERENT'}")
         print("\n".join(wrong[:20]))
         sys.exit(bool(wrong))
     if args.lab_settings and (args.additions or args.additions_out):

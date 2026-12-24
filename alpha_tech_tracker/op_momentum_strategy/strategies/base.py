@@ -1,5 +1,8 @@
 """What a strategy and its runner (`runner.py`) tell each other. The strategy decides; it knows no broker, order or file.
 
+An ADD puts more money into an open position, once for each name. It is checked and refused like an ENTER, and given up when
+it isn't filled within minutes; an EXIT ends it at once and closes all the shares.
+
 The strategy gives its orders as `Intent`s (`wave_strategy/intents.py`) through `sink`, which the runner sets. An ENTER that
 is refused comes back at once as the reason (a text), None means it was sent. What becomes of a sent order comes back
 through `on_report`, after the call that sent it has returned. The runner makes one call at a time.
@@ -20,8 +23,10 @@ FILLED = "filled"  # an entry: `shares` can be fewer than asked for
 ENTRY_FAILED = "entry_failed"  # nothing filled
 CLOSED = "closed"  # once filled: later than the EXIT when the order takes long
 CLOSE_FAILED = "close_failed"  # the runner goes on trying; CLOSED follows when it succeeds
-ALREADY_SENT = "this entry was already sent"  # sink's answer to a second ENTER of the same key
-REPORTS = (FILLED, ENTRY_FAILED, CLOSED, CLOSE_FAILED)
+ADDED = "added"  # an ADD: `shares` more in the position, can be fewer than asked for
+ADD_FAILED = "add_failed"  # nothing added, the position is as before
+ALREADY_SENT = "this entry was already sent"  # sink's answer to a second ENTER of the same key, or ADD of the same name
+REPORTS = (FILLED, ENTRY_FAILED, CLOSED, CLOSE_FAILED, ADDED, ADD_FAILED)
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,7 @@ class Report:
     shares: int = 0
     price: Optional[float] = None  # the fill
     unconfirmed: bool = False  # more may have filled at the broker than the runner knows of: don't use the slot again
+    name: Optional[str] = None  # of the addition
 
     def __post_init__(self):
         if self.kind not in REPORTS:

@@ -871,6 +871,7 @@ class PositionMonitor:
                     _notify(f"PARTIAL CLOSE {pos.ticker}: {sold} of {pos.shares} shares filled, order "
                             f"{pos.exit_order_id} still working at the broker — check that it fills")
                 else:
+                    pos.ended_exit = (sold, order.get("avg_fill_price"))
                     # the retry's pre-close sync sells what the broker still holds
                     if not pos.close_order_reconciled:
                         pos.close_order_failed = True
@@ -1723,6 +1724,10 @@ class PositionMonitor:
         if status.get("status", "") in ENDED_ORDER_STATUSES:
             pos.exit_fill_pending = False
             pos.close_order_failed = True
+            sold, paid = pos.exit_partial_qty + filled, None
+            if (pos.exit_partial_price or not pos.exit_partial_qty) and (price or not filled):
+                paid = pos.exit_partial_qty * (pos.exit_partial_price or _D("0")) + filled * _D(str(price or 0))
+            pos.ended_exit = (sold, paid / sold if sold and paid is not None else None)
             logger.error("EXIT ORDER ENDED %s: %s with %d of %d shares filled", pos.ticker, status.get("status"),
                          pos.exit_partial_qty + filled, pos.shares)
             return EXIT_UNFILLED

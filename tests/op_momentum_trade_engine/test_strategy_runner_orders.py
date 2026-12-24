@@ -15,7 +15,7 @@ from alpha_tech_tracker.op_momentum_strategy.strategies.runner import StrategyRu
 from alpha_tech_tracker.op_momentum_strategy.strategies.sim_broker import (
     DROP, LOSE, REFUSE, SimBroker, SimClock, simulated,
 )
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import ENTER, STOP, Intent
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import ADD, ENTER, STOP, Intent
 from tests.op_momentum_trade_engine.test_strategy_runner import (
     DAY, HALF_DAY, Engine, TenToClose, _at, _frame, _Market,
 )
@@ -277,6 +277,7 @@ def test_an_exit_the_strategy_gives_after_the_close_is_not_sent_for_the_next_ope
     d.runner.finish()
     assert all(o["extended_hours"] for o in d.broker.orders.values() if o["placed_at"] > _at("16:00"))
     assert d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl() and d.rows()[-1][3] == "after_close"
+    assert "FAILED" not in [r[3] for r in d.rows()]
 
 
 @pytest.mark.parametrize("order", [STOP, None])
@@ -388,6 +389,37 @@ def test_an_exit_that_fills_in_part_keeps_the_p_and_l_of_every_part(desk, shares
     assert d.broker.held() == {} and d.broker.cash == d.pnl() and d.broker.cash > 190
 
 
+def test_a_market_exit_the_broker_ends_short(desk):
+    d = desk().bar("09:55")
+    d.broker.limits_fill = False
+    real = d.broker._work
+
+    def work(order):
+        if order["type"] == "market" and order["side"] == "SELL" and order["quantity"] == 100:
+            if not order["filled_qty"]:
+                d.broker._fill(order, 40, 99.0)
+            elif d.clock.now > _at("15:59"):
+                order["status"] = "canceled"
+            return
+        real(order)
+
+    d.broker._work = work
+    d.to_the_end()
+    assert [r[2:] for r in d.rows()][1:3] == [("40", "part"), ("60", "RETRY")] and not d.noted("MANUAL") and not d.noted("BY HAND")
+    assert d.broker.held() == {} and d.broker.cash == d.pnl()
+
+
+def test_a_retry_whose_order_goes_on_working_has_one_row(desk):
+    d = desk().bar("09:55")
+    _refuse_from(d, "10:00", "10:04")
+    d.clock.now = _at("10:01")
+    d.strategy._sell("AAA", STOP)
+    real, d.broker.limits_fill = d.broker._work, False
+    d.broker._work = lambda o: None if o["type"] == "market" and d.clock.now < _at("10:07") else real(o)
+    d.bar("10:00").ticks("10:05", "10:09").bar("10:05")
+    assert [r[3] for r in d.rows()] == ["bar_close", "FAILED", "LATE_FILL"] and d.broker.cash == d.pnl()
+
+
 # --- the engine is killed ------------------------------------------------------------------------------
 
 
@@ -400,8 +432,8 @@ def _kill_at(d, nth, after):
     left, real = [nth], d.broker._answer
 
     def answer(kind, act):
-        left[0] -= kind != "flags"  # asked on a thread of its own
-        if left[0] == 0 and kind != "flags":
+        left[0] -= kind not in ("flags", "accounts")  # asked on threads of their own
+        if left[0] == 0 and kind not in ("flags", "accounts"):
             if after:
                 real(kind, act)
             d.broker._answer = real
@@ -471,7 +503,7 @@ def test_killed_during_an_exit_that_had_sold_a_part(desk):
     d.broker.cancel_order = real
     d.to_the_end()
     assert d.broker.held() == {} and d.broker.cash == d.pnl()
-    assert [(r[2], r[3]) for r in d.rows() if r[0] == "SELL"][0] == ("30", "by_hand")
+    assert [(r[2], r[3]) for r in d.rows() if r[0] == "SELL"][0] == ("30", "part")
 
 
 def test_an_order_id_is_on_the_disk_before_the_order_goes_out(desk):
@@ -555,6 +587,27 @@ def test_two_sales_by_hand_have_their_own_prices(desk):
     d.to_the_end()
     assert [r[1:3] for r in d.rows() if r[3] == "by_hand"] == [("103.0000", "30"), ("101.0000", "30")]
     assert d.broker.held() == {} and d.broker.cash == d.pnl()
+
+
+@pytest.mark.parametrize("second", [30, 70])
+def test_a_second_sale_by_hand_just_before_the_exit_has_its_own_price(desk, second):
+    d = desk().bar("09:55")
+    d.ticks("10:00", "10:20")
+    d.broker.trade_by_hand("AAA", -30, 103.0)
+    d.ticks("10:20", "10:26").ticks("15:54", "15:54:59")
+    d.broker.trade_by_hand("AAA", -second, 90.0)
+    d.to_the_end()
+    assert ("SELL", "90.0000", str(second), "by_hand") in d.rows()
+    assert d.broker.held() == {} and d.broker.cash == d.pnl()
+
+
+def test_the_first_exit_order_is_not_sent_when_the_broker_holds_nothing(desk, mocker):
+    d = desk().bar("09:55")
+    d.ticks("15:54", "15:54:59")
+    d.broker.trade_by_hand("AAA", -100, 103.0)
+    mocker.patch.object(d.runner.position_monitor, "_entry_confirmed_filled_no_manual_close", return_value=True)
+    d.to_the_end()
+    assert d.sent() == [("15:54:59", "market", None, "filled")] and d.broker.held() == {}
 
 
 @pytest.mark.parametrize("sold", [100, 30, 150])
@@ -650,6 +703,27 @@ def test_no_entry_in_a_ticker_that_is_still_left_over(desk):
     assert "earlier session is still open" in d.strategy.refused["AAA"]
     d.ticks("10:30", "10:32")
     assert d.broker.held() == {}
+
+
+@pytest.mark.parametrize("answer", ["none held", "no answer"])
+def test_a_left_over_position_sold_by_hand_in_the_evening_is_not_sold_again(desk, answer):
+    d = _left_over(desk)
+    d.broker.trade_by_hand("AAA", -100, 97.0)
+    d.broker.get_filled_orders = lambda *_, **__: []  # the broker lists today's only
+    if answer == "no answer":
+        d.broker.always["positions"] = DROP
+    d.ticks("09:29", "09:40")
+    d.broker.always.clear()
+    d.ticks("09:40", "09:50")
+    assert d.broker.held() == {} == d.engine_holds() and d.noted("CLOSED BY HAND AAA x100") and d.noted("price unknown")
+
+
+def test_a_left_over_position_that_can_t_be_sold_is_tried_less_and_less_often(desk):
+    d = _left_over(desk)
+    _refuse_from(d, "09:00", "16:00")
+    before = len(d.notes)
+    d.ticks("09:29", "10:30").bar("10:30")
+    assert 5 <= len(d.noted("CLOSE FAILED AAA")) and len(d.notes) - before < 30
 
 
 def test_a_split_overnight(desk):
@@ -781,6 +855,215 @@ def test_an_order_worth_more_than_its_slot_is_refused(desk, mocker):
     d = desk().bar("09:50")
     mocker.patch.object(d.runner.sizing, "shares", return_value=200)
     assert "more than a slot" in d.runner._on_intent(_buy("AAA")) and not d.broker.orders and d.noted("NOT TRADED")
+
+
+# --- more money into an open position -------------------------------------------------------------------------------
+
+
+def _more(money=10_000, side=1, name="idle", price=100.0):
+    return Intent(ADD, "ADD AAA", "BUY" if side == 1 else "SHORT", ticker="AAA", setup="ten", price=price, side=side,
+                  entry_time=_at("09:55"), money=money, name=name)
+
+
+def _kinds(d):
+    return [(r.kind, r.shares, r.name) for r in d.strategy.reports]
+
+
+def test_an_addition_raises_the_shares_and_the_average_price(desk):
+    d = desk().bar("09:55")
+    d.quotes["AAA"] = (100.95, 101.05)
+    assert d.runner._on_intent(_more(price=101.0)) is None
+    pos, = d.runner.positions.values()
+    assert (pos.shares, float(pos.entry_stock_price)) == (199, pytest.approx((100 * 100.05 + 99 * 101.05) / 199))
+    assert d.rows()[1] == ("BUY", "101.0500", "99", "add:idle") and _kinds(d)[1] == ("added", 99, "idle")
+    assert d.runner._slots_in_use() == 1 and d.broker.held() == {"AAA": 199}
+    assert d.runner._on_intent(_more()) == "this entry was already sent" == d.restart().runner._on_intent(_more())
+    d.bar("10:00").to_the_end()
+    assert d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl()
+
+
+def test_an_addition_to_a_short(desk):
+    d = desk().bar("09:50")
+    d.runner._on_intent(_buy("AAA", side=-1))
+    assert d.runner._on_intent(_more(side=-1)) is None and d.broker.held() == {"AAA": -200}
+    d.runner.strategy.open["AAA"] = _at("09:55")
+    d.to_the_end()
+    assert d.broker.held() == {} and d.broker.cash == d.pnl()
+
+
+def test_an_addition_uses_limit_orders_only_and_is_given_up_after_five_minutes(desk):
+    d = desk().bar("09:55")
+    d.broker.limits_fill = False
+    before, start = len(d.broker.orders), d.clock.now
+    d.runner._on_intent(_more())
+    orders = list(d.broker.orders.values())[before:]
+    assert {o["type"] for o in orders} == {"limit"} and not d.broker.working()
+    assert timedelta(minutes=4, seconds=55) < d.clock.now - start < timedelta(minutes=5, seconds=10)
+    assert _kinds(d)[1] == ("add_failed", 0, "idle") and d.engine_holds() == {"AAA": 100} == d.broker.held()
+
+
+def test_an_addition_that_fills_in_part(desk):
+    d = desk().bar("09:55")
+    real = d.broker._work
+    d.broker._work = lambda o: real(o) if sum(d.broker.positions.values()) < 130 else None
+    d.broker.fill_at_most["AAA"] = 30
+    d.runner._on_intent(_more())
+    d.broker._work = real
+    d.broker.fill_at_most.clear()
+    assert _kinds(d)[1] == ("added", 30, "idle") and d.engine_holds() == {"AAA": 130}
+    d.to_the_end()
+    assert d.broker.held() == {} and d.broker.cash == d.pnl()
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"money": 99}, "less than one share"), ({"side": -1}, "no such open position"), ({"money": 0}, None)])
+def test_an_addition_that_is_refused(desk, change, why):
+    d = desk().bar("09:55")
+    if why is None:
+        with pytest.raises(ValueError):
+            d.runner._on_intent(_more(**change))
+    else:
+        assert d.runner._on_intent(_more(**change)) == why
+    assert d.broker.held() == {"AAA": 100}
+
+
+def test_an_addition_is_checked_like_an_entry(desk, tmp_path):
+    d = desk(pause_file=tmp_path / "pause", max_shares=20).bar("09:55")
+    (tmp_path / "pause").write_text("")
+    assert d.runner._on_intent(_more()) == "paused"
+    (tmp_path / "pause").unlink()
+    d.broker.buying_power = 1_500
+    d.runner._on_intent(_more())
+    assert d.noted("$1,500 buying power left") and _kinds(d)[1][0] == "add_failed"
+    d.broker.buying_power = 1e6
+    assert d.runner._on_intent(_more(name="b")) is None and d.broker.held() == {"AAA": 40}
+    d.clock.now = _at("15:55")
+    assert d.runner._on_intent(_more(name="c")) == "too late in the session"
+
+
+def test_nothing_is_added_once_the_exit_is_on_its_way(desk):
+    d = desk().bar("09:55")
+    d.runner.exit_wanted.update(d.runner.positions)
+    assert d.runner._on_intent(_more()) == "no such open position"
+
+
+def test_an_order_whose_id_can_t_be_saved_is_not_sent_unless_it_is_an_exit(desk, mocker):
+    d = desk()
+    real, saves, limit = d.runner._save_state, [], [1]
+
+    def save():
+        saves.append(1)
+        if len(saves) > limit[0]:
+            raise OSError("disk full")
+        real()
+
+    mocker.patch.object(d.runner, "_save_state", side_effect=save)
+    d.runner._on_bar("AAA", dict(time=_at("09:50"), open=100, high=100, low=100, close=100))
+    d.clock.now, saves[:] = _at("10:00"), []
+    try:
+        d.runner._on_intent(_buy("AAA"))  # saved before the entry, not at its first order
+    except OSError:
+        pass
+    assert not d.broker.orders
+    mocker.stopall()
+
+
+def test_the_user_is_told_when_the_positions_can_t_be_read(desk):
+    d = desk().bar("09:55")
+    d.broker.always["positions"] = DROP
+    d.ticks("10:00", "10:30")
+    assert len(d.noted("could not be read 5 times")) == 1
+
+
+def test_nothing_is_added_when_the_buying_power_is_unknown(desk):
+    d = desk().bar("09:55")
+    d.broker.always["accounts"] = DROP
+    d.runner._on_intent(_more())
+    assert d.broker.held() == {"AAA": 100} and _kinds(d)[1][0] == "add_failed"
+
+
+@pytest.mark.parametrize("filled", [0, 40])
+def test_an_exit_ends_an_addition_and_sells_all(desk, filled):
+    """With order threads, as in the engine: the exit waits on the ticker's thread until the addition has ended."""
+    d = desk(parallel_orders=True).bar("09:55")
+    d.runner.drain_orders()
+    d.broker.limits_fill = False
+    real, asked = d.broker.order_status, []
+
+    def status(order_id):
+        asked.append(order_id)
+        if len(asked) == 5:
+            if filled:
+                d.broker._fill(d.broker.orders[order_id], filled, 100.0)
+            d.strategy._sell("AAA", STOP)
+        return real(order_id)
+
+    d.broker.order_status = status
+    d.runner._on_intent(_more())
+    d.runner.drain_orders()
+    d.runner.drain_orders()
+    assert d.clock.now < _at("10:02") and d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl()
+    assert [r[2] for r in d.rows() if r[0] == "SELL"] == [str(100 + filled)]
+    assert d.runner._on_intent(_more(name="again")) == "no such open position"
+
+
+def test_the_close_ends_an_addition(desk):
+    d = desk(parallel_orders=True).bar("09:55")
+    d.runner.drain_orders()
+    d.broker.limits_fill = False
+    d.clock.now = _at("15:53:30")
+    d.bar("15:45")
+    d.runner._on_intent(_more())
+    d.runner.drain_orders()
+    assert _at("15:55") <= d.clock.now < _at("15:55:05") and _kinds(d)[1][0] == "add_failed"
+
+
+@pytest.mark.parametrize("lost", ["answered later", "at the exit", "after the exit"])
+def test_an_addition_whose_answer_is_lost(desk, lost):
+    d = desk().bar("09:55")
+    d.broker.faults["place"].append(LOSE)
+    d.broker.always["find"] = DROP
+    d.runner._on_intent(_more())
+    d.quotes["AAA"] = (99.85, 99.95)
+    d.clock.sleep(5)
+    assert d.broker.held() == {"AAA": 200} and d.engine_holds() == {"AAA": 100}
+    if lost == "answered later":
+        d.broker.always.clear()
+        d.ticks("10:00", (d.clock.now + timedelta(minutes=2)).strftime("%H:%M:%S"))
+        assert d.engine_holds() == {"AAA": 200}
+    if lost != "after the exit":
+        d.broker.always.clear()
+    d.strategy._sell("AAA", STOP)
+    if lost == "after the exit":
+        assert d.engine_holds() == {} and d.broker.held() == {"AAA": 100}
+        d.broker.always.clear()
+        d.ticks("10:00", (d.clock.now + timedelta(minutes=3)).strftime("%H:%M:%S"))
+        assert d.noted("ADDED TOO LATE")
+        assert [r.kind for r in d.strategy.reports].count("closed") == 1
+        assert sum(d.runner.slot_weights.values()) == 1
+    assert d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl() and not d.runner.orders_out
+
+
+@pytest.mark.parametrize("after", [False, True])
+@pytest.mark.parametrize("nth", range(1, 14))
+def test_killed_during_an_addition(desk, nth, after):
+    d = desk().bar("09:55")
+    _kill_at(d, nth, after)
+    if _survive(d, lambda: d.runner._on_intent(_more())):
+        assert _kinds(d)[-1][0] in ("added", "add_failed") and d.runner._on_intent(_more()) is not None
+        d.strategy.open["AAA"] = _at("09:55")
+    assert d.broker.held() == d.engine_holds() and not d.broker.working()
+    d.to_the_end()
+    assert d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl()
+
+
+def test_an_addition_that_was_out_when_the_engine_died_for_the_day(desk):
+    d = desk().bar("09:55")
+    _kill_at(d, 8, True)
+    with pytest.raises(Killed):
+        d.runner._on_intent(_more())
+    d.next_day(NEXT_DAY).ticks("09:29", "09:34")
+    assert d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl(DAY, NEXT_DAY)
 
 
 # --- place_stock_order's options --------------------------------------------------------------------

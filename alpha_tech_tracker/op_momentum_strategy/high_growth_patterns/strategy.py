@@ -1,6 +1,8 @@
 """The book as a strategy for the shared runner (`strategies/runner.py`; the contract is in `strategies/base.py`): what it
 knows before the open, when an entry time is decided, and what becomes of its trades.
 
+Once the orders of an entry time have ended, the config's additions to open positions are decided (`strategies/additions.py`).
+
 An entry time is decided once every ticker that has a rule then (and the ticker such a rule reads) has its bars, or 30 seconds
 after the bar's end with those that have. Later than a minute after that, as after a restart, it is only reported as missed."""
 
@@ -10,10 +12,11 @@ from typing import Optional
 
 import pandas as pd
 
-from ..strategies.base import ALREADY_SENT, CLOSED, ENTRY_FAILED, FILLED, Universe
+from ..strategies.additions import Additions, Position
+from ..strategies.base import ADDED, ALREADY_SENT, CLOSED, ENTRY_FAILED, FILLED, Universe
 from ..strategies.checks import entry_refusal
 from ..strategies.daily_context import daily_bars, day_context
-from ..wave_strategy.intents import BAR_CLOSE, ENTER, EXIT, INFO, MOC, SKIP, SYSTEM, Intent
+from ..wave_strategy.intents import ADD, BAR_CLOSE, ENTER, EXIT, INFO, MOC, SKIP, SYSTEM, Intent
 from ..wave_strategy.intents import STOP as STOP_ORDER
 from ..wave_strategy.session import BAR_MINUTES, ET, MARKET_OPEN
 from .book import SHADOW, DailyBook, Decision
@@ -26,6 +29,7 @@ HISTORY_DAYS = 110  # calendar days: more than the 61 sessions the moving-averag
 BAR_WAIT = timedelta(seconds=30)  # after the decision bar's end, for a ticker whose bar hasn't come
 MAX_LATE = timedelta(seconds=60)  # after that wait
 MISSED = "missed: too late"
+ADD_WITHIN = timedelta(minutes=5)  # of the entry time; the prices have moved on after that
 SENT, OPEN, CLOSING, DONE = "sent", "open", "closing", "done"  # what became of a trade's orders
 
 
@@ -50,6 +54,13 @@ class HighGrowthTickerPatternsStrategy:
         self.decisions = []  # since the start of the engine
         self.trades = {}  # ticker -> PatternTrade
         self.status = {}  # ticker -> SENT, OPEN, CLOSING or DONE
+        self.additions = Additions(self.config.additions, self.config.capital, self.config.slots, self.config.backup_capital,
+                                   self.config.max_position)
+        self.added_for = set()  # the entry times whose additions are decided
+        self.fills = {}  # ticker -> (shares, price) of the entry
+        self.grown = {}  # ticker -> money added to it
+        self.pending = []  # additions decided but not sent yet
+        self.added = []  # all additions of the day, shadow ones too, with what became of them
         self.day = {t: self._day_context(t) for t in self.config.tickers}
         self._report_blocked()
 
@@ -59,6 +70,7 @@ class HighGrowthTickerPatternsStrategy:
 
     def on_time(self, now):
         self._decide_due()
+        self._add_due(now)
         for ticker, status in list(self.status.items()):
             if status != OPEN:
                 continue
@@ -74,6 +86,7 @@ class HighGrowthTickerPatternsStrategy:
         status = self.status[report.ticker]
         if report.kind == FILLED and status == SENT:
             self.status[report.ticker] = OPEN
+            self.fills[report.ticker] = (report.shares, report.price)
             self._check_stop(report.ticker)  # bars that closed while the order was out
         elif report.kind == ENTRY_FAILED and status == SENT:
             self.status[report.ticker] = DONE
@@ -81,16 +94,27 @@ class HighGrowthTickerPatternsStrategy:
                 self.book.free_slot(report.ticker)
         elif report.kind == CLOSED:
             self.status[report.ticker] = DONE
+        elif report.kind == ADDED:
+            for row in self.added:
+                if (row["ticker"], row["name"]) == (report.ticker, report.name):
+                    row.update(filled=report.shares, fill_price=report.price)
         # CLOSE_FAILED: the runner goes on trying
 
     def state(self) -> dict:
         return {"book": self.book.state(), "decided": sorted(t.isoformat() for t in self.decided),
-                "trades": {ticker: trade.to_dict() for ticker, trade in self.trades.items()}, "status": dict(self.status)}
+                "trades": {ticker: trade.to_dict() for ticker, trade in self.trades.items()}, "status": dict(self.status),
+                "fills": dict(self.fills), "grown": dict(self.grown), "additions": self.additions.state(),
+                "added_for": sorted(t.isoformat() for t in self.added_for), "pending": list(self.pending),
+                "added": [dict(row) for row in self.added]}
 
     def restore(self, state: dict):
         self.book.restore(state["book"])
         self.decided = {time.fromisoformat(t) for t in state["decided"]}
         self.trades = {ticker: PatternTrade.from_dict(d) for ticker, d in state["trades"].items()}
+        self.fills = {ticker: tuple(fill) for ticker, fill in state["fills"].items()}
+        self.grown, self.pending, self.added = dict(state["grown"]), list(state["pending"]), list(state["added"])
+        self.additions.restore(state["additions"])
+        self.added_for = {time.fromisoformat(t) for t in state["added_for"]}
         # an exit without its report may never have been sent: it is given again, and the runner knows if it was
         self.status = {ticker: OPEN if status == CLOSING else status for ticker, status in state["status"].items()}
 
@@ -173,6 +197,66 @@ class HighGrowthTickerPatternsStrategy:
             return None
         del self.trades[ticker], self.status[ticker]
         return refusal
+
+    # --- more money into open positions -----------------------------------------------
+
+    def _add_due(self, now):
+        """The entry times in order, each once none of the day's entries is out any more."""
+        for entry in self.entry_times:
+            if entry in self.added_for:
+                continue
+            ends = self._at(entry)
+            if entry not in self.decided:
+                break
+            if now < ends + ADD_WITHIN:
+                last_bar = ends - timedelta(minutes=BAR_MINUTES)
+                behind = {t for t, status in self.status.items() if status == OPEN and self._latest(t)[0] < last_bar}
+                if SENT in self.status.values() or (behind and now < ends + BAR_WAIT):
+                    break
+                self._decide_additions(entry, behind)
+            self.added_for.add(entry)
+        while self.pending:
+            row = self.pending[0]
+            row["outcome"] = self._send_addition(row, now) or "sent"
+            self.pending.pop(0)
+            self.added.append(row)
+            if row["outcome"] != "sent":
+                self._say(SKIP, f"SKIP {row['entry']} {row['ticker']} | {row['name']} | {row['outcome']}", row["ticker"])
+
+    def _decide_additions(self, entry, behind):
+        """behind: positions whose price and stop aren't known at this entry time."""
+        positions = []
+        for ticker, trade in self.trades.items():
+            if self.status[ticker] != OPEN or not trade.is_open or ticker in behind:
+                continue
+            today, (shares, price) = self._today(ticker), self.fills[ticker]
+            if entry_refusal(trade.side, self.day[ticker], today["open"].iloc[0], today["low"].min()) is None:
+                positions.append(Position(ticker, shares * price, (trade.entry_time + timedelta(minutes=BAR_MINUTES)).time(),
+                                          self.grown.get(ticker, 0.0)))
+        more = self.book.more_entries(self.config.active_rules, self.day, entry)
+        for a in self.additions.decide(entry, len(self.fills), more, positions):
+            price = self._latest(a.ticker)[1]
+            row = dict(entry=f"{entry:%H:%M}", name=a.rule.name, mode=a.rule.mode, ticker=a.ticker, money=a.money, price=price,
+                       shares=a.shares(price))
+            if a.rule.mode == "live":
+                self.grown[a.ticker] = self.grown.get(a.ticker, 0.0) + a.money
+                self.pending.append(row)
+            else:
+                self.added.append(dict(row, outcome=SHADOW))
+                self._say(INFO, f"SHADOW {row['entry']} {a.ticker} | {a.rule.name} | ${a.money:,.0f} at {price:.2f}", a.ticker)
+
+    def _send_addition(self, row, now) -> Optional[str]:
+        ticker, trade = row["ticker"], self.trades[row["ticker"]]
+        if self.status[ticker] != OPEN or not trade.is_open:
+            return "the position is closed"
+        if now >= self._at(time.fromisoformat(row["entry"])) + ADD_WITHIN:
+            return MISSED
+        action = "BUY" if trade.side == LONG else "SHORT"
+        refusal = self.sink(Intent(
+            ADD, f"ADD {action} {ticker} | {trade.rule} | {row['name']} ${row['money']:,.0f}", action, ticker=ticker,
+            setup=trade.rule, price=row["price"], order=BAR_CLOSE, side=trade.side, entry_time=trade.entry_time,
+            money=row["money"], name=row["name"]))
+        return None if refusal == ALREADY_SENT else refusal
 
     # --- exits --------------------------------------------------------------------
 
