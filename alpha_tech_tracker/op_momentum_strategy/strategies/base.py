@@ -4,9 +4,13 @@ The strategy gives its orders as `Intent`s (`wave_strategy/intents.py`) through 
 is refused comes back at once as the reason (a text), None means it was sent. What becomes of a sent order comes back
 through `on_report`, after the call that sent it has returned. The runner makes one call at a time.
 
-Crashes: the runner saves state() while orders are going out, also inside sink, so note an entry before giving it to sink.
-After a restart, the bar and the report that were being handled when it stopped come again, and a second ENTER of the same
-key (ticker, setup, entry time) is refused."""
+Restarts: the runner calls state() while orders are going out, also inside sink, so note an entry before giving it to sink.
+After a restart the reports not yet taken come first, before today's bars are in context.bars; then the bars after the last
+one the strategy finished. So the bar and the report being handled when it stopped come again. A second ENTER of the same key
+(ticker, setup, entry time) is refused with ALREADY_SENT: the first one counts, so its slot is not for another signal. The
+entry time has to be the same after a restart: the signal's, not the clock's.
+
+An error in the strategy is alerted and the day goes on; the bar or report it was handling doesn't come again."""
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
@@ -16,6 +20,7 @@ FILLED = "filled"  # an entry: `shares` can be fewer than asked for
 ENTRY_FAILED = "entry_failed"  # nothing filled
 CLOSED = "closed"  # once filled: later than the EXIT when the order takes long
 CLOSE_FAILED = "close_failed"  # the runner goes on trying; CLOSED follows when it succeeds
+ALREADY_SENT = "this entry was already sent"  # sink's answer to a second ENTER of the same key
 REPORTS = (FILLED, ENTRY_FAILED, CLOSED, CLOSE_FAILED)
 
 

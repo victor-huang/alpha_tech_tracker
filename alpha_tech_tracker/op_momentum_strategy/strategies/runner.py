@@ -15,6 +15,7 @@ from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 
 import pandas as pd
@@ -25,6 +26,7 @@ from alpha_tech_tracker.op_momentum_strategy.models import ActivePosition, _D
 from alpha_tech_tracker.op_momentum_strategy.order_executor import place_stock_order
 from alpha_tech_tracker.op_momentum_strategy.position_monitor import EXIT_FILLED, EXIT_UNFILLED, PositionMonitor
 from alpha_tech_tracker.op_momentum_strategy.strategies.base import (
+    ALREADY_SENT,
     CLOSE_FAILED,
     CLOSED,
     ENTRY_FAILED,
@@ -203,6 +205,8 @@ class StrategyRunner:
     @staticmethod
     def _in_session(frame):
         """Without the bars after an early close."""
+        if frame.empty:
+            return frame
         ends = {day: session_close(day) for day in set(frame.index.date)}
         return frame[[stamp.time() < ends[stamp.date()] for stamp in frame.index]]
 
@@ -215,17 +219,26 @@ class StrategyRunner:
             self._deliver_reports()
         bars = sorted((stamp, i, ticker) for i, ticker in enumerate(self.tickers)
                       for stamp in self._loaded[ticker].index if stamp.date() == self.session)
-        for stamp, _, ticker in bars:
-            row = self._loaded[ticker].loc[stamp]
-            bar = {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close")}}
-            self._add_bar(ticker, bar)
-            seen = self._seen.get(ticker)
-            if seen is None or stamp > seen:
+        for _, same_time in groupby(bars, key=lambda item: item[0]):
+            new = []
+            for stamp, _, ticker in same_time:  # all of them first: a bar that comes again finds the others there
+                bar = self._bar_of(self._loaded[ticker], stamp)
+                self._add_bar(ticker, bar)
+                seen = self._seen.get(ticker)
+                if seen is None or stamp > seen or (ticker, stamp) in self._late:
+                    new.append((ticker, bar))
+            for ticker, bar in new:
                 self._strategy_bar(ticker, bar)
+
+    @staticmethod
+    def _bar_of(frame, stamp):
+        row = frame.loc[stamp]
+        return {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close")}}
 
     def _strategy_bar(self, ticker, bar):
         self._call(self.strategy.on_bar, ticker, bar)
         self._seen[ticker] = max(bar["time"], self._seen.get(ticker, bar["time"]))
+        self._late.discard((ticker, bar["time"]))
 
     def _on_time(self, now):
         self.acted = False
@@ -269,9 +282,11 @@ class StrategyRunner:
             try:
                 self.strategy.on_report(self.reports[0])
             except Exception:
-                self._unexpected_error("the strategy's on_report")
-            finally:
                 self.reports.popleft()
+                self._unexpected_error("the strategy's on_report")
+            else:  # not when the engine is stopped in the middle: the report comes again after the restart
+                self.reports.popleft()
+            finally:
                 self.in_strategy -= 1
         self._save_state()
 
@@ -279,7 +294,7 @@ class StrategyRunner:
 
     def prepare(self):
         now = self.now()
-        self._seen = {}
+        self._seen, self._late = {}, set()  # the last bar the strategy had, and older ones it is still to get
         self._start_session(now)
         self._load_state()
         self._after_load()
@@ -409,13 +424,15 @@ class StrategyRunner:
         if fetched is None:
             return
         late, added = sorted((stamp, i, ticker) for i, ticker in enumerate(self.tickers) if ticker in fetched
-                             for stamp in fetched[ticker].index), Counter()
+                             for stamp in fetched[ticker].index if stamp not in self._bars[ticker].index), Counter()
+        self._late.update((ticker, stamp) for stamp, _, ticker in late)
+        self._save_state()
         for stamp, _, ticker in late:
-            row = fetched[ticker].loc[stamp]
-            bar = {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close")}}
+            bar = self._bar_of(fetched[ticker], stamp)
             if self._add_bar(ticker, bar):
                 added[ticker] += 1
                 self._strategy_bar(ticker, bar)
+        self._late.clear()
         for ticker, count in added.items():
             self.log.info("%s: backfilled %d bars from %s", ticker, count, f"{gap_start:%H:%M}")
         self._save_state()
@@ -463,7 +480,7 @@ class StrategyRunner:
             return self._skip(intent, "the market is closed")
         key = trade_key(intent.facts)
         if key in self.entered:
-            return self._skip(intent, "this entry was already sent")
+            return self._skip(intent, ALREADY_SENT)
         if self._slots_in_use() >= self.sizing.slots:
             return self._skip(intent, f"all {self.sizing.slots} slots in use")
         shares = self.sizing.shares(intent.price)
@@ -486,7 +503,14 @@ class StrategyRunner:
             self._open(intent, key, long, f"mock-{key}", price, shares, slots, budget, order_name)
             return
         self.reserved[key] = (slots, price * shares)
-        self._entry_going_out()
+        try:
+            self._entry_going_out()
+        except Exception:
+            self.reserved.pop(key)
+            self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | the state could not be saved, not sent")
+            self._unexpected_error("saving the state before an entry")
+            self._report(ENTRY_FAILED, key)
+            return
         self._dispatch(trade.ticker, lambda: self._place_entry(intent, key, long, action, price, shares, slots,
                                                                budget, order_options or {}, order_name))
 
@@ -811,6 +835,7 @@ class StrategyRunner:
     def _strategy_state(self):
         return {"session": self.session.isoformat(), "strategy": self.strategy.state(),
                 "bars_seen": {t: stamp.isoformat() for t, stamp in self._seen.items()},
+                "bars_late": [(t, stamp.isoformat()) for t, stamp in sorted(self._late)],
                 "entered": list(self.entered), "orders_out": list(self.reserved),
                 "reports": [asdict(report) for report in self.reports]}
 
@@ -820,6 +845,7 @@ class StrategyRunner:
             return False
         self.strategy.restore(state["strategy"])
         self._seen = {t: pd.Timestamp(stamp) for t, stamp in state["bars_seen"].items()}
+        self._late = {(t, pd.Timestamp(stamp)) for t, stamp in state["bars_late"]}
         self.entered = dict.fromkeys(state["entered"], True)
         self.reports = deque(Report(**report) for report in state["reports"])
         for key in state["orders_out"]:

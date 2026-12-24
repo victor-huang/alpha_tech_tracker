@@ -223,6 +223,14 @@ def test_what_the_strategy_does_on_the_clock_is_saved(tmp_path):
     assert state["strategy"]["open"] == {} and all(p["is_closed"] for p in state["positions"].values())
 
 
+def test_a_ticker_without_history(tmp_path):
+    empty = _frame([]).rename(columns=str.lower)
+    engine = Engine(tmp_path, TenToClose("AAA"), now="09:40", history={"AAA": empty}).start()
+    assert list(engine.runner.bars["AAA"]["close"]) == []
+    engine.bar("AAA", "09:35")
+    assert engine.strategy.bars == [("AAA", "09:35")]
+
+
 def _late(*times, **options):
     return _frame(times, **options).rename(columns=str.lower)
 
@@ -412,6 +420,47 @@ class TestLive:
         assert broker.place.call_count == 1, "not bought again"
         again.tick("15:55")
         assert again.runner.open_positions() == []
+
+    def test_a_bar_that_comes_again_finds_the_other_tickers_bars(self, tmp_path, broker, mocker):
+        engine = Engine(tmp_path, TenToClose("AAA", "BBB"), mock=False, execution_client=broker).start().bar("BBB", "09:30")
+        mocker.patch.object(engine.strategy, "on_bar", autospec=True, side_effect=KeyboardInterrupt)
+        with pytest.raises(KeyboardInterrupt):
+            engine.bar("AAA", "09:30")
+        engine.runner.finish(session_over=False)
+        strategy, there = TenToClose("AAA", "BBB"), []
+        mocker.patch.object(strategy, "on_bar", autospec=True, side_effect=lambda ticker, bar: there.append(
+            (ticker, len(strategy.context.bars["BBB"]))))
+        Engine(tmp_path, strategy, now="09:36", history={t: _frame(["09:30"]) for t in ("AAA", "BBB")}, mock=False,
+               execution_client=broker).start()
+        assert there == [("AAA", 1)]
+
+    def test_a_late_bar_comes_again_too(self, tmp_path, broker, mocker):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().bar("AAA", "09:45")
+        mocker.patch.object(engine.strategy, "on_bar", autospec=True, side_effect=[None, KeyboardInterrupt])
+        with pytest.raises(KeyboardInterrupt):
+            engine.runner._merge_backfill(_at("09:30"), {"AAA": _late("09:30", "09:35", "09:40")})
+        engine.runner._save_state()
+        again = Engine(tmp_path, TenToClose("AAA"), now="09:52", history={"AAA": _frame(["09:30", "09:35", "09:40", "09:45"])},
+                       mock=False, execution_client=broker).start()
+        assert again.strategy.bars == [("AAA", "09:35"), ("AAA", "09:40")]
+        assert json.loads(again.runner.state_file.read_text())["bars_late"] == []
+
+    def test_a_stop_while_a_report_is_handled(self, tmp_path, broker, mocker):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start()
+        mocker.patch.object(engine.strategy, "on_report", autospec=True, side_effect=KeyboardInterrupt)
+        with pytest.raises(KeyboardInterrupt):
+            engine.bar("AAA", "09:55")
+        engine.runner.finish(session_over=False)  # as run() does on SIGTERM
+        again = Engine(tmp_path, TenToClose("AAA"), now="10:00", history={"AAA": _frame(["09:55"])}, mock=False,
+                       execution_client=broker).start()
+        assert [r.kind for r in again.strategy.reports] == ["filled"] and list(again.strategy.open) == ["AAA"]
+
+    def test_an_entry_is_not_sent_when_the_state_can_t_be_saved(self, tmp_path, broker, mocker):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().tick("10:00")
+        mocker.patch.object(engine.strategy, "state", side_effect=[KeyError("x"), {}])
+        engine.runner._on_intent(_entry())
+        assert [r.kind for r in engine.strategy.reports] == ["entry_failed"]
+        assert engine.runner._slots_in_use() == 0 and not broker.place.called
 
     def test_a_crash_while_the_order_is_out(self, tmp_path, broker):
         again = self._crash(tmp_path, broker, place=KeyboardInterrupt)

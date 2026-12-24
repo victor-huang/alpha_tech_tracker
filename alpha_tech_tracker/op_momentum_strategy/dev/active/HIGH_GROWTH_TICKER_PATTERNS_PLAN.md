@@ -402,11 +402,14 @@ class Strategy(Protocol):
 - **What happens to a sent order comes back through `on_report`:** filled, partly filled (the slot stays used), failed,
   closed. A failed entry frees its slot for later entry times only; the next-ranked signal isn't entered late. Orders run
   on per-ticker threads, so reports arrive one at a time under the strategy's lock.
-- **For H5:** note an entry before giving it to `sink`, and take a report that comes twice as one: after a crash, the bar and
-  the report being handled come again. An entry (ticker, setup, entry time) is sent once a session, only from the open to the
+- **For H5:** the contract is in `strategies/base.py`. Note an entry before giving it to `sink` (`state()` is called inside
+  it), and take a report that comes twice as one: after a crash, the bar and the report being handled come again.
+  `ALREADY_SENT` is not a refusal to pass on to the next-ranked signal. A `MOVE_STOP` before `FILLED` is dropped. An entry (ticker, setup, entry time) is sent once a session, only from the open to the
   close. `CLOSED` comes when the exit has filled; until then its slot is taken. An entry that was out at a crash comes back
-  as failed and `unconfirmed`: don't use its slot. A close that was out at a crash is only found by the "broker is flat"
-  check (H6b).
+  as failed and `unconfirmed`: don't use its slot.
+- **For H6b, a close that was out at a crash:** with one order at a time the state still shows the position open, so look
+  its order up before sending another. With order threads the state can show it closed: no report comes, and only the
+  "broker is flat" check finds it if it didn't fill.
 - **Entry deadline:** an entry time is decided once every ticker with a rule at that time (and QQQ if a rule needs it) has
   its bar, or 30 seconds after the bar's end. The feed closes a quiet ticker's bar after 20 seconds. A ticker still
   without a bar is skipped and logged, also if the bar arrives later.
