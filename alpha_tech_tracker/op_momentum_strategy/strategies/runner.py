@@ -89,6 +89,7 @@ LOOK_AGAIN_SECONDS = 30  # before a difference is believed: the broker's list ca
 EXIT_LOOKS = 4  # at the broker's shares before an exit order; without an answer it is sent all the same
 UNREAD_LOOKS = 5  # looks without an answer before the user is told
 PRICE_LOOKS = 4  # looks to wait for the price of a sale by hand
+FRESH_FILL = timedelta(minutes=5)  # so long the broker's positions may lag behind a fill: a sale then has to be in its orders
 LATEST_BAR_AGE = timedelta(minutes=5)  # after the end of the ticker's last bar; without a newer one it is not traded
 ADD_MINUTES = 5  # an addition is given up after that
 # limit orders only: one at the mid, then at the ask (bid) of the moment for as long as it is wanted
@@ -208,6 +209,7 @@ class StrategyRunner:
         self.orders_out = {}  # key -> the job whose orders are out: its facts and the orders' client IDs
         self.left_over = set()  # keys of positions from an earlier session; the strategy doesn't know them
         self.sold_apart = {}  # key -> shares sold by hand or by part-filled exits, already recorded
+        self.last_fill = {}  # ticker -> when the engine last got shares in it
         self.short_of = {}  # ticker -> (shares the broker lacks, looks that said so)
         self.not_ours = None  # ticker -> shares at the broker the engine didn't buy; None: never read
         self.next_look = None
@@ -694,6 +696,7 @@ class StrategyRunner:
                 pos.entry_fill_price = pos.entry_stock_price
             if pos.slot_capital is not None:
                 pos.slot_capital += fill * shares
+            self.last_fill[intent.ticker] = self.now()
         self._report(ADDED, add_key, shares=shares, price=fill, name=intent.name)
 
     def _sell_alone(self, add_key, intent, fill, shares, order_id):
@@ -849,6 +852,7 @@ class StrategyRunner:
             simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
         self.position_monitor.add_position(pos)
         self.positions[key] = pos
+        self.last_fill[ticker] = pos.entry_time
         return pos
 
     def _exit(self, intent):
@@ -1003,9 +1007,24 @@ class StrategyRunner:
         if not after_hours and self.now().time() >= self.close_time:
             raise RuntimeError(f"{pos.ticker}: the session is over, an order now would wait for the next open")
         held = self._broker_shares("before an exit order", asks=EXIT_LOOKS)
-        if held is not None and held[pos.ticker] * _side(pos) <= 0:
+        if held is not None and held[pos.ticker] * _side(pos) <= 0 and not self._list_is_behind(key, pos):
             raise RuntimeError(f"{pos.ticker}: the broker holds nothing to close")
         self._note_order(key, order_id)
+
+    def _fresh(self, ticker):
+        return ticker in self.last_fill and self.now() < self.last_fill[ticker] + FRESH_FILL
+
+    def _list_is_behind(self, key, pos):
+        """The shares came in just now and the broker's orders show nothing that sold them."""
+        if not self._fresh(pos.ticker):
+            return False
+        try:
+            fills = self.client.get_filled_orders(pos.ticker, limit=50)
+        except Exception:
+            self.log.warning("%s could not read the filled orders of %s", self.log_label, pos.ticker, exc_info=True)
+            return False
+        closing = "sell" if _side(pos) == 1 else "buy"
+        return average_fill(fills, closing, pos.entry_time, self.sold_apart.get(key, 0), 1) is None
 
     @contextmanager
     def _noted_exit(self, pos, after_hours=False):
@@ -1204,7 +1223,7 @@ class StrategyRunner:
                 missing -= shares
                 price = average_fill(fills, "sell" if _side(pos) == 1 else "buy", pos.entry_time, self.sold_apart.get(key, 0),
                                      shares)
-                if price is None and self.short_of[ticker][1] < PRICE_LOOKS:
+                if price is None and (self.short_of[ticker][1] < PRICE_LOOKS or self._fresh(ticker)):
                     return
                 found.append((key, pos, shares, price))
             self.short_of.pop(ticker)

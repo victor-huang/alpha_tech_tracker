@@ -302,6 +302,13 @@ class TestAdditions:
         d.report(FILLED, "AA").tick("09:35:20")
         assert self._adds(d) == [("BUY", "AA", "idle", 10_000.0, 94.0)]
 
+    def test_nothing_goes_into_a_position_without_bars_today(self, day):
+        """After a restart whose history request gave nothing for the ticker."""
+        d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).report(FILLED, "AA")
+        d.bars["AA"] = d.bars["AA"].iloc[:0]
+        d.tick("09:35:20").tick("09:35:31")
+        assert not d.of(ADD) and d.strategy.added_for == {time(9, 35)}
+
     def test_five_minutes_after_the_entry_time_it_is_too_late(self, day):
         d = day(_rule("AA", FADE), additions=[IDLE]).bar("AA", "09:30", 94, open_=94).tick("09:40:01").report(FILLED, "AA")
         d.tick("09:40:02")

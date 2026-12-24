@@ -210,7 +210,8 @@ class HighGrowthTickerPatternsStrategy:
                 break
             if now < ends + ADD_WITHIN:
                 last_bar = ends - timedelta(minutes=BAR_MINUTES)
-                behind = {t for t, status in self.status.items() if status == OPEN and self._latest(t)[0] < last_bar}
+                behind = {t for t, status in self.status.items() if status == OPEN
+                          and (self._today(t).empty or self._latest(t)[0] < last_bar)}
                 if SENT in self.status.values() or (behind and now < ends + BAR_WAIT):
                     break
                 self._decide_additions(entry, behind)

@@ -657,6 +657,26 @@ def test_one_wrong_answer_is_not_a_sale(desk):
     assert not wrong and d.engine_holds() == {"AAA": 100} and not d.noted("BY HAND")
 
 
+@pytest.mark.parametrize("sold", [0, 100])
+def test_a_positions_list_that_lags_behind_the_entry(desk, sold):
+    d = desk().bar("09:55")
+    d.ticks("10:00", "10:00:20")
+    if sold:
+        d.broker.trade_by_hand("AAA", -sold, 103.0)
+    real = d.broker.get_open_positions
+    d.broker.get_open_positions = lambda: real() if d.clock.now >= _at("10:04:40") else {}
+    d.ticks("10:00", "10:05")
+    assert d.engine_holds() == d.broker.held() and bool(d.noted("BY HAND")) == bool(sold)
+
+
+def test_a_stop_right_after_the_entry_is_sent_though_the_positions_list_lags(desk):
+    d = desk().bar("09:55")
+    d.broker.get_open_positions = lambda: {}
+    pos = d.runner.open_positions()[0]
+    d.runner._close(pos, "stop", 100.0, "SELL", STOP)
+    assert d.broker.held() == {} and not d.noted("CLOSE FAILED")
+
+
 def test_the_price_of_a_sale_that_never_shows(desk):
     d = desk().bar("09:55")
     d.ticks("10:00", "10:05")
