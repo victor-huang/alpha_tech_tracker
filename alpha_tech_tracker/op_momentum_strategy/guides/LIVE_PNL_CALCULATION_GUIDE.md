@@ -114,6 +114,9 @@ python3 -m alpha_tech_tracker.op_momentum_strategy.fetch_broker_pnl \
 `--config` defaults to the `config.json` next to the script (i.e. run from within the
 correct repo — see table above); pass an explicit path if you need to point elsewhere.
 
+For an engine with an account of its own, use `--account NAME` in place of `--broker`: the keys come from that section of
+`accounts.json`.
+
 **Overall combined P&L** = sum of both engines' totals over the same date range. The two
 accounts are independent, so there's no need to reconcile between them — just add the
 two `TOTAL` lines.

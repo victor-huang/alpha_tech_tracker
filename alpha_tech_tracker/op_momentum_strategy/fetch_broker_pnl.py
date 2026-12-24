@@ -29,6 +29,10 @@ Usage:
   # Monthly rollup
   python -m alpha_tech_tracker.op_momentum_strategy.fetch_broker_pnl \
     --broker alpaca --start 2026-01-01 --end 2026-08-31 --group-by month
+
+  # An account of accounts.json (paper or live), by its name
+  python -m alpha_tech_tracker.op_momentum_strategy.fetch_broker_pnl \
+    --account hgtp_paper --start 2027-01-01 --end 2027-01-31
 """
 
 import argparse
@@ -39,7 +43,11 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
+from alpha_tech_tracker.op_momentum_strategy.accounts import AccountError, load_account
+
 _ET = timezone(timedelta(hours=-4))  # EDT (UTC-4); adjust to -5 for EST
+_ALPACA_URL = "https://api.alpaca.markets"
+_ALPACA_PAPER_URL = "https://paper-api.alpaca.markets"
 _DEFAULT_CONFIG = os.path.join(os.path.dirname(__file__), "config.json")
 
 
@@ -62,12 +70,13 @@ def _parse_iso(raw: str) -> datetime:
 # Alpaca
 # ---------------------------------------------------------------------------
 
-def _fetch_alpaca_activities(api_key: str, secret_key: str, activity_type: str, after: str) -> list:
+def _fetch_alpaca_activities(api_key: str, secret_key: str, activity_type: str, after: str,
+                             base_url: str = _ALPACA_URL) -> list:
     headers = {"APCA-API-KEY-ID": api_key, "APCA-API-SECRET-KEY": secret_key}
     out = []
     while True:
         resp = requests.get(
-            f"https://api.alpaca.markets/v2/account/activities/{activity_type}",
+            f"{base_url}/v2/account/activities/{activity_type}",
             headers=headers,
             params={"after": after, "direction": "asc", "page_size": 100},
         )
@@ -83,13 +92,15 @@ def _fetch_alpaca_activities(api_key: str, secret_key: str, activity_type: str, 
 
 
 def fetch_alpaca_daily_pnl(config: dict, start: date, end: date) -> dict:
-    """Return {date_str: {"pnl": float, "fees": float, "symbols": set, "flat": bool}}."""
+    """Return {date_str: {"pnl": float, "fees": float, "symbols": set, "flat": bool}}.
+    config["alpaca"] can have a base_url; without it, the live account's."""
     alp = config["alpaca"]
+    base_url = alp.get("base_url", _ALPACA_URL)
     since = (datetime.combine(start, datetime.min.time(), tzinfo=_ET) - timedelta(seconds=1))
     since_str = since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    fills = _fetch_alpaca_activities(alp["api_key"], alp["secret_key"], "FILL", since_str)
-    fees = _fetch_alpaca_activities(alp["api_key"], alp["secret_key"], "FEE", since_str)
+    fills = _fetch_alpaca_activities(alp["api_key"], alp["secret_key"], "FILL", since_str, base_url)
+    fees = _fetch_alpaca_activities(alp["api_key"], alp["secret_key"], "FEE", since_str, base_url)
 
     pnl = defaultdict(float)
     fee_total = defaultdict(float)
@@ -267,20 +278,33 @@ def print_report(daily: dict, group_by: str, label: str):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--broker", required=True, choices=["alpaca", "tradestation"])
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--broker", choices=["alpaca", "tradestation"], help="The account in config.json")
+    which.add_argument("--account", metavar="NAME", help="An account of accounts.json")
     parser.add_argument("--config", default=_DEFAULT_CONFIG, help="Path to config.json (defaults to the copy next to this script)")
     parser.add_argument("--start", required=True, help="YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="YYYY-MM-DD")
     parser.add_argument("--group-by", default="day", choices=["day", "week", "month"])
     args = parser.parse_args()
 
-    with open(args.config) as f:
-        config = json.load(f)
+    if args.account:
+        try:
+            account = load_account(args.account)
+        except AccountError as exc:
+            parser.error(str(exc))
+        config = {"alpaca": {"api_key": account.api_key, "secret_key": account.secret_key,
+                             "base_url": _ALPACA_URL if account.live else _ALPACA_PAPER_URL}}
+    else:
+        with open(args.config) as f:
+            config = json.load(f)
 
     start = date.fromisoformat(args.start)
     end = date.fromisoformat(args.end)
 
-    if args.broker == "alpaca":
+    if args.account:
+        daily = fetch_alpaca_daily_pnl(config, start, end)
+        label = f"Alpaca account {account.name} ({'live' if account.live else 'paper'})"
+    elif args.broker == "alpaca":
         daily = fetch_alpaca_daily_pnl(config, start, end)
         label = "Alpaca account (stock engine)"
     else:
@@ -288,7 +312,7 @@ def main():
         label = "TradeStation account (options engine)"
 
     if not daily:
-        print(f"No fills found for {args.broker} between {start} and {end}.")
+        print(f"No fills found for {args.account or args.broker} between {start} and {end}.")
         return
 
     print_report(daily, args.group_by, label)

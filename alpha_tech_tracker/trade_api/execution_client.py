@@ -28,6 +28,8 @@ class ExecutionClient(ABC):
     internally.
     """
 
+    supports_extended_hours = False  # whether place_stock_order takes extended_hours
+
     @abstractmethod
     def get_accounts(self) -> dict:
         """
@@ -128,8 +130,19 @@ class ExecutionClient(ABC):
                          which find_order() finds it by.
         side: "BUY" | "SELL"
         order_type: "LIMIT" | "MARKET"
+        Clients with supports_extended_hours also take extended_hours=True: a LIMIT
+        order that can fill before the open and after the close too. The others raise
+        on it.
         Returns: {order_id, status, filled_qty, filled_avg_price, ...}
         """
+
+    def asset_flags(self, ticker: str) -> dict:
+        """
+        What the broker says about trading a stock now:
+        {"tradable", "shortable", "easy_to_borrow"}, each True, False, or None when the
+        broker or its client can't tell. Raises when the request fails.
+        """
+        return {"tradable": None, "shortable": None, "easy_to_borrow": None}
 
     def find_order(self, client_order_id: str) -> Optional[dict]:
         """

@@ -722,6 +722,13 @@ def parse_args(argv=None):
         "fallback alpaca). Overrides 'execution_broker' in config.json when set.",
     )
     parser.add_argument(
+        "--account",
+        default=None,
+        metavar="NAME",
+        help="Trade the account of this name in accounts.json (see accounts.py) instead of the one in config.json. "
+        "Its section says broker and paper or live; a live account still needs --live. Not for replays.",
+    )
+    parser.add_argument(
         "--reset-session",
         action="store_true",
         default=False,
@@ -744,6 +751,9 @@ def parse_args(argv=None):
     )
     _add_wave_arguments(parser)
     args = parser.parse_args(argv)
+    args.broker_account = None  # --account's section, once main() has read it
+    if args.account is not None and (args.replay_date or args.replay_start or args.replay_end):
+        parser.error("--account is for trading; a replay has no broker account")
     if args.strategy == WAVE_STRATEGY:
         if args.replay_date or args.replay_start or args.replay_end:
             parser.error("--strategy wave-setups has no --replay-*; replay it with analysis_scripts/"

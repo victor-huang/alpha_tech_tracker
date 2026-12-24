@@ -32,6 +32,7 @@ from .cli import (  # noqa: F401  — re-exported for backward compatibility
 )
 from .cli.args import WAVE_STRATEGY
 from .cli.wave import run_wave_strategy, wave_log_file
+from .accounts import AccountError, account_client, check_flags, load_account
 from .config import _CONFIG_FILE, _load_config, build_execution_client, disable_notifications
 from .op_momentum_selector import ACTIVELY_TRADE_TICKERS, DEFAULT_TICKERS
 from .trade_engine import OpMomentumTradeEngine  # noqa: F401
@@ -82,7 +83,7 @@ def _wave_execution_client(args, mock):
         return None
     return build_execution_client(
         is_paper=_resolve_is_paper(args), broker=args.execution_broker,
-        sip_quote_client=_build_sip_quote_client(args),
+        sip_quote_client=_build_sip_quote_client(args), account=args.broker_account,
     )
 
 
@@ -99,10 +100,10 @@ def _run_foreground(args, windows, log_file):
     is_paper = _resolve_is_paper(args)
     # In mock/replay mode use Alpaca — avoids TradeStation OAuth port conflict
     # when running many parallel replays that would all fight over port 8080.
-    effective_broker = "alpaca" if mock_trade_execution else args.execution_broker
+    effective_broker = "alpaca" if mock_trade_execution and args.broker_account is None else args.execution_broker
     sip_quote_client = None if mock_trade_execution else _build_sip_quote_client(args)
     client = build_execution_client(
-        is_paper=is_paper, broker=effective_broker, sip_quote_client=sip_quote_client
+        is_paper=is_paper, broker=effective_broker, sip_quote_client=sip_quote_client, account=args.broker_account
     )
     # In replay mode, pass None so OpMomentumTradeEngine uses MockContractSelector
     # (which builds synthetic ITM symbols without API calls using the session date).
@@ -174,7 +175,8 @@ def _run_daemon(args, windows, log_file):
         is_paper = _resolve_is_paper(args)
         sip_quote_client = _build_sip_quote_client(args)
         client = build_execution_client(
-            is_paper=is_paper, broker=args.execution_broker, sip_quote_client=sip_quote_client
+            is_paper=is_paper, broker=args.execution_broker, sip_quote_client=sip_quote_client,
+            account=args.broker_account,
         )
         contract_selector = _build_contract_selector(args, client)
         engine = build_engine(
@@ -201,6 +203,13 @@ def main():
         error = missing_live_flag_error(args)
         if error:
             sys.exit(error)
+        if args.account is not None:
+            try:
+                args.broker_account = load_account(args.account)
+                check_flags(args.broker_account, live_flag=args.live, broker_flag=args.execution_broker)
+                account_client(args.broker_account)  # asks the broker now, while the refusal still reaches the caller
+            except AccountError as exc:
+                sys.exit(f"Refusing to start: {exc}")
 
     if args.no_notify:
         disable_notifications()

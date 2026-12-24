@@ -78,6 +78,8 @@ def missing_live_flag_error(args):
     Alpaca goes to the paper account without --live. TradeStation and ETrade take the account from config.json, so
     there the flag alone does not keep an engine off a live account. Call _load_config() first.
     """
+    if args.account is not None:  # its section says paper or live, and accounts.check_flags compares that with --live
+        return None
     if not _resolve_is_paper(args) or not _places_orders(args):
         return None
     broker = args.execution_broker or config.EXECUTION_BROKER

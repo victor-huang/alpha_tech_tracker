@@ -72,6 +72,8 @@ class ClientError(Exception):
 
 
 class AlpacaAPIClient(ExecutionClient):
+    supports_extended_hours = True
+
     def __init__(
         self,
         api_key=None,
@@ -511,9 +513,15 @@ class AlpacaAPIClient(ExecutionClient):
         time_in_force="DAY",
         trade_action=None,
         client_order_id=None,
+        extended_hours=False,
     ):
         order_side = OrderSide.BUY if side.upper() == "BUY" else OrderSide.SELL
         tif = getattr(TimeInForce, time_in_force.upper())
+        if extended_hours and (order_type.upper() != "LIMIT" or tif != TimeInForce.DAY):
+            raise APIInvalidArgumentError(
+                code="INVALID_EXTENDED_HOURS",
+                message="extended_hours needs a LIMIT order for the DAY",
+            )
 
         if order_type.upper() == "MARKET":
             order_data = MarketOrderRequest(
@@ -536,6 +544,7 @@ class AlpacaAPIClient(ExecutionClient):
                 time_in_force=tif,
                 client_order_id=client_order_id,
                 limit_price=limit_price,
+                extended_hours=True if extended_hours else None,
             )
         else:
             raise APIInvalidArgumentError(
@@ -650,6 +659,14 @@ class AlpacaAPIClient(ExecutionClient):
             ),
             "submitted_at": order.submitted_at,
             "raw_response": order,
+        }
+
+    def asset_flags(self, ticker) -> dict:
+        asset = self._trading_client.get_asset(ticker)
+        return {
+            "tradable": bool(asset.tradable and asset.status == AssetStatus.ACTIVE),
+            "shortable": asset.shortable,
+            "easy_to_borrow": asset.easy_to_borrow,
         }
 
     def get_open_positions(self) -> dict:

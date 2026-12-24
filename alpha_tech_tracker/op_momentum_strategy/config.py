@@ -233,7 +233,7 @@ def _save_tradestation_session_tokens(
     logger.info("TradeStation session tokens saved to %s", config_file)
 
 
-def build_execution_client(is_paper: bool = True, broker: str = None, sip_quote_client=None):
+def build_execution_client(is_paper: bool = True, broker: str = None, sip_quote_client=None, account=None):
     """
     Construct and return an ExecutionClient based on EXECUTION_BROKER.
 
@@ -243,9 +243,14 @@ def build_execution_client(is_paper: bool = True, broker: str = None, sip_quote_
               the OAuth flow (interactive — opens browser and prompts for token).
 
     broker: optional override; if provided takes precedence over EXECUTION_BROKER.
+    account: an accounts.Account; it decides broker, keys and paper or live by itself, and is_paper has to agree.
     Call _load_config() before this function so EXECUTION_BROKER and ETrade
     account settings are populated.
     """
+    if account is not None:
+        from .accounts import account_client, check_flags
+        check_flags(account, live_flag=not is_paper, broker_flag=broker)
+        return account_client(account, sip_quote_client)
     effective_broker = broker if broker is not None else EXECUTION_BROKER
     if effective_broker == "etrade":
         from alpha_tech_tracker.trade_api.etrade.client import EtradeAPIClient

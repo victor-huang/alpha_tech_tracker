@@ -35,6 +35,7 @@ The same signal logic drives both **live trading** (`trade_engine.py`) and **bac
 | `signal_engine.py` | `LiveSignalEngine`: 5-min bar aggregation, opening-range signal detection; bar source injected via `MarketDataClient` |
 | `position_monitor.py` | `PositionMonitor`: intraday stop/exit loop (hard stop, trailing MA, EOD) |
 | `order_executor.py` | Order placement with limit→ask/bid escalation and market fallback |
+| `accounts.py` | Named broker accounts for engines with an account of their own (`--account NAME`, also in `fetch_broker_pnl.py`): reads `accounts.json` (never in git), checks `--live` and the broker's account number, no fallback to other keys |
 | `order_submit.py` | Sends a stock order without ever sending it twice: an ID before sending, a broker lookup after a lost answer, `OrderUnresolvedError` when that fails too |
 | `wave_strategy_runner.py` | `WaveStrategyRunner`: the wave strategy engine (`--strategy wave-setups`). Trades the wave setup monitor's intraday signals with stock orders: $balance / slots a trade, skips when slots or balance are used, closes on the strategy's exit intents through `PositionMonitor._close_position`, mock fills at the strategy's prices; own log, state, PID and trades CSV (`logs/wave_strategy_engine*`). See `guides/WAVE_STRATEGY_ENGINE_GUIDE.md` |
 | `cli/wave.py` | Builds and runs the `WaveStrategyRunner` from the engine's arguments (config + short tickers, SIGTERM = stop with the state kept) |
@@ -586,6 +587,7 @@ PYTHONPATH=/Users/victorhuang/work/alpha_tech_tracker \
 | `test_trade_engine.py` | `TickerSelector`, `OpMomentumTradeEngine._enter_position()`, signal buffer, rank-weighted sizing, multi-window state; `TestEnterReentry` — `_enter_reentry()` signal direction, hard stop override, trailing arm, rank/window passthrough |
 | `test_parse_windows.py` | `_parse_windows()` — CLI window args → `WindowConfig` objects, morning-split fractions; `--ticker-set` resolution logic and arg parsing |
 | `test_wave_strategy.py`, `test_wave_strategy_feed.py`, `test_wave_strategy_intents.py` | The shared wave setup strategy, `BarFeed` and intents |
+| `test_accounts.py`, `../trade_api/test_broker_flags.py` | Named accounts and their start-up checks; Alpaca's asset flags and extended-hours orders |
 | `test_hgtp_strategy.py`, `test_high_growth_patterns.py`, `test_hgtp_additions.py`, `test_daily_context.py` | The high-growth ticker patterns strategy, its rules, book, config and additions, and the prior-session values |
 | `test_strategy_runner.py` | `StrategyRunner` with a tiny second strategy: reports, refusals, slots, restart catch-up, half days |
 | `test_wave_strategy_runner.py`, `test_wave_strategy_cli.py` | `WaveStrategyRunner` (slots, balance, sizing, orders, end of day, restart restore) and `--strategy wave-setups` |

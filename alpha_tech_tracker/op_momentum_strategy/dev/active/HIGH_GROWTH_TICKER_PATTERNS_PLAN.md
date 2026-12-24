@@ -22,8 +22,10 @@ harness with a simulated broker, and a monitoring report.
    to H10. One commit a step, tests first ("Steps").
    **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
    failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). H3b
-   (additions to open positions: sizing, config, replay), H4 (interface and shared runner) and H5 (the strategy) are
-   built on the branch `hgtp-additions`. Next: H6a, H6b.
+   (additions to open positions: sizing, config, replay), H4 (interface and shared runner), H5 (the strategy) and H6a
+   (named accounts, asset flags, extended-hours orders) are built on the branch `hgtp-additions`. Next: H6b.
+   Closing-auction orders are postponed: Alpaca has to approve them first. Until then the timed exit is the way out in
+   paper and live.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
@@ -81,7 +83,8 @@ Principles:
 
 1. **Accounts:** its own paper account, chosen by configuration. Live: **Alpaca**, on an account for this strategy only,
    which the user provides when it is ready ("Accounts"). The broker may be switched later ("Switching the broker").
-2. **Exit:** market-on-close orders, tested on the real account first ("Exit at the close").
+2. **Exit:** market-on-close orders, tested on the real account first ("Exit at the close"). Postponed until Alpaca
+   approves them (2026-12-23); the timed exit until then.
 3. **Restricted shorts:** skipped. Buying a put instead is built only if the research shows it pays ("Restricted
    tickers").
 4. **Money:** a set capital, $10k or $30k, split evenly over 3 slots by default. A weighted split may come later; even
@@ -501,6 +504,9 @@ class Strategy(Protocol):
   which could put this book's orders in another engine's account.
 - **Start-up check:** the broker's account number must match the section's, or the engine stops. A live account needs
   `--live`, and `--live` needs a live account.
+- **Built in H6a** (`accounts.py`). `restart` checks the account before it stops the running engine. `--account` is
+  refused in replays. Still to do in H7: try again when the broker can't be reached for a moment (today the engine just
+  doesn't start), and send an alert when the check stops the start.
 
 ### Switching the broker
 
@@ -513,17 +519,19 @@ data API with today's data keys. A switch only touches orders, positions and acc
 | Stock orders through the shared code | work, live today | work, live today | **fail:** every order raises `TypeError` on `trade_action`, and shorts aren't mapped (tested) |
 | Own order ID, to find an order again | `client_order_id`, can be looked up (H0) | `OrderConfirmId`, 22 characters, not returned: search the day's orders (H0) | `clientOrderId`, random today |
 | Closing auction | `cls`, until 15:50; our client can send it | `CLO` in its spec, cutoff not found; our client would send `CLS` as it is (tested) | not in our client |
-| Extended-hours order | in its API (H6a) | not checked | not in our client |
-| Shortable / easy to borrow / tradable | in its API (H6a) | not in our client | not in our client |
+| Extended-hours order | built (H6a): limit orders for the day only; not tried on an account yet | not checked | not in our client |
+| Shortable / easy to borrow / tradable | built (H6a) | not in our client | not in our client |
 | Quotes | IEX only without a data subscription, so TradeStation's are used | own, consolidated | own |
 | A failed positions request | raises | raises | raises (tested with a stub only) |
 
-**Kept neutral** by three additions to the shared interface (`trade_api/execution_client.py`). They have defaults, so no
-other engine or client changes:
+**Kept neutral** by additions to the shared interface (`trade_api/execution_client.py`). They have defaults, so no other
+engine or client changes. All are built except `closing_auction_cutoff` and `closing_auction`, which wait for Alpaca's
+approval:
 
 ```python
 class ExecutionClient(ABC):                    # existing class; only the new members are shown
-    closing_auction_cutoff = None              # "15:50" at Alpaca; None = not supported, timed exit only
+    closing_auction_cutoff = None              # "15:50" at Alpaca; None = not supported, timed exit only (postponed)
+    supports_extended_hours = False            # True at Alpaca
     def find_order(self, client_order_id): ... # the order, or None; raises if the lookup itself failed
     def asset_flags(self, ticker): ...         # tradable, shortable, easy_to_borrow; None = unknown
 ```
@@ -577,7 +585,7 @@ What to build:
 
 ### Exit at the close, stops and entries (decision 2)
 
-**`exit.mode: moc` (the live design).** Each open position gets a market-on-close order (`time_in_force=CLS`) and
+**`exit.mode: moc` (the live design, postponed until Alpaca approves closing-auction orders).** Each open position gets a market-on-close order (`time_in_force=CLS`) and
 fills in the closing auction, the price the backtest uses (+$102.4k; 15:55 would make +$98.3k, 15:50 +$92.6k).
 
 - **Sent at 15:48.** Alpaca refuses `cls` orders from 15:50 ET for every stock
@@ -787,7 +795,7 @@ R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, i
 | H3b | **Additions:** `strategies/additions.py`, its config keys, `hgtp_replay.py book --additions` + unit tests (conditions, share and multiple, short money, `max_position`, shadow) ("Adding to open positions") | none | the replay gives the result table of that section; with `additions` empty the live-settings ledger is unchanged; a third baseline is recorded |
 | H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change. **Done 12-23**, and with a scripted broker (partial fills, refusals, lost answers, failed and late closes, restarts) old and new runner give the same orders, logs and files, serial and parallel; reviewed, findings fixed |
 | H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger. **Done 12-23** through the shared runner (`hgtp_replay.py run`): 147 signals, 112 trades, all the same, also with up to 5 restarts a day; the same for 2020-02-20..04-10 and January–February 2022 |
-| H6a | **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
+| H6a | ✅ **Built 2026-12-23, without the closing-auction part.** **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
 | H6b | **Orders:** the `ADD` intent, exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
 | H7 | **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |
 | H8 | **Reports:** the P&L of each addition apart, `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
