@@ -23,7 +23,7 @@ from ..wave_strategy.session import BAR_MINUTES, ET, MARKET_OPEN
 from .book import SHADOW, DailyBook, Decision
 from .config import BookConfig
 from .ranks import FixedRanks
-from .rules import LONG, RULE_TYPES, can_fire, evaluate
+from .rules import LONG, RULE_TYPES, can_fire, evaluate, inputs
 from .trades import PatternTrade
 
 logger = logging.getLogger(__name__)
@@ -40,10 +40,12 @@ SENT, OPEN, CLOSING, DONE = "sent", "open", "closing", "done"  # what became of 
 class HighGrowthTickerPatternsStrategy:
     sink = None  # set by the runner
 
-    def __init__(self, config: BookConfig, official_closes=None):
+    def __init__(self, config: BookConfig, official_closes=None, journal=None):
         """The bars have to be split-adjusted as of the session, and so do official_closes(tickers, day) -> {ticker: close},
-        with which the history's last session is checked."""
+        with which the history's last session is checked. journal(row) takes one dict for each rule at its entry time, also
+        when it didn't fire, and for each addition (journal.py)."""
         self.config = config
+        self.journal = journal
         self.official_closes = official_closes
         self.entry_times = sorted({r.entry for r in config.active_rules})
 
@@ -202,11 +204,46 @@ class HighGrowthTickerPatternsStrategy:
         else:
             decisions = self.book.select(signals, self._enter)
         self.decisions += decisions
+        self._write_down(entry, bars, missing, decisions)
         for d in decisions:
             if not d.taken:
                 score = "" if d.score is None else f" | score {d.score:.2f}"
                 self._say(INFO if d.outcome == SHADOW else SKIP,
                           f"SKIP {entry:%H:%M} {self._words(d.signal)} | {d.outcome}{score}", d.signal.ticker)
+
+    def _write_down(self, entry, bars, missing, decisions):
+        """One row for each rule of this entry time. Whatever goes wrong here must not keep the book from trading."""
+        if self.journal is None:
+            return
+        done = {d.signal.key: d for d in decisions}
+        for rule in (r for r in self.config.active_rules if r.entry == entry):
+            try:
+                ctx, d = self.day[rule.ticker], done.get(rule.key)
+                row = dict(entry=f"{entry:%H:%M}", kind="rule", name=rule.key, ticker=rule.ticker, mode=rule.mode)
+                if d is not None:
+                    row.update(outcome=d.outcome, side=d.signal.side, stop=d.signal.stop, score=d.score)
+                elif not ctx.tradable:
+                    row["outcome"] = f"not traded: {ctx.skip_reason}"
+                elif not can_fire(rule, ctx):
+                    row["outcome"] = f"stage unknown: {ctx.stage_unknown}" if ctx.stage_unknown else "other stage"
+                elif {rule.ticker, RULE_TYPES[rule.rule].reference} & set(missing):
+                    row["outcome"] = "no bar"
+                else:
+                    row["outcome"] = "no signal"
+                self.journal({**row, **inputs(rule, ctx, bars)})
+            except Exception:
+                logger.exception("the decision log has no row for %s", rule.key)
+
+    def _write_down_addition(self, row):
+        self.added.append(row)
+        if self.journal is None:
+            return
+        try:
+            self.journal(dict(entry=row["entry"], kind="addition", name=row["name"], ticker=row["ticker"], mode=row["mode"],
+                              outcome=row["outcome"], side=self.trades[row["ticker"]].side, price=row["price"],
+                              money=row["money"], shares=row["shares"]))
+        except Exception:
+            logger.exception("the decision log has no row for %s %s", row["name"], row["ticker"])
 
     def _enter(self, signal) -> Optional[str]:
         """Sends the entry; the reason when it is refused, here or by the runner."""
@@ -247,7 +284,7 @@ class HighGrowthTickerPatternsStrategy:
             row = self.pending[0]
             row["outcome"] = self._send_addition(row, now) or "sent"
             self.pending.pop(0)
-            self.added.append(row)
+            self._write_down_addition(row)
             if row["outcome"] != "sent":
                 self._say(SKIP, f"SKIP {row['entry']} {row['ticker']} | {row['name']} | {row['outcome']}", row["ticker"])
 
@@ -270,7 +307,7 @@ class HighGrowthTickerPatternsStrategy:
                 self.grown[a.ticker] = self.grown.get(a.ticker, 0.0) + a.money
                 self.pending.append(row)
             else:
-                self.added.append(dict(row, outcome=SHADOW))
+                self._write_down_addition(dict(row, outcome=SHADOW))
                 self._say(INFO, f"SHADOW {row['entry']} {a.ticker} | {a.rule.name} | ${a.money:,.0f} at {price:.2f}", a.ticker)
 
     def _send_addition(self, row, now) -> Optional[str]:

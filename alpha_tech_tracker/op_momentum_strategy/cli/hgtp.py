@@ -8,7 +8,6 @@ import fcntl
 import hashlib
 import json
 import logging
-import os
 import signal
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +17,7 @@ from ..config import _notify
 from ..high_growth_patterns.config import ConfigError, load_config
 from ..strategies.exits import EXIT_MODES
 from ..strategies.runner import StrategyRunner, money_in_state, open_in_state
+from ..wave_strategy.session import _now_et
 from .clients import _build_sip_quote_client
 from .daemon import _LOG_DIR
 from .strategies import HGTP_STRATEGY, STRATEGIES, StartRefused, hgtp_prefix
@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 MAX_SHORT = 0.1  # of the capital may be lacking, as after a few losses: only the last slot then gets no full trade
 AFTER_CLOSE_MINUTES = 15  # for what the close left open
-PAUSE_FILE = os.path.join(_LOG_DIR, "hgtp_engine_pause")
 NAME = STRATEGIES[HGTP_STRATEGY].alerts
 
 
@@ -76,6 +75,11 @@ def state_file(args) -> Path:
     return Path(_LOG_DIR) / f"{hgtp_prefix(args)}_state.json"
 
 
+def pause_file(args) -> Path:
+    """While it exists no entry is sent; its text is the reason."""
+    return Path(_LOG_DIR) / f"{hgtp_prefix(args)}_pause"
+
+
 def quote_client():
     """TradeStation, for quotes of all exchanges; Alpaca's free ones are of one small exchange. None when it can't be used."""
     return _build_sip_quote_client(argparse.Namespace(feed="iex"))
@@ -119,14 +123,16 @@ def _state(path) -> dict:
 
 
 def build_hgtp_runner(args, client=None, blocked=None):
+    from ..high_growth_patterns.journal import DecisionLog
     from ..high_growth_patterns.strategy import HighGrowthTickerPatternsStrategy
 
     config, mock = book_config(args), args.mock_trade_execution
     bars = market_data(args)
+    journal = DecisionLog(_LOG_DIR, hgtp_prefix(args), config, _now_et)
     runner = HighGrowthRunner(
-        HighGrowthTickerPatternsStrategy(config, bars.official_closes), bars, execution_client=client, mock=mock,
+        HighGrowthTickerPatternsStrategy(config, bars.official_closes, journal), bars, execution_client=client, mock=mock,
         capital=config.capital, slots=config.slots, state_file=state_file(args), exit_mode=config.exit_mode,
-        parallel_orders=True, after_close_minutes=AFTER_CLOSE_MINUTES, pause_file=PAUSE_FILE, max_shares=config.max_shares,
+        parallel_orders=True, after_close_minutes=AFTER_CLOSE_MINUTES, pause_file=pause_file(args), max_shares=config.max_shares,
         blocked=blocked, account="mock" if mock else account_id(args.broker_account))
     runner.file_prefix = hgtp_prefix(args)
     return runner

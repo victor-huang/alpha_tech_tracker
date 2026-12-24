@@ -20,11 +20,11 @@ harness with a simulated broker, and a monitoring report.
    `multi_account_trade_engine.md` in this folder: another design for accounts, from April, never built.
 2. **Order of work:** H0 (order safety), H1–H3 (ledger, daily context, rules and book), the research R1 and R3, then H4
    to H10. One commit a step, tests first ("Steps").
-   **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
+   **Status (2026-12-24):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
    failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). H3b
    (additions to open positions: sizing, config, replay), H4 (interface and shared runner), H5 (the strategy), H6a
-   (named accounts, asset flags, extended-hours orders), H6b (orders, exits, checks) and H7 (command line, start-up checks)
-   are built on the branch `hgtp-additions`. Next: H8.
+   (named accounts, asset flags, extended-hours orders), H6b (orders, exits, checks), H7 (command line, start-up checks)
+   and H8 (reports, stop rule, heartbeat) are built on the branch `hgtp-additions`. Next: H10.
    Closing-auction orders are postponed: Alpaca has to approve them first. Until then the timed exit is the way out in
    paper and live.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
@@ -805,7 +805,7 @@ R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, i
 | H6a | ✅ **Built 2026-12-23, without the closing-auction part.** **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
 | H6b | ✅ **Built 2026-12-23, without the closing-auction part.** **Orders:** the `ADD` intent, exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
 | H7 | ✅ **Built 2026-12-24.** **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |
-| H8 | **Reports:** the P&L of each addition apart, `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
+| H8 | ✅ **Built 2026-12-24.** **Reports:** the P&L of each addition apart, `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
 | H9 | ~~**Crash pause:** only the mechanisms that passed R1~~ none passed, nothing to build | none until enabled | replay with it off = unchanged |
 | H10 | **Docs:** `guides/HGTP_ENGINE_GUIDE.md`, rows in `op_momentum_strategy/CLAUDE.md`, a recommendation in the findings doc | none | — |
 
@@ -851,8 +851,8 @@ before the fix of section 19.4.
 | PLTR | 86 (14) | +$103 | $412 | 57% | −$2.0k | −$15 | 8% | +$18 |
 | SNDK | 123 (79) | +$84 | $335 | 52% | −$2.0k | −$13 | 8% | +$15 |
 | ALAB weak-close | 37 (15) | +$84 | $416 | 62% | −$1.1k | −$39 | 13% | −$2 |
-| CRWD | 66 (11) | +$80 | $330 | 58% | −$0.9k | −$13 | 8% | +$14 |
-| MRNA | 167 (33) | +$66 | $300 | 62% | −$2.2k | −$23 | 11% | +$3 |
+| CRWD | 68 (11) | +$80 | $329 | 57% | −$0.9k | −$15 | 9% | +$12 |
+| MRNA | 168 (33) | +$59 | $313 | 62% | −$2.2k | −$37 | 15% | −$8 |
 | BE | 250 (59) | +$56 | $497 | 56% | −$3.0k | −$94 | 26% | −$49 |
 | APP | 446 (65) | +$31 | $306 | 54% | −$3.2k | −$61 | 29% | −$33 |
 | CRWV | 93 (52) | +$23 | $372 | 41% | −$5.3k | −$84 | 38% | −$53 |
@@ -860,6 +860,21 @@ before the fix of section 19.4.
 
 "Mean of 30 below zero" is how often that happens with nothing wrong: often enough for the last four to need 60 trades. CRWV
 leans on its restricted shorts: with them it made $48 a trade.
+
+**As built (H8):**
+
+- `hgtp_report.py` works the thresholds out from the frozen ledger each time; the table above is for reading. It never
+  switches a rule off. With `--enforce` it writes the pause file when the stop rule has fired; `--reviewed "TEXT"` removes
+  it, notes the reason in `<prefix>_reviews.jsonl`, and the stop rule counts from the next day. **Also use `--reviewed` on
+  the move from paper to live:** otherwise paper results count towards the live stop.
+- The pause file, state, trades and decision log carry the engine's prefix (`hgtp_engine` or `hgtp_engine_mock`), so a mock
+  record can't pause the paper or live engine.
+- An addition's P&L is its shares at the position's average exit; the rest is the rule's own, and only that is compared
+  with the backtest. A shadow rule's own P&L is only in `hgtp_evaluate.py`: the engine has no exit for it.
+- `hgtp_replay.py run --logs-out FOLDER` writes the files the engine would have written, to try the report on. From
+  2026-10-01 to 12-18 they are the same with and without three restarts a day.
+- `--recompute DAY` runs the strategy again on Alpaca's bars (it replaces the nightly `book` run named above) and lists
+  other decisions with their distance to the cutoff.
 
 **Decision log:** one row per rule per session, also when it didn't fire: inputs, distance to the cutoff, rank, what was
 done and why, the config's hash and the code's commit. About 3% of the gap signals since 2025 (20 of 640) cleared their

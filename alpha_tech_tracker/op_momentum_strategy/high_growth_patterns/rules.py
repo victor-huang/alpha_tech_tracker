@@ -56,6 +56,7 @@ class Signal:
 class RuleType:
     decide: Callable
     params: tuple
+    distance: Callable  # how far the day is past the rule's cutoff, in the cutoff's unit; negative: not reached
     reference: Optional[str] = None  # another ticker whose bars it reads
     long_only: bool = False
 
@@ -63,9 +64,9 @@ class RuleType:
 RULE_TYPES: Dict[str, RuleType] = {}
 
 
-def rule_type(name, *params, reference=None, long_only=False):
+def rule_type(name, *params, distance, reference=None, long_only=False):
     def register(decide):
-        RULE_TYPES[name] = RuleType(decide, params, reference, long_only)
+        RULE_TYPES[name] = RuleType(decide, params, distance, reference, long_only)
         return decide
     return register
 
@@ -94,6 +95,15 @@ class _View:
         return (self.first["open"] - self.ctx.prior_close) / self.ctx.adr
 
     @property
+    def prior_move(self):
+        return (self.ctx.prior_close - self.ctx.prior_open) / self.ctx.prior_adr
+
+    @property
+    def prior_share(self):
+        """Where the prior session closed in its range: 0 = at the low."""
+        return (self.ctx.prior_close - self.ctx.prior_low) / max(self.ctx.prior_high - self.ctx.prior_low, 1e-9)
+
+    @property
     def move(self):
         return self.last["close"] - self.first["open"]
 
@@ -102,45 +112,52 @@ class _View:
         return self.reference_last["close"] - self.reference_first["open"]
 
 
-@rule_type("gap_fade", "gap_adr")
+def _past_gap(v, gap_adr):
+    return abs(v.gap) - gap_adr
+
+
+def _smaller_move(v):
+    """In %: of the ticker and QQQ, the one closer to changing its sign."""
+    return min(abs(v.move) / v.first["open"], abs(v.reference_move) / v.reference_first["open"]) * 100
+
+
+@rule_type("gap_fade", "gap_adr", distance=_past_gap)
 def _gap_fade(v, gap_adr):
     return -_sign(v.gap) if abs(v.gap) > gap_adr else 0
 
 
-@rule_type("gap_down_bounce", "gap_adr", long_only=True)
+@rule_type("gap_down_bounce", "gap_adr", distance=lambda v, gap_adr: -v.gap - gap_adr, long_only=True)
 def _gap_down_bounce(v, gap_adr):
     return LONG if v.gap < -gap_adr and v.first["close"] > v.first["open"] else 0
 
 
-@rule_type("prior_big_fade", "move_adr")
+@rule_type("prior_big_fade", "move_adr", distance=lambda v, move_adr: abs(v.prior_move) - move_adr)
 def _prior_big_fade(v, move_adr):
-    move = (v.ctx.prior_close - v.ctx.prior_open) / v.ctx.prior_adr
-    return -_sign(move) if abs(move) > move_adr else 0
+    return -_sign(v.prior_move) if abs(v.prior_move) > move_adr else 0
 
 
-@rule_type("prior_weak_close_buy", "range_share", long_only=True)
+@rule_type("prior_weak_close_buy", "range_share", distance=lambda v, range_share: range_share - v.prior_share, long_only=True)
 def _prior_weak_close_buy(v, range_share):
-    prior_range = max(v.ctx.prior_high - v.ctx.prior_low, 1e-9)
-    return LONG if (v.ctx.prior_close - v.ctx.prior_low) / prior_range < range_share else 0
+    return LONG if v.prior_share < range_share else 0
 
 
-@rule_type("qqq_agree_long", reference="QQQ", long_only=True)
+@rule_type("qqq_agree_long", distance=_smaller_move, reference="QQQ", long_only=True)
 def _qqq_agree_long(v):
     return LONG if v.move > 0 and v.reference_move > 0 else 0
 
 
-@rule_type("qqq_catchup_long", reference="QQQ", long_only=True)
+@rule_type("qqq_catchup_long", distance=_smaller_move, reference="QQQ", long_only=True)
 def _qqq_catchup_long(v):
     return LONG if v.move < 0 and v.reference_move > 0 else 0
 
 
-@rule_type("gap_follow", "gap_adr")
+@rule_type("gap_follow", "gap_adr", distance=_past_gap)
 def _gap_follow(v, gap_adr):
     side = _sign(v.gap)
     return side if abs(v.gap) > gap_adr and _sign(v.move) == side else 0
 
 
-@rule_type("gap_trend_agree", "gap_adr")
+@rule_type("gap_trend_agree", "gap_adr", distance=_past_gap)
 def _gap_trend_agree(v, gap_adr):
     side = _gap_follow(v, gap_adr)
     return side if side == _sign(v.ctx.prior_close - v.ctx.ma20) else 0
@@ -164,3 +181,17 @@ def evaluate(spec: RuleSpec, ctx: DayContext, bars: Mapping[str, Mapping[time, M
     price = view.last["close"]
     stop = None if spec.stop_adr is None else price - side * spec.stop_adr * ctx.adr
     return Signal(spec=spec, side=side, entry_price=price, stop=stop)
+
+
+def inputs(spec: RuleSpec, ctx: DayContext, bars: Mapping[str, Mapping[time, Mapping]]) -> dict:
+    """What the rule saw, for the decision log; without the bars, only the prior sessions' values."""
+    view = _View(spec, ctx, bars)
+    out = {"stage": stage_name(ctx.stage), "prior_close": ctx.prior_close, "adr": ctx.adr, "ma20": ctx.ma20}
+    if view.complete and ctx.tradable:
+        kind = RULE_TYPES[spec.rule]
+        out.update(open=view.first["open"], price=view.last["close"], gap_adr=view.gap, move_adr=view.move / ctx.adr,
+                   prior_move_adr=view.prior_move, prior_range_share=view.prior_share,
+                   distance=kind.distance(view, **spec.params))
+        if kind.reference is not None:
+            out["reference_move_pct"] = view.reference_move / view.reference_first["open"] * 100
+    return out

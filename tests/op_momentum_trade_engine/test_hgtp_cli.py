@@ -285,6 +285,7 @@ class TestRun:
     def test_what_it_builds(self, files, mocker, tmp_path):
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.strategies.history.AlpacaBars")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.journal.EarningsTags")
         client = mocker.Mock()
         runner = hgtp.build_hgtp_runner(_args(files.config(max_shares=1)), client, "no quotes")
         assert (runner.parallel_orders, runner.exit_mode, runner.mock, runner.client) == (True, "timed", False, client)
@@ -297,6 +298,7 @@ class TestRun:
     def test_a_mock_engine(self, files, mocker, tmp_path):
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client")
         mocker.patch("alpha_tech_tracker.op_momentum_strategy.strategies.history.AlpacaBars")
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.journal.EarningsTags")
         runner = hgtp.build_hgtp_runner(_args(files, "--mock-trade-execution"))
         assert (runner.mock, runner.account, runner.file_prefix) == (True, "mock", "hgtp_engine_mock")
         assert runner.state_file == tmp_path / "hgtp_engine_mock_state.json"

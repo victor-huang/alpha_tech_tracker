@@ -14,20 +14,21 @@
          new one from its state file; no value = no restart
          --broker sim  the same with the real order code and a simulated broker that fills at the last bar's close: the timed exit
                        instead of the closing auction; after each day the broker has to be flat and its cash the P&L of the CSV
+         --logs-out FOLDER  also the files the engine writes with mock fills, for hgtp_report.py --mock --logs FOLDER
 
 P&L is after the study's cost: 15 bps a round trip, or 1 cent + 5 bps when that is more. Exits are at the last bar's close.
 usage: hgtp_replay.py book [--config FILE] [--start 2020-01-01] [--end 2026-12-18] [--lab-settings] [--capital N ...]
                            [--out CSV] [--additions] [--additions-out CSV]
        hgtp_replay.py run [--config FILE] [--start 2026-10-01] [--end 2026-12-18] [--restart HH:MM:SS ...]
-                          [--broker mock|sim]"""
+                          [--broker mock|sim] [--logs-out FOLDER]"""
 import argparse
 import csv
 import math
 import random
+import shutil
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
-from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
@@ -39,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import SHADOW, DailyBook  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import load_config  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.journal import DecisionLog  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import evaluate  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import LAST_STOP_BAR, STOP, PatternTrade  # noqa: E402
@@ -56,6 +58,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET  # 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 DATA_END = date(2026, 12, 18)  # of the study's cached bars
 CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"
+LOG_PREFIX = "hgtp_engine_mock"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
 ADDITION_COLUMNS = ["day", "addition", "mode", "ticker", "rule", "side", "time", "money", "shares", "price", "exit", "pct",
@@ -288,9 +291,10 @@ def _went_wrong(notes, runner):
     return "; ".join(bad) or None
 
 
-def run_day(config, day, frames, restarts=(), seed=0, sim=False):
+def run_day(config, day, frames, restarts=(), seed=0, sim=False, logs=None):
     """One session of the strategy in the shared runner: (the strategy at the end, its decisions, its positions, those it left open).
-    frames: each ticker's bars up to the session, split-adjusted as of it."""
+    frames: each ticker's bars up to the session, split-adjusted as of it. logs: a folder for the files the engine writes with
+    mock fills: the trades CSV and the decision log."""
     shuffle, clock = random.Random(seed), SimClock(ET.localize(datetime.combine(day, time(9))))
     today = {t: f[f.index.date == day] for t, f in frames.items()}
     decisions, notes = {}, []
@@ -300,10 +304,13 @@ def run_day(config, day, frames, restarts=(), seed=0, sim=False):
                else dict(close_lead_minutes=0))
 
     def engine(folder):
-        strategy = HighGrowthTickerPatternsStrategy(config)
+        journal = None if logs is None else DecisionLog(folder, LOG_PREFIX, config, clock, earnings=lambda ticker: "")
+        strategy = HighGrowthTickerPatternsStrategy(config, journal=journal)
         runner = StrategyRunner(strategy, _History(frames), capital=config.capital, slots=config.slots,
                                 state_file=Path(folder) / "state.json", trades_dir=folder, notify=notes.append,
                                 now=clock, **options)
+        if logs is not None:
+            runner.file_prefix = LOG_PREFIX
         runner.prepare()
         return runner
 
@@ -312,7 +319,7 @@ def run_day(config, day, frames, restarts=(), seed=0, sim=False):
             decisions[d.signal.key] = d
 
     stops = [ET.localize(datetime.combine(day, t)) for t in restarts]
-    with tempfile.TemporaryDirectory() as folder, simulated(clock) if sim else nullcontext():
+    with tempfile.TemporaryDirectory() as folder, simulated(clock):
         runner = engine(folder)
 
         def move(to):
@@ -343,17 +350,21 @@ def run_day(config, day, frames, restarts=(), seed=0, sim=False):
         runner.finish()
         wrong = (_rows_match_cash(folder, broker) or _went_wrong(notes, runner)) if sim else None
         assert not wrong, f"{day}: {wrong}"
+        if logs is not None:
+            logs.mkdir(parents=True, exist_ok=True)
+            for path in Path(folder).glob(f"{LOG_PREFIX}_*.csv"):
+                shutil.copy(str(path), str(logs / path.name))
     return runner.strategy, decisions, runner.positions, left
 
 
-def _run_days(config, days, frames, factors, restarts, sim):
+def _run_days(config, days, frames, factors, restarts, sim, logs):
     signals, trades, added = [], [], []
     for day in days:
         first, last = (ET.localize(datetime.combine(d, time(0))) for d in (day - timedelta(days=HISTORY_DAYS + 5),
                                                                            day + timedelta(days=1)))
         near = {t: f[(f.index >= first) & (f.index < last)][["Open", "High", "Low", "Close"]] * factors[day][t]
                 for t, f in frames.items()}
-        strategy, decisions, positions, left = run_day(config, day, near, restarts, day.toordinal(), sim)
+        strategy, decisions, positions, left = run_day(config, day, near, restarts, day.toordinal(), sim, logs)
         assert not left, f"{day}: still open after the closing orders: {left}"
         signals += [dict(day=day, key=key, side=d.signal.side, score=d.score, outcome=d.outcome) for key, d in decisions.items()]
         for key, p in positions.items():
@@ -369,14 +380,14 @@ def _run_days(config, days, frames, factors, restarts, sim):
     return signals, trades, added
 
 
-def run_engine(config, start, end, restarts=(), workers=6, sim=False):
+def run_engine(config, start, end, restarts=(), workers=6, sim=False, logs=None):
     """(every decision, every trade, every addition) of the strategy in the runner, as data frames"""
     with ProcessPoolExecutor(workers) as pool:
         frames = dict(pool.map(_bars_until, *zip(*[(t, start, end) for t in config.tickers + config.reference_tickers])))
         days = [d for d in sorted(set(frames["QQQ"].index.date)) if start <= d <= end]
         splits = _lab(DATA_END).sp.SPLITS
         factors = {d: {t: _raw_factor(pd.Timestamp(d), splits.get(t, [])) for t in frames} for d in days}
-        jobs = [pool.submit(_run_days, config, days[i::workers], frames, factors, restarts, sim) for i in range(workers)]
+        jobs = [pool.submit(_run_days, config, days[i::workers], frames, factors, restarts, sim, logs) for i in range(workers)]
         parts = [j.result() for j in jobs]
     return tuple(pd.DataFrame([row for part in parts for row in part[i]] or None, columns=None if any(p[i] for p in parts) else
                               ["day", "key"]).sort_values(["day", "key"]).reset_index(drop=True) for i in (0, 1, 2))
@@ -479,12 +490,16 @@ def main():
     run.add_argument("--end", type=date.fromisoformat, default=DATA_END)
     run.add_argument("--restart", type=time.fromisoformat, nargs="*", default=[])
     run.add_argument("--broker", choices=["mock", "sim"], default="mock")
+    run.add_argument("--logs-out", type=Path, metavar="FOLDER")
     args = parser.parse_args()
     if args.command == "run":
         if args.end > DATA_END:
             parser.error(f"the study's bars end on {DATA_END}")
+        if args.logs_out is not None and args.logs_out.exists() and any(args.logs_out.iterdir()):
+            parser.error(f"{args.logs_out} is not empty")
         config = load_config(args.config)
-        signals, trades, more = run_engine(config, args.start, args.end, sorted(args.restart), sim=args.broker == "sim")
+        signals, trades, more = run_engine(config, args.start, args.end, sorted(args.restart), sim=args.broker == "sim",
+                                           logs=args.logs_out)
         ledger, added = run_with_additions(config, args.start, DATA_END)
         ledger, added = (f[f.day <= pd.Timestamp(args.end)] for f in (ledger, added))
         cents = int(args.broker == "sim")
