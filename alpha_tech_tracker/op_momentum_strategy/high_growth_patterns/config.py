@@ -8,7 +8,7 @@ from datetime import time
 from pathlib import Path
 from typing import Tuple
 
-from ..strategies.additions import BACKUP, IDLE, INTO, SOURCES, AdditionRule
+from ..strategies.additions import BACKUP, IDLE, INTO, JUST_OPENED, SOURCES, AdditionRule
 from ..wave_strategy.session import BAR_MINUTES, MARKET_OPEN
 from .rules import RULE_TYPES, SIDES, RuleSpec
 
@@ -153,6 +153,11 @@ def _check_additions(config):
     for a in config.additions:
         if a.trades > config.slots:
             raise ConfigError(f"addition {a.name}: there are never {a.trades} trades with {config.slots} slots")
+        if a.source == IDLE and not a.no_more_entries:
+            raise ConfigError(f"addition {a.name}: idle money needs no_more_entries, else a later trade wants it too")
+        if a.no_more_entries and a.into == JUST_OPENED:
+            raise ConfigError(f"addition {a.name}: just_opened with no_more_entries misses the trades opened before the "
+                              f"last entry time")
         if a.source == IDLE and a.trades == config.slots:
             raise ConfigError(f"addition {a.name}: no slot is idle after {a.trades} trades")
         if a.source == BACKUP and a.mode != "off" and not config.backup_capital:

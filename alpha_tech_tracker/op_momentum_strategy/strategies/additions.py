@@ -5,6 +5,7 @@ used for the day, also when its trade has been stopped or was only partly filled
 
 from dataclasses import dataclass, field
 from datetime import time
+from math import inf
 from typing import List, Optional, Sequence
 
 IDLE, BACKUP = "idle", "backup"
@@ -18,7 +19,7 @@ class AdditionRule:
     name: str
     source: str
     trades: int  # entries filled today, stopped ones included: exactly this many
-    no_more_entries: bool = False  # wait until nothing else can be entered today
+    no_more_entries: bool = False  # wait until nothing else can be entered today; idle money always has to
     latest: Optional[time] = None  # the last entry time that can trigger it
     share: float = 1.0  # idle: this part of the idle money, split evenly
     multiple: float = 1.0  # backup: money added, in multiples of what the position cost at its entry
@@ -42,6 +43,10 @@ class Addition:
     ticker: str
     money: float
 
+    def shares(self, price: float) -> int:
+        """Whole shares, rounded down; can be 0. The margin keeps 3 x 33.1 of money at 33.1 from giving 2."""
+        return int(self.money / price + 1e-9)
+
 
 @dataclass
 class Additions:
@@ -57,8 +62,12 @@ class Additions:
     used: dict = field(default_factory=lambda: {IDLE: 0.0, BACKUP: 0.0})
 
     def decide(self, now: time, trades: int, more_entries: bool, positions: Sequence[Position]) -> List[Addition]:
-        """now: the entry time; trades: entries filled today; more_entries: whether another one is still possible. The
-        additions of shadow rules are returned too, sized as if each were the only rule: they use no money."""
+        """now: the scheduled entry time, not the clock; trades: entries filled today; more_entries: whether another one is still possible. The
+        additions of shadow rules are returned too, sized as if each were the only rule: they use no money.
+        Save state() together with what this returns, before the first order."""
+        tickers = [p.ticker for p in positions]
+        if len(set(tickers)) < len(tickers) or not all(0 < p.cost < inf and 0 <= p.added < inf for p in positions):
+            raise ValueError(f"each position once, with its cost: {positions}")
         out, added = [], {p.ticker: p.added for p in positions}
         for rule in self.rules:
             if rule.mode == "off" or rule.name in self.done or not self._met(rule, now, trades, more_entries):

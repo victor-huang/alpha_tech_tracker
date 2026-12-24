@@ -40,8 +40,8 @@ OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
-ADDITION_COLUMNS = ["day", "addition", "mode", "ticker", "rule", "side", "time", "money", "price", "exit", "pct", "usd",
-                    "usd_whole"]
+ADDITION_COLUMNS = ["day", "addition", "mode", "ticker", "rule", "side", "time", "money", "shares", "price", "exit", "pct",
+                    "usd", "usd_whole"]
 
 
 @lru_cache(maxsize=None)
@@ -214,8 +214,8 @@ def _add(additions, entry, more_entries, taken, facts, grown, day):
         price = f["later"][entry][0] * f["factor"]
         pct = signal.side * (f["exit"] / price - 1) * 100 - f["cost"]
         rows.append(dict(day=day, addition=a.rule.name, mode=a.rule.mode, ticker=a.ticker, rule=signal.spec.rule,
-                         side=signal.side, time=entry.strftime("%H:%M"), money=a.money, price=price, exit=f["exit"],
-                         pct=pct, usd=a.money * pct / 100, usd_whole=a.money // price * price * pct / 100))
+                         side=signal.side, time=entry.strftime("%H:%M"), money=a.money, shares=a.shares(price), price=price, exit=f["exit"],
+                         pct=pct, usd=a.money * pct / 100, usd_whole=a.shares(price) * price * pct / 100))
     return rows
 
 

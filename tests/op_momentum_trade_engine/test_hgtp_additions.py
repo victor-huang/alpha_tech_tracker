@@ -1,16 +1,19 @@
 import copy
 import json
+from dataclasses import replace
 from datetime import date, time
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import alpha_tech_tracker.op_momentum_strategy as op
+from alpha_tech_tracker.op_momentum_strategy.analysis_scripts import hgtp_replay
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import DailyBook
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import ConfigError, parse_config
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import RuleSpec, Signal
-from alpha_tech_tracker.op_momentum_strategy.strategies.additions import AdditionRule, Additions, Position
+from alpha_tech_tracker.op_momentum_strategy.strategies.additions import Addition, AdditionRule, Additions, Position
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import FLAT, UP, DayContext
 
 RAW = json.loads((Path(op.__path__[0]) / "monitor_configs" / "2026-12-22_hgtp.json").read_text())
@@ -46,8 +49,8 @@ def test_the_number_of_trades_has_to_be_exact(trades):
 
 
 def test_a_share_of_the_idle_money():
-    rule = AdditionRule("half", "idle", 1, share=0.5)
-    assert _money(_day(rule, max_position=3).decide(T0935, 1, True, [A])) == {("half", "A"): 10_000}
+    rule = AdditionRule("half", "idle", 1, no_more_entries=True, share=0.5)
+    assert _money(_day(rule, max_position=3).decide(T0935, 1, False, [A])) == {("half", "A"): 10_000}
 
 
 @pytest.mark.parametrize("multiple,backup,expected", [
@@ -180,6 +183,10 @@ def test_without_additions():
     (lambda c: c["additions"][0]["when"].update(trades=0), "trades"),
     (lambda c: c["additions"][0]["when"].update(trades=True), "trades"),
     (lambda c: c["additions"][0]["when"].update(no_more_entries=1), "no_more_entries"),
+    (lambda c: c["additions"][0]["when"].update(no_more_entries=False), "needs no_more_entries"),
+    (lambda c: c["additions"][0]["when"].pop("no_more_entries"), "needs no_more_entries"),
+    (lambda c: c["additions"][0].update(into="just_opened"), "misses the trades"),
+    (lambda c: c["additions"][1]["when"].update(no_more_entries=True), "misses the trades"),
     (lambda c: c["additions"][0]["when"].update(profit=1), "unknown profit"),
     (lambda c: c["additions"][0].update(when=None), "when"),
     (lambda c: c["additions"][1].update(multiple=-1), "multiple"),
@@ -195,3 +202,79 @@ def test_wrong_additions_are_refused(edit, message):
     edit(raw)
     with pytest.raises(ConfigError, match=message):
         parse_config(raw)
+
+
+def test_doubling_gives_the_same_shares_again():
+    for price in (33.1, 7.07, 181.23, 1003.9):
+        for shares in range(1, 300):
+            assert Addition(THIRD, "A", shares * price).shares(price) == shares
+    assert Addition(THIRD, "A", 99.99).shares(100.0) == 0
+
+
+@pytest.mark.parametrize("positions", [
+    [A, A], [Position("A", 0, T1000)], [Position("A", float("nan"), T1000)], [Position("A", float("inf"), T1000)],
+    [Position("A", 1, T1000, added=float("nan"))]])
+def test_positions_that_make_no_sense_are_an_error_and_use_nothing_up(positions):
+    day = _day(THIRD)
+    with pytest.raises(ValueError):
+        day.decide(T1000, 3, False, positions)
+    assert day.state() == {"done": [], "used": {"idle": 0.0, "backup": 0.0}}
+
+
+# --- the replay ---
+
+def _session(closes, low=None):
+    """5-min bars from 09:30, flat but for their closes."""
+    return {time(9 + (30 + 5 * i) // 60, (30 + 5 * i) % 60): dict(open=100.0, high=c, low=low or c, close=c)
+            for i, c in enumerate(closes)}
+
+
+def _later(closes, side=1, stop=None, low=None):
+    signal = Signal(_rule("A", T0935), side, closes[0], stop)
+    ctx = replace(_ctx("A"), prior_close=100.0, prior_low=100.0, close_before_prior=100.0)
+    own = _session(closes, low)
+    trade = hgtp_replay.run_trade(signal, date(2026, 12, 1), own, time(15, 40))
+    return hgtp_replay._later(signal, own, trade, ctx, [T0935, T0945, T1000])
+
+
+def test_money_can_be_added_at_the_bar_that_ends_at_the_entry_time():
+    assert _later([100, 101, 102, 103, 104, 105, 106]) == {T0935: (100, None), T0945: (102, None), T1000: (105, None)}
+
+
+def test_not_on_the_bar_that_stops_the_trade_or_later():
+    assert set(_later([100, 101, 90, 90, 90, 90, 90], stop=95.0)) == {T0935}
+
+
+def test_a_short_that_has_become_restricted_is_named():
+    later = _later([100, 99, 98, 89, 92, 92, 92], side=-1)
+    assert later[T0945][1] is None and later[T1000][1] == "short-sale restriction"
+
+
+def _added(rules, trades, factor=1.0, entry=T1000):
+    """The rows of one entry time. trades: {ticker: (side, exit price, refusal)}, all entered at 10:00 at 100."""
+    taken = {t: Signal(_rule(t, T1000), side, 100.0 / factor, None) for t, (side, _, _) in trades.items()}
+    facts = {taken[t].key: dict(entry=100.0, exit=out, cost=0.15, factor=factor, later={entry: (100.0 / factor, refusal)})
+             for t, (_, out, refusal) in trades.items()}
+    return pd.DataFrame(hgtp_replay._add(_day(*rules), entry, False, taken, facts, {}, pd.Timestamp("2026-12-01")))
+
+
+def test_an_addition_earns_the_move_less_the_cost():
+    rows = _added([THIRD], {"A": (1, 102.0, None), "B": (-1, 102.0, None), "C": (1, 102.0, "short-sale restriction")})
+    assert list(rows.ticker) == ["A", "B"] and list(rows.shares) == [100, 100]
+    assert list(rows.usd_whole) == pytest.approx([185.0, -215.0])
+
+
+def test_a_later_split_does_not_change_an_addition():
+    plain, split = (_added([THIRD], {t: (1, 102.0, None) for t in "ABC"}, factor) for factor in (1.0, 10.0))
+    pd.testing.assert_frame_equal(plain, split)
+
+
+def test_the_summary_keeps_shadow_money_apart():
+    config = parse_config(RAW)
+    day = pd.Timestamp("2026-12-01")
+    taken = pd.DataFrame(dict(day=[day], entry=[100.0], pct=[1.0]))
+    added = pd.DataFrame(dict(day=[day, day], addition=["third_trade", "third_trade_all"], mode=["live", "shadow"],
+                              money=[10_000.0, 30_000.0], usd_whole=[50.0, 700.0]))
+    lines = hgtp_replay.additions_summary(config, taken, added).splitlines()
+    assert "all live" in lines[-1] and "+150 " in lines[-1] and "added $+50 " in lines[-1]
+    assert "shadow" in lines[3] and "+800 " in lines[3]

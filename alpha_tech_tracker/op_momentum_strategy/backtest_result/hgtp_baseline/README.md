@@ -12,8 +12,8 @@ The book the engine's own code has to reproduce (`dev/active/HIGH_GROWTH_TICKER_
   -$1,029 together) because QQQ's sessions with a market-wide halt were dropped as incomplete.
 
 - **`live_additions.csv`** (H3b): what the config's additions to open positions do on those trades, one row per position
-  enlarged, in whole shares at $30k capital: the idle slot +$16,133, the third trade +$42,044, and in shadow the third trade
-  into all open positions +$50,996. `usd` is with fractional shares.
+  enlarged, in whole shares at $30k capital: the idle slot +$16,133, the third trade +$42,233, and in shadow the third trade
+  into all open positions +$51,185. `usd` is with fractional shares.
 
 Check the strategy's code against both (5 seconds each; no output from `cmp` = unchanged):
 

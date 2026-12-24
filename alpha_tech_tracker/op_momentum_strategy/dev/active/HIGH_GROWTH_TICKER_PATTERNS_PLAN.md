@@ -221,6 +221,8 @@ config, so another case needs a new entry there, not new code. The study: sectio
   still fire (entry time past, wrong MA stage, ticker not tradable or already traded, or no slot left): 10:00 or, when MRNA
   is in play, 10:30 (in the first years also earlier, before the 10:00 tickers were listed); `latest` = the last entry time that can trigger it. Checked each time all orders
   of an entry time have ended.
+- **Refused by the config:** an `idle` rule without `no_more_entries` (a later trade would want the same money), and
+  `just_opened` with `no_more_entries` (it would miss the trades opened before the last entry time).
 - **How much:** `idle` takes a `share` of the idle money and splits it evenly. `backup` takes a `multiple`: the money
   **added**, as a multiple of what the position cost at its entry, earlier additions not counted. 0.5 = 1.5 times the size,
   **1.0 = doubled**, 1.5 = 2.5 times, 3.0 = 4 times. Whole shares, rounded down.
@@ -241,28 +243,33 @@ config, so another case needs a new entry there, not new code. The study: sectio
   short) are left out before the money is split; when the broker refuses an addition, its money is not passed on.
 - **Limit orders only,** given up after 5 minutes: 5 minutes' delay cost the idle slot nothing and doubling 12% of its gain.
 - **An exit always wins:** a stop or the close first cancels a working addition and waits for its final state.
-- **Each addition runs once a day.** It is saved before its orders go out; after a restart its orders are looked up at the
+- **Each addition runs once a day.** `state()` and the list `decide()` returned are saved together, with the session's date,
+  before the first order goes out (`state()` alone doesn't hold the list); after a restart its orders are looked up at the
   broker and it is not sent again.
+- **`decide()` gets the scheduled entry time,** not the clock, or `just_opened` finds nothing. It refuses a position given
+  twice or without a cost. An addition can come out at 0 shares: no order.
 - **Reports** show the added money's P&L apart, by addition, so each can be judged and switched off on its own.
 
-**Results** of the engine's own code (`hgtp_replay.py book --additions`; whole shares, $30k capital, 2020-01-02 .. 2026-12-22,
+**Results** of the engine's own code (`hgtp_replay.py book --additions`; whole shares, $30k capital, 2020-01-02 .. 2026-12-18,
 book +$94.1k, max drawdown −10.1%; the P&L grows in step with the multiple, the drawdown doesn't):
 
 | Addition | Money on top of the slots | Added P&L | before 2025 | Max drawdown |
 |---|---|---|---|---|
 | Idle, 2-trade days | $0 (inside $30k) | +$16.1k | +$9.4k | −11.9% |
-| Idle, 1-trade days ($20k more in one stock) | $0 (inside $30k) | +$10.7k | +$4.9k | **−34.5%** |
+| Idle, 1-trade days ($20k more in one stock; needs `max_position` 3) | $0 (inside $30k) | +$11.3k | +$4.9k | **−34.5%** |
 | Third trade, `just_opened`, 0.5 / **1.0** / 1.5 / 3.0 | $15k / **$30k** / $45k / $90k | +$21k / **+$42k** / +$63k / +$127k | +$4k / **+$9k** / +$13k / +$26k | −10.1% / **−10.1%** / −11.6% / −18.3% |
-| Third trade, `all_open`, 0.5 / 1.0 / 1.5 / 3.0 | $15k / $30k / $45k / $90k | +$25k / +$50k / +$75k / +$151k | +$4k / +$9k / +$13k / +$26k | −10.5% / −12.4% / −15.3% / −23.9% |
+| Third trade, `all_open`, 0.5 / 1.0 / 1.5 / 3.0 | $15k / $30k / $45k / $90k | +$25k / +$51k / +$77k / +$154k | +$4k / +$9k / +$13k / +$27k | −10.1% / −12.4% / −15.3% / −23.9% |
 
-(`just_opened` leaves out third trades at 10:30, which lost $0.8k doubled; `all_open` includes them.)
+Both third-trade rows are with `latest` 10:00, as configured. **`latest` makes little difference:** the 22 days whose third
+trade came at 10:30 would add $0.8k to `just_opened` and take $0.7k from `all_open`. It is kept because it puts less money at
+risk, not because it earns more.
 
 - **Defaults:** idle money on two-trade days only; the third trade at 1.0. One-trade days stay as they are: the drawdown more than
   triples.
 - **The backtest understates the risk of `backup`.** Its worst day had two trades. Three positions falling 20% on one day cost
   20% of the capital at slot size, 40% at 1.0, 50% at 1.5, 80% at 3.0. At 3.0, $120k is in use on $30k, 4x.
 - **No condition on the open profit:** adding only to positions that were ahead made less in both cases.
-- `just_opened` and `latest` were found on the same data as the rest: paper has to confirm them, hence the shadow entry.
+- `just_opened` was found on the same data as the rest: paper has to confirm them, hence the shadow entry.
 - **Order of going live:** `idle` with the strategy; `backup` on paper first, then with its own go-ahead (this is the
   leverage question R4), 1.0 before anything larger.
 
