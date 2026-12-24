@@ -202,8 +202,9 @@ def _add(additions, entry, more_entries, taken, facts, grown, day):
     for ticker, signal in taken.items():
         f = facts[signal.key]
         price, refusal = f["later"].get(entry, (None, "closed"))
-        if refusal is None:
-            positions.append(Position(ticker, slot.shares(f["entry"]) * f["entry"], signal.spec.entry,
+        shares = slot.shares(f["entry"])
+        if refusal is None and shares:  # none: one share costs more than the slot
+            positions.append(Position(ticker, shares * f["entry"], signal.spec.entry,
                                       grown.get(ticker, 0.0)))
     rows = []
     for a in additions.decide(entry, len(taken), more_entries, positions):

@@ -278,3 +278,9 @@ def test_the_summary_keeps_shadow_money_apart():
     lines = hgtp_replay.additions_summary(config, taken, added).splitlines()
     assert "all live" in lines[-1] and "+150 " in lines[-1] and "added $+50 " in lines[-1]
     assert "shadow" in lines[3] and "+800 " in lines[3]
+
+
+def test_a_trade_too_expensive_for_its_slot_gets_no_money():
+    signal = Signal(_rule("A", T1000), 1, 100.0, None)
+    facts = {signal.key: dict(entry=20_000.0, exit=20_100.0, cost=0.15, factor=200.0, later={T1000: (100.0, None)})}
+    assert hgtp_replay._add(_day(THIRD), T1000, False, {"A": signal}, facts, {}, pd.Timestamp("2026-12-01")) == []
