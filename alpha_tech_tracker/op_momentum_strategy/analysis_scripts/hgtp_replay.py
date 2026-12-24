@@ -6,12 +6,16 @@
          without it      the live settings: the config's ranks, restricted shorts skipped, no stop check after 15:45, whole
                          shares of a slot (live_signals.csv)
 
+         --additions     what the config's additions to open positions make on top (live settings only), by addition and
+                         together; shadow ones apart. --additions-out writes them (live_additions.csv)
+
 P&L is after the study's cost: 15 bps a round trip, or 1 cent + 5 bps when that is more. Exits are at the last bar's close.
 usage: hgtp_replay.py book [--config FILE] [--start 2020-01-01] [--end 2026-12-18] [--lab-settings] [--capital N ...]
-                           [--out CSV]"""
+                           [--out CSV] [--additions] [--additions-out CSV]"""
 import argparse
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from datetime import date, datetime, time
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +29,7 @@ from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import 
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import evaluate  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import LAST_STOP_BAR, STOP, PatternTrade  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.strategies.additions import Additions, Position  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.checks import entry_refusal  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import (  # noqa: E402
     FULL_SESSION_BARS, context_at, context_table, daily_bars,
@@ -35,6 +40,8 @@ OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
+ADDITION_COLUMNS = ["day", "addition", "mode", "ticker", "rule", "side", "time", "money", "price", "exit", "pct", "usd",
+                    "usd_whole"]
 
 
 @lru_cache(maxsize=None)
@@ -86,6 +93,23 @@ def run_trade(signal, day, bars, last_stop_bar):
 
 def ticker_signals(ticker, rules, start, end, lab_settings):
     """[(day, signal, facts)] of one ticker's rules."""
+    return ticker_history(ticker, rules, start, end, lab_settings)[0]
+
+
+def _later(signal, own, trade, ctx, times):
+    """{entry time: (price, refusal)} at which money can be added while the trade is open."""
+    out = {}
+    for t in times:
+        bar = replace(signal.spec, entry=t).decision_bar
+        if t < signal.spec.entry or bar >= trade.exit_time.time() or bar not in own:
+            continue
+        low = min(b["low"] for x, b in own.items() if x <= bar)
+        out[t] = (own[bar]["close"], entry_refusal(signal.side, ctx, own[time(9, 30)]["open"], low))
+    return out
+
+
+def ticker_history(ticker, rules, start, end, lab_settings, times=()):
+    """(signals as in ticker_signals, {day: DayContext}). times: the book's entry times, for the additions."""
     lab = _lab(end)
     sessions = lab.load(ticker, full_only=False)
     # the lab's days are those with all of QQQ's bars; at 09:35 nobody knows yet whether it will have them
@@ -94,12 +118,13 @@ def ticker_signals(ticker, rules, start, end, lab_settings):
     table = context_table(daily)
     splits = lab.sp.SPLITS.get(ticker, [])
     warm = _volume_warm(sessions, reference) if lab_settings else None
-    out = []
+    out, contexts = [], {}
     for i, day in enumerate(daily.index):
         if day < pd.Timestamp(start) or day not in reference or (lab_settings and day not in warm):
             continue
         factor = _raw_factor(day, splits)
         ctx = context_at(ticker, daily.iloc[:i], table.iloc[i], day.date(), factor)
+        contexts[day] = ctx
         if not ctx.tradable:
             continue
         own = _by_time(sessions[day])
@@ -117,33 +142,47 @@ def ticker_signals(ticker, rules, start, end, lab_settings):
                 pct=signal.side * (trade.exit_price / trade.entry_price - 1) * 100 - cost,
                 entry=signal.entry_price * factor, exit=trade.exit_price * factor,
                 entry_bar=_bar_number(trade.entry_time), exit_bar=_bar_number(trade.exit_time),
-                stopped=trade.exit_reason == STOP,
+                stopped=trade.exit_reason == STOP, cost=cost, factor=factor,
+                later=_later(signal, own, trade, ctx, times),
                 refusal=None if lab_settings else entry_refusal(signal.side, ctx, own[time(9, 30)]["open"], low))))
-    return out
+    return out, contexts
 
 
 def run_book(config, start, end, lab_settings=False, workers=6):
     """Every signal of the config's live rules, with what the book did with it."""
+    return run_with_additions(config, start, end, lab_settings, workers)[0]
+
+
+def run_with_additions(config, start, end, lab_settings=False, workers=6):
+    """(run_book's ledger, the additions to its trades at the config's capital)"""
     rules = [r for r in config.rules if r.mode == "live"]
     order = {r.key: i for i, r in enumerate(rules)}
     by_ticker = {t: [r for r in rules if r.ticker == t] for t in dict.fromkeys(r.ticker for r in rules)}
     with ProcessPoolExecutor(workers) as pool:
-        jobs = [pool.submit(ticker_signals, t, specs, start, end, lab_settings) for t, specs in by_ticker.items()]
-        found = [x for job in jobs for x in job.result()]
+        times = sorted({r.entry for r in rules})
+        jobs = {t: pool.submit(ticker_history, t, specs, start, end, lab_settings, times)
+                for t, specs in by_ticker.items()}
+        found = [x for job in jobs.values() for x in job.result()[0]]
+        contexts = {t: job.result()[1] for t, job in jobs.items()}
     days = {}
     for day, signal, facts in found:
         days.setdefault(day, []).append((signal, facts))
     ranks = RollingRanks() if lab_settings else FixedRanks()
-    rows = []
+    rows, added = [], []
     for day in sorted(days):
         facts = {s.key: f for s, f in days[day]}
         signals = sorted((s for s, _ in days[day]), key=lambda s: order[s.key])
         book = DailyBook(config.slots, ranks)
 
         decisions = []
-        for entry in sorted({s.spec.entry for s in signals}):
+        today = {t: c[day] for t, c in contexts.items() if day in c}
+        additions = Additions(config.additions, config.capital, config.slots, config.backup_capital, config.max_position)
+        grown = {}  # money added so far, by ticker
+        for entry in times:
             decisions += book.select([s for s in signals if s.spec.entry == entry],
                                      lambda s: facts[s.key]["refusal"])
+            taken = {d.signal.ticker: d.signal for d in decisions if d.taken}
+            added += _add(additions, entry, book.more_entries(rules, today, entry), taken, facts, grown, day)
         for d in decisions:
             f = facts[d.signal.key]
             rows.append(dict(f, day=day, ticker=d.signal.ticker, rule=d.signal.spec.rule, side=d.signal.side, score=d.score,
@@ -152,7 +191,32 @@ def run_book(config, start, end, lab_settings=False, workers=6):
             if d.score is not None:
                 ranks.record(d.signal.spec, facts[d.signal.key]["pct"])
     ledger = pd.DataFrame(rows, columns=COLUMNS)
-    return ledger.sort_values(["day", "entry_bar", "ticker", "rule"], kind="stable").reset_index(drop=True)
+    ledger = ledger.sort_values(["day", "entry_bar", "ticker", "rule"], kind="stable").reset_index(drop=True)
+    return ledger, pd.DataFrame(added, columns=ADDITION_COLUMNS)
+
+
+def _add(additions, entry, more_entries, taken, facts, grown, day):
+    """The additions of one entry time, filled at its price."""
+    slot = EvenSlots(additions.capital, additions.slots)
+    positions = []
+    for ticker, signal in taken.items():
+        f = facts[signal.key]
+        price, refusal = f["later"].get(entry, (None, "closed"))
+        if refusal is None:
+            positions.append(Position(ticker, slot.shares(f["entry"]) * f["entry"], signal.spec.entry,
+                                      grown.get(ticker, 0.0)))
+    rows = []
+    for a in additions.decide(entry, len(taken), more_entries, positions):
+        if a.rule.mode == "live":
+            grown[a.ticker] = grown.get(a.ticker, 0.0) + a.money
+        signal = taken[a.ticker]
+        f = facts[signal.key]
+        price = f["later"][entry][0] * f["factor"]
+        pct = signal.side * (f["exit"] / price - 1) * 100 - f["cost"]
+        rows.append(dict(day=day, addition=a.rule.name, mode=a.rule.mode, ticker=a.ticker, rule=signal.spec.rule,
+                         side=signal.side, time=entry.strftime("%H:%M"), money=a.money, price=price, exit=f["exit"],
+                         pct=pct, usd=a.money * pct / 100, usd_whole=a.money // price * price * pct / 100))
+    return rows
 
 
 def dollars(taken, capital=None, slots=3):
@@ -163,12 +227,32 @@ def dollars(taken, capital=None, slots=3):
     return shares * taken.entry * taken.pct / 100
 
 
-def summary(label, usd, days, capital):
+def summary(label, usd, days, capital, trades=None):
     daily = usd.groupby(days).sum()
     equity = daily.cumsum()
     months = daily.resample("M").sum()
-    return (f"{label:28s} {len(usd):5d} trades  ${usd.sum():+10,.0f}  max drawdown {(equity - equity.cummax()).min() / capital:6.1%}  "
+    return (f"{label:28s} {len(usd) if trades is None else trades:5d} trades  ${usd.sum():+10,.0f}  max drawdown {(equity - equity.cummax()).min() / capital:6.1%}  "
             f"worst day {daily.min() / capital:6.1%}  months up {(months > 0).sum()}/{(months != 0).sum()}")
+
+
+def additions_summary(config, taken, added):
+    """The book in whole shares of its slots, alone and with the additions."""
+    base = dollars(taken, config.capital, config.slots).groupby(taken.day).sum()
+
+    def line(label, rows):
+        total = pd.concat([base, rows.set_index("day").usd_whole])
+        early = rows[rows.day.dt.year < 2025].usd_whole.sum()
+        most = rows.groupby("day").money.sum().max() if len(rows) else 0
+        return (summary(label, total, total.index, config.capital, len(taken))
+                + f"  added ${rows.usd_whole.sum():+,.0f} on {rows.day.nunique()} days (before 2025 ${early:+,.0f}), "
+                  f"${most:,.0f} at most")
+
+    added = added.assign(day=pd.to_datetime(added.day))
+    lines = [line("book alone", added[:0])]
+    for rule in config.additions:
+        if rule.mode != "off":
+            lines.append(line(f"+ {rule.name} ({rule.mode})", added[added.addition == rule.name]))
+    return "\n".join(lines + [line("+ all live additions", added[added["mode"] == "live"])])
 
 
 def main():
@@ -181,17 +265,25 @@ def main():
     book.add_argument("--lab-settings", action="store_true")
     book.add_argument("--capital", type=float, nargs="+", default=[30_000, 10_000])
     book.add_argument("--out")
+    book.add_argument("--additions", action="store_true")
+    book.add_argument("--additions-out")
     args = parser.parse_args()
+    if args.lab_settings and (args.additions or args.additions_out):
+        parser.error("the additions are replayed at the live settings only")
     config = load_config(args.config)
-    ledger = run_book(config, args.start, args.end, args.lab_settings)
+    ledger, added = run_with_additions(config, args.start, args.end, args.lab_settings)
     taken = ledger[ledger.taken]
     print(f"{len(ledger)} signals; not taken: {ledger[~ledger.taken].outcome.value_counts().to_dict()}")
     print(summary("$10k a trade", dollars(taken), taken.day, 30_000))
     if not args.lab_settings:
         for capital in args.capital:
             print(summary(f"${capital:,.0f}, whole shares", dollars(taken, capital, config.slots), taken.day, capital))
+    if args.additions:
+        print(additions_summary(config, taken, added))
     if args.out:
         ledger.to_csv(args.out, index=False)
+    if args.additions_out:
+        added.round(6).to_csv(args.additions_out, index=False)
 
 
 if __name__ == "__main__":

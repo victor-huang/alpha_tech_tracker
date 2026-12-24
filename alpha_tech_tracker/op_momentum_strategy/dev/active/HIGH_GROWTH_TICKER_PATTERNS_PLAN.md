@@ -21,8 +21,8 @@ harness with a simulated broker, and a monitoring report.
 2. **Order of work:** H0 (order safety), H1–H3 (ledger, daily context, rules and book), the research R1 and R3, then H4
    to H10. One commit a step, tests first ("Steps").
    **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
-   failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). Next: H3b
-   (additions to open positions), then H4.
+   failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). H3b
+   (additions to open positions: sizing, config, replay) is built on the branch `hgtp-additions`. Next: H4.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
@@ -218,8 +218,8 @@ config, so another case needs a new entry there, not new code. The study: sectio
 ```
 
 - **`when`:** `trades` = entries **filled** today, stopped ones included (exact number); `no_more_entries` = no live rule can
-  still fire (entry time past, wrong MA stage, ticker not tradable or already traded, or no slot left), which gives the study's
-  10:00 or, when MRNA is in play, 10:30; `latest` = the last entry time that can trigger it. Checked each time all orders
+  still fire (entry time past, wrong MA stage, ticker not tradable or already traded, or no slot left): 10:00 or, when MRNA
+  is in play, 10:30 (in the first years also earlier, before the 10:00 tickers were listed); `latest` = the last entry time that can trigger it. Checked each time all orders
   of an entry time have ended.
 - **How much:** `idle` takes a `share` of the idle money and splits it evenly. `backup` takes a `multiple`: the money
   **added**, as a multiple of what the position cost at its entry, earlier additions not counted. 0.5 = 1.5 times the size,
@@ -237,26 +237,28 @@ config, so another case needs a new entry there, not new code. The study: sectio
   replay and by the engine. It knows nothing of rules, brokers or orders.
 - **One new intent,** `ADD`: same ticker, same side. The runner checks it like an entry (short restriction, pause, fresh
   quote, buying power) and raises the shares and average price of the **same** position. The stop price stays; every exit
-  sells all the broker holds. A refused addition is skipped; its money is not passed on.
+  sells all the broker holds. Positions known to refuse money (a restricted
+  short) are left out before the money is split; when the broker refuses an addition, its money is not passed on.
 - **Limit orders only,** given up after 5 minutes: 5 minutes' delay cost the idle slot nothing and doubling 12% of its gain.
 - **An exit always wins:** a stop or the close first cancels a working addition and waits for its final state.
 - **Each addition runs once a day.** It is saved before its orders go out; after a restart its orders are looked up at the
   broker and it is not sent again.
 - **Reports** show the added money's P&L apart, by addition, so each can be judged and switched off on its own.
 
-**Results** ($10k a slot, 2020-01-02 .. 2026-12-22, book +$95.0k, max drawdown −10% of $30k; the P&L grows in step with
-the multiple, the drawdown doesn't):
+**Results** of the engine's own code (`hgtp_replay.py book --additions`; whole shares, $30k capital, 2020-01-02 .. 2026-12-22,
+book +$94.1k, max drawdown −10.1%; the P&L grows in step with the multiple, the drawdown doesn't):
 
 | Addition | Money on top of the slots | Added P&L | before 2025 | Max drawdown |
 |---|---|---|---|---|
-| Idle, 2-trade days | $0 (inside $30k) | +$16.3k | +$9.3k | −12.0% |
-| Idle, 1-trade days ($20k more in one stock) | $0 (inside $30k) | +$13.3k | +$7.4k | **−31.1%** |
-| Third trade, `just_opened`, 0.5 / **1.0** / 1.5 / 3.0 | $15k / **$30k** / $45k / $90k | +$21k / **+$42k** / +$64k / +$127k | +$4k / **+$9k** / +$13k / +$26k | −10.1% / **−10.1%** / −11.6% / −18.5% |
-| Third trade, `all_open`, 0.5 / 1.0 / 1.5 / 3.0 | $15k / $30k / $45k / $90k | +$25k / +$51k / +$76k / +$152k | +$4k / +$9k / +$13k / +$26k | −10.5% / −12.4% / −15.3% / −23.9% |
+| Idle, 2-trade days | $0 (inside $30k) | +$16.1k | +$9.4k | −11.9% |
+| Idle, 1-trade days ($20k more in one stock) | $0 (inside $30k) | +$10.7k | +$4.9k | **−34.5%** |
+| Third trade, `just_opened`, 0.5 / **1.0** / 1.5 / 3.0 | $15k / **$30k** / $45k / $90k | +$21k / **+$42k** / +$63k / +$127k | +$4k / **+$9k** / +$13k / +$26k | −10.1% / **−10.1%** / −11.6% / −18.3% |
+| Third trade, `all_open`, 0.5 / 1.0 / 1.5 / 3.0 | $15k / $30k / $45k / $90k | +$25k / +$50k / +$75k / +$151k | +$4k / +$9k / +$13k / +$26k | −10.5% / −12.4% / −15.3% / −23.9% |
 
 (`just_opened` leaves out third trades at 10:30, which lost $0.8k doubled; `all_open` includes them.)
 
-- **Defaults:** idle money on two-trade days only; the third trade at 1.0. One-trade days stay as they are: the drawdown triples.
+- **Defaults:** idle money on two-trade days only; the third trade at 1.0. One-trade days stay as they are: the drawdown more than
+  triples.
 - **The backtest understates the risk of `backup`.** Its worst day had two trades. Three positions falling 20% on one day cost
   20% of the capital at slot size, 40% at 1.0, 50% at 1.5, 80% at 3.0. At 3.0, $120k is in use on $30k, 4x.
 - **No condition on the open profit:** adding only to positions that were ahead made less in both cases.

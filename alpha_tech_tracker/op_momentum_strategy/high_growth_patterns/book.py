@@ -1,9 +1,10 @@
 """One day's selection: which of the signals become trades."""
 
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Sequence
+from datetime import time
+from typing import Callable, List, Mapping, Optional, Sequence
 
-from .rules import Signal
+from .rules import RuleSpec, Signal, can_fire
 
 TAKEN = "taken"
 CAPPED = "no slot left"
@@ -65,6 +66,12 @@ class DailyBook:
         """The ticker's sent entry failed: its slot can be used at a later entry time, the ticker stays done for the day.
         A second report of the same failure changes nothing."""
         self.holders.discard(ticker)
+
+    def more_entries(self, rules: Sequence[RuleSpec], contexts: Mapping, after: time) -> bool:
+        """Whether a live rule can still open a trade after this entry time. contexts: DayContext by ticker."""
+        return self.used < self.slots and any(
+            r.mode == "live" and r.entry > after and r.ticker not in self.traded and r.ticker in contexts
+            and can_fire(r, contexts[r.ticker]) for r in rules)
 
     def _offer(self, signal, enter) -> str:
         if signal.ticker in self.traded:

@@ -8,6 +8,7 @@ from datetime import time
 from pathlib import Path
 from typing import Tuple
 
+from ..strategies.additions import BACKUP, IDLE, INTO, SOURCES, AdditionRule
 from ..wave_strategy.session import BAR_MINUTES, MARKET_OPEN
 from .rules import RULE_TYPES, SIDES, RuleSpec
 
@@ -19,8 +20,12 @@ ALLOCATIONS = ("even",)
 LAST_ENTRY = time(15, 40)
 SHARES = {"range_share"}  # params that are a part of something, 1 at most
 _TICKER = re.compile(r"[A-Z]+(\.[A-Z]+)?")
-_BOOK_KEYS = {"account", "capital", "slots", "allocation", "exit", "restrictions", "reference_tickers", "rules"}
+_BOOK_KEYS = {"account", "capital", "slots", "allocation", "exit", "restrictions", "reference_tickers", "rules",
+              "backup_capital", "max_position", "additions"}
 _RULE_KEYS = {"ticker", "rule", "entry", "side", "stage", "params", "stop_adr", "rank", "mode"}
+_ADDITION_KEYS = {"name", "source", "when", "into", "mode"}
+_WHEN_KEYS = {"trades", "no_more_entries", "latest"}
+_SIZE_KEY = {IDLE: "share", BACKUP: "multiple"}
 
 
 class ConfigError(ValueError):
@@ -37,6 +42,9 @@ class BookConfig:
     exit_mode: str = "timed"
     short_action: str = "skip"
     reference_tickers: Tuple[str, ...] = ()
+    backup_capital: float = 0.0  # money on top of the capital, for additions to open positions only
+    max_position: float = 2.0  # one position with its additions, in slots
+    additions: Tuple[AdditionRule, ...] = ()
 
     @property
     def active_rules(self) -> Tuple[RuleSpec, ...]:
@@ -73,8 +81,11 @@ def parse_config(raw: dict) -> BookConfig:
         short_action=_one_of("short_action", restrictions.get("short_action", "skip"), SHORT_ACTIONS),
         reference_tickers=tuple(_ticker("reference_tickers", t) for t in _list("reference_tickers",
                                                                                 raw.get("reference_tickers", []))),
-        rules=tuple(_parse_rule(r) for r in _list("rules", raw["rules"])))
+        rules=tuple(_parse_rule(r) for r in _list("rules", raw["rules"])),
+        backup_capital=raw.get("backup_capital", 0.0), max_position=raw.get("max_position", 2.0),
+        additions=tuple(_parse_addition(a) for a in _list("additions", raw.get("additions", []))))
     _check_rules(config)
+    _check_additions(config)
     return config
 
 
@@ -103,6 +114,52 @@ def _parse_rule(raw) -> RuleSpec:
         stage=_one_of(f"{label}: stage", raw.get("stage", "all"), STAGES),
         params=params, stop_adr=stop, rank=raw.get("rank", 0.0),
         mode=_one_of(f"{label}: mode", raw.get("mode", "live"), MODES))
+
+
+def _parse_addition(raw) -> AdditionRule:
+    label = f"addition {raw.get('name')}" if isinstance(raw, dict) else "addition"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{label} has to be an object with keys, not {raw!r}")
+    source = _one_of(f"{label}: source", raw.get("source"), SOURCES)
+    size = _SIZE_KEY[source]
+    _known_keys(label, raw, _ADDITION_KEYS | {size}, required={"name", "source", "when", size})
+    if not isinstance(raw["name"], str) or not raw["name"].strip():
+        raise ConfigError(f"{label}: name has to be a text, not {raw['name']!r}")
+    when = raw["when"]
+    _known_keys(f"{label}: when", when, _WHEN_KEYS, required={"trades"})
+    if type(when["trades"]) is not int or when["trades"] < 1:
+        raise ConfigError(f"{label}: trades has to be a whole number from 1, not {when['trades']!r}")
+    if type(when.get("no_more_entries", False)) is not bool:
+        raise ConfigError(f"{label}: no_more_entries has to be true or false, not {when['no_more_entries']!r}")
+    if not _is_number(raw[size]) or raw[size] <= 0 or (source == IDLE and raw[size] > 1):
+        raise ConfigError(f"{label}: {size} has to be a positive number{', 1 at most' if source == IDLE else ''}, "
+                          f"not {raw[size]!r}")
+    return AdditionRule(
+        name=raw["name"], source=source, trades=when["trades"], no_more_entries=when.get("no_more_entries", False),
+        latest=_entry_time(f"{label}: latest", when["latest"]) if "latest" in when else None,
+        into=_one_of(f"{label}: into", raw.get("into", "all_open"), INTO),
+        mode=_one_of(f"{label}: mode", raw.get("mode", "live"), MODES), **{size: raw[size]})
+
+
+def _check_additions(config):
+    if not _is_number(config.backup_capital) or config.backup_capital < 0:
+        raise ConfigError(f"backup_capital has to be a number from 0, not {config.backup_capital!r}")
+    if not _is_number(config.max_position) or config.max_position < 1:
+        raise ConfigError(f"max_position has to be a number from 1, in slots, not {config.max_position!r}")
+    names = [a.name for a in config.additions]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        raise ConfigError(f"additions with the same name: {', '.join(twice)}")
+    for a in config.additions:
+        if a.trades > config.slots:
+            raise ConfigError(f"addition {a.name}: there are never {a.trades} trades with {config.slots} slots")
+        if a.source == IDLE and a.trades == config.slots:
+            raise ConfigError(f"addition {a.name}: no slot is idle after {a.trades} trades")
+        if a.source == BACKUP and a.mode != "off" and not config.backup_capital:
+            raise ConfigError(f"addition {a.name}: needs backup_capital")
+        if a.source == BACKUP and a.mode != "off" and 1 + a.multiple > config.max_position:
+            raise ConfigError(f"addition {a.name}: makes a position {1 + a.multiple:g} slots, max_position is "
+                              f"{config.max_position:g}")
 
 
 def _check_rules(config):

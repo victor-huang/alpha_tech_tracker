@@ -6,6 +6,13 @@
  "exit": {"mode": "timed"},
  "restrictions": {"short_action": "skip"},
  "reference_tickers": ["QQQ"],
+ "backup_capital": 30000,
+ "max_position": 2.0,
+ "additions": [
+  {"name": "idle_slot", "source": "idle", "when": {"trades": 2, "no_more_entries": true}, "share": 1.0, "into": "all_open", "mode": "live"},
+  {"name": "third_trade", "source": "backup", "when": {"trades": 3, "latest": "10:00"}, "multiple": 1.0, "into": "just_opened", "mode": "live"},
+  {"name": "third_trade_all", "source": "backup", "when": {"trades": 3, "latest": "10:00"}, "multiple": 1.0, "into": "all_open", "mode": "shadow"}
+ ],
  "rules": [
   {"ticker": "QBTS", "rule": "gap_trend_agree", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 1.20, "mode": "live"},
   {"ticker": "RGTI", "rule": "gap_trend_agree", "entry": "10:00", "side": "both", "stage": "all", "params": {"gap_adr": 0.16}, "stop_adr": 0.3, "rank": 1.37, "mode": "live"},

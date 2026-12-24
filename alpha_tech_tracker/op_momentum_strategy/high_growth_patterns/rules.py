@@ -146,9 +146,14 @@ def _gap_trend_agree(v, gap_adr):
     return side if side == _sign(v.ctx.prior_close - v.ctx.ma20) else 0
 
 
+def can_fire(spec: RuleSpec, ctx: DayContext) -> bool:
+    """Whether the rule can give a signal this session at all, as far as the prior sessions tell."""
+    return ctx.tradable and spec.stage in ("all", stage_name(ctx.stage))
+
+
 def evaluate(spec: RuleSpec, ctx: DayContext, bars: Mapping[str, Mapping[time, Mapping]]) -> Optional[Signal]:
     """The rule's signal at its entry time, or None: no signal, a ticker that isn't traded today, or a missing bar."""
-    if not ctx.tradable or spec.stage not in ("all", stage_name(ctx.stage)):
+    if not can_fire(spec, ctx):
         return None
     view = _View(spec, ctx, bars)
     if not view.complete:
