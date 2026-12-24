@@ -21,7 +21,8 @@ harness with a simulated broker, and a monitoring report.
 2. **Order of work:** H0 (order safety), H1–H3 (ledger, daily context, rules and book), the research R1 and R3, then H4
    to H10. One commit a step, tests first ("Steps").
    **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
-   failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). Next: H4.
+   failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). Next: H3b
+   (additions to open positions), then H4.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
@@ -91,6 +92,9 @@ Principles:
 8. **Defaults accepted,** once checked against the live engine ("Fit with the live trade engine"): $30k on paper and $10k
    for the first live stage, the whole-book stop rule (25% / 250 trades), QQQ overnight as its own strategy built last,
    keys in `accounts.json`.
+9. **Adding to open positions** (2026-12-23): a general mechanism with two sources, idle slot money and backup money, set in
+   the config. First uses: the idle slot on two-trade days, and doubling (or another multiple) on the third trade ("Adding
+   to open positions").
 
 The numbers under "Idle cash" and "Crash pause" come from a one-off study of the fixed book on 2026-12-22. The other new
 numbers come from checks of the same day on a rebuild of the book from the cached bars, written from the rule table below
@@ -181,13 +185,84 @@ includes 2025–26 (sections 12.5, 18.3).
   (`wave_strategy_runner.py:390`). With its default 15% round-up, this book loses its third trade on 72 of 163 three-trade
   days (−$7.7k). Rounding down alone doesn't fix it: at $30k, fills 10 bps worse than the signal price still drop 14 of
   them, 20 bps 42. So the new engine counts free slots and doesn't look at a balance. The wave engine keeps its own logic.
-- **Start-up check:** the account's buying power must cover the capital plus 3% (Alpaca values a new short at 3% over the
+- **Start-up check:** the account's buying power must cover the capital (plus `backup_capital` when a live
+  addition uses it) plus 3% (Alpaca values a new short at 3% over the
   ask), or the engine alerts and doesn't start. QQQ shares held overnight ("Idle cash") count as available money: they
   are sold at the open, before the first entry.
 - **Weighted slots, later:** `allocation: even` is the only mode built. The money for a slot comes from one small class
   (`EvenSlots`), so another split can be added without touching the runner or the strategy. It can't simply follow the
   day's ranks: the 09:35 orders go out before the 10:00 signals exist. The weights have to go by order of use (first,
   second, third trade) or by rule. Tested first (R5).
+
+## Adding to open positions (user, 2026-12-23)
+
+Two sources of money can enlarge a position that is already open. When, how much and into which positions is set in the
+config, so another case needs a new entry there, not new code. The study: section 22 of the findings doc.
+
+| Source | What it is | First use |
+|---|---|---|
+| `idle` | the part of `capital` that no slot has used today | two trades and no more to come: the third slot's money is split over them |
+| `backup` | extra money or margin on top of `capital`, set by `backup_capital` (default 0: none) | three trades: each position grows by a multiple of its size |
+
+```json
+"backup_capital": 30000,
+"max_position": 2.0,
+"additions": [
+  {"name": "idle_slot", "source": "idle", "when": {"trades": 2, "no_more_entries": true},
+   "share": 1.0, "into": "all_open", "mode": "live"},
+  {"name": "third_trade", "source": "backup", "when": {"trades": 3, "latest": "10:00"},
+   "multiple": 1.0, "into": "just_opened", "mode": "live"},
+  {"name": "third_trade_all", "source": "backup", "when": {"trades": 3, "latest": "10:00"},
+   "multiple": 1.0, "into": "all_open", "mode": "shadow"}
+]
+```
+
+- **`when`:** `trades` = entries **filled** today, stopped ones included (exact number); `no_more_entries` = no live rule can
+  still fire (entry time past, wrong MA stage, ticker not tradable or already traded, or no slot left), which gives the study's
+  10:00 or, when MRNA is in play, 10:30; `latest` = the last entry time that can trigger it. Checked each time all orders
+  of an entry time have ended.
+- **How much:** `idle` takes a `share` of the idle money and splits it evenly. `backup` takes a `multiple`: the money
+  **added**, as a multiple of what the position cost at its entry, earlier additions not counted. 0.5 = 1.5 times the size,
+  **1.0 = doubled**, 1.5 = 2.5 times, 3.0 = 4 times. Whole shares, rounded down.
+- **`into`:** `all_open`, or `just_opened` = the positions of the entry time that met the condition.
+- **`mode`:** `live | shadow | off`, as for the rules. A shadow addition is logged with its P&L and uses no money.
+- **Limits:** a source is never overdrawn. When the money is short, every position gets the same smaller part.
+  `max_position` caps one position, in slots, all additions together. Buying power is read from the broker before the
+  orders. A config with a `backup` addition and no `backup_capital`, or a multiple `max_position` can't hold, is refused.
+- **An unfilled part of a slot is not idle money,** and a stopped trade doesn't return its slot: both stay used for the day.
+
+**In the engine**
+
+- **One function,** `strategies/additions.py`: open positions, trades so far, money left → list of (ticker, money). Used by the
+  replay and by the engine. It knows nothing of rules, brokers or orders.
+- **One new intent,** `ADD`: same ticker, same side. The runner checks it like an entry (short restriction, pause, fresh
+  quote, buying power) and raises the shares and average price of the **same** position. The stop price stays; every exit
+  sells all the broker holds. A refused addition is skipped; its money is not passed on.
+- **Limit orders only,** given up after 5 minutes: 5 minutes' delay cost the idle slot nothing and doubling 12% of its gain.
+- **An exit always wins:** a stop or the close first cancels a working addition and waits for its final state.
+- **Each addition runs once a day.** It is saved before its orders go out; after a restart its orders are looked up at the
+  broker and it is not sent again.
+- **Reports** show the added money's P&L apart, by addition, so each can be judged and switched off on its own.
+
+**Results** ($10k a slot, 2020-01-02 .. 2026-12-22, book +$95.0k, max drawdown −10% of $30k; the P&L grows in step with
+the multiple, the drawdown doesn't):
+
+| Addition | Money on top of the slots | Added P&L | before 2025 | Max drawdown |
+|---|---|---|---|---|
+| Idle, 2-trade days | $0 (inside $30k) | +$16.3k | +$9.3k | −12.0% |
+| Idle, 1-trade days ($20k more in one stock) | $0 (inside $30k) | +$13.3k | +$7.4k | **−31.1%** |
+| Third trade, `just_opened`, 0.5 / **1.0** / 1.5 / 3.0 | $15k / **$30k** / $45k / $90k | +$21k / **+$42k** / +$64k / +$127k | +$4k / **+$9k** / +$13k / +$26k | −10.1% / **−10.1%** / −11.6% / −18.5% |
+| Third trade, `all_open`, 0.5 / 1.0 / 1.5 / 3.0 | $15k / $30k / $45k / $90k | +$25k / +$51k / +$76k / +$152k | +$4k / +$9k / +$13k / +$26k | −10.5% / −12.4% / −15.3% / −23.9% |
+
+(`just_opened` leaves out third trades at 10:30, which lost $0.8k doubled; `all_open` includes them.)
+
+- **Defaults:** idle money on two-trade days only; the third trade at 1.0. One-trade days stay as they are: the drawdown triples.
+- **The backtest understates the risk of `backup`.** Its worst day had two trades. Three positions falling 20% on one day cost
+  20% of the capital at slot size, 40% at 1.0, 50% at 1.5, 80% at 3.0. At 3.0, $120k is in use on $30k, 4x.
+- **No condition on the open profit:** adding only to positions that were ahead made less in both cases.
+- `just_opened` and `latest` were found on the same data as the rest: paper has to confirm them, hence the shadow entry.
+- **Order of going live:** `idle` with the strategy; `backup` on paper first, then with its own go-ahead (this is the
+  leverage question R4), 1.0 before anything larger.
 
 ## Fit with the live trade engine (checked against its code, 2026-12-22)
 
@@ -523,7 +598,7 @@ Checked at the entry time, before the order.
 | Not shortable / not easy to borrow | shorts | the broker's flags, read before the open and again at entry | skip |
 | Not tradable or halted | both sides | the broker's `tradable` flag; no fresh bar or quote at the entry time | skip |
 | Open more than 45% away from the prior close | both sides | our bars | skip, alert as a possible split |
-| Order worth more than its slot | both sides | shares × price | refuse, alert (guards against a bug) |
+| Order worth more than its slot, or than its addition | both sides | shares × price | refuse, alert (guards against a bug) |
 | Pause: by hand (C5) or by the whole-book stop rule ("Monitoring") | new entries | config or a flag file, no restart needed | skip |
 
 A skipped signal is logged as `SKIP` with its reason, alerted, and does not use a slot.
@@ -686,12 +761,13 @@ R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, i
 | H2 | **Daily context:** `strategies/daily_context.py`; `ticker_switch_lab.build` switched to it | none (research code) | the lab's 12 rule pickles unchanged (byte-identical `persistence_*.pkl` / `extra_*.pkl`) |
 | H3 | **Rules and book:** `rules.py`, `trades.py`, `book.py`, `ranks.py`, `config.py`, `slots.py`, `hgtp_replay.py book` + unit tests (each rule type both sides, stop on close vs touch, cap, entry-time order, fixed and rolling ranks, ALAB merge, one per ticker, half-day / $10 / missing-prior skips, even slots) | none | `--lab-settings` = the H1 ledger trade for trade; the live settings recorded as the second baseline (1,503 trades, +$94.1k at $30k, +$30.8k at $10k); every rule gives the same signal when the bars after its decision bar are cut off |
 | R1, R3 | Research, on H1–H3 | none | above |
+| H3b | **Additions:** `strategies/additions.py`, its config keys, `hgtp_replay.py book --additions` + unit tests (conditions, share and multiple, short money, `max_position`, shadow) ("Adding to open positions") | none | the replay gives the result table of that section; with `additions` empty the live-settings ledger is unchanged; a third baseline is recorded |
 | H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change |
 | H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger |
 | H6a | **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
-| H6b | **Orders:** exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
+| H6b | **Orders:** the `ADD` intent, exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
 | H7 | **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |
-| H8 | **Reports:** `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
+| H8 | **Reports:** the P&L of each addition apart, `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
 | H9 | ~~**Crash pause:** only the mechanisms that passed R1~~ none passed, nothing to build | none until enabled | replay with it off = unchanged |
 | H10 | **Docs:** `guides/HGTP_ENGINE_GUIDE.md`, rows in `op_momentum_strategy/CLAUDE.md`, a recommendation in the findings doc | none | — |
 
@@ -767,7 +843,9 @@ are fresh, and alerts if not. On 2026-12-15 the wave monitor never started, and 
 3. **New live account, 1 share an order,** about two weeks: the closing-order test (R2) and the first real fills.
 4. **Live at $10k capital,** `moc` exits if R2 passed, once R1 has been run (whatever it finds). Then $30k, when the
    measured cost of about 60 trades (roughly seven weeks) is at or under the 15 bps the backtest charges.
-5. Options to turn on later, one at a time: puts, QQQ overnight, weighted slots, leverage.
+   Idle-slot additions run in every stage from the mock on. Additions from backup money run in mock and on paper; on the
+   live account they stay in `shadow` until the user turns them on.
+5. Options to turn on later, one at a time: backup additions, QQQ overnight, weighted slots, leverage.
 
 ## Risks
 
@@ -795,7 +873,8 @@ are fresh, and alerts if not. On 2026-12-15 the wave monitor never started, and 
    sub-account and about those orders. Needed for the 1-share stage, not before.
 3. **Test accounts for H0:** paper keys for this machine and a TradeStation simulator account, to see how each broker
    answers a repeated order ID. Without them H0 is tested against stubs only.
-4. **Later, each with its own go-ahead:** the 1-share live test, puts, QQQ overnight, weighted slots, leverage.
+4. **Later, each with its own go-ahead:** the 1-share live test, backup additions on the live account, QQQ overnight,
+   weighted slots, leverage.
 
 ## Working rules
 
