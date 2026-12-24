@@ -2,7 +2,7 @@ import logging
 import re
 import time
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from alpha_tech_tracker.trade_api.execution_client import (
     ExecutionClient,
@@ -58,6 +58,7 @@ _ROUTE_WAIT_SECONDS = 0.5
 # 2 s checks of an entry's market order before it is cancelled (an exit's stays working)
 _ENTRY_MARKET_FILL_POLLS = 15
 _EXIT_MARKET_FILL_POLLS = 3
+_WAIT_POLL_SECONDS = 2  # between two looks at an order whose wait is long or can be given up
 
 
 def _shrink_shares_for_insufficient_buying_power(
@@ -803,6 +804,11 @@ def place_stock_order(
     market_fallback: bool = True,
     client_order_id: Optional[str] = None,
     market_only: bool = False,
+    mid_seconds: float = 2,
+    touch_seconds: float = 10,
+    mid_spread_limit: Optional[float] = None,
+    extended_hours: bool = False,
+    give_up: Optional[Callable[[], bool]] = None,
 ) -> dict:
     """
     Place a stock buy or sell order with 3-step fill escalation:
@@ -827,6 +833,11 @@ def place_stock_order(
     client_order_id: of an earlier order for these shares that was left unresolved; it is looked up first, and carried
       on with when the broker has it.
     market_only: step 3 alone, see place_stock_market_order.
+    mid_seconds, touch_seconds: how long each limit order at mid, and at ask / bid, is given to fill.
+    mid_spread_limit: a buy skips step 1 when the spread is more than this part of the mid (0.01 = 1%), instead of $0.50.
+    extended_hours: limit orders that also fill outside the regular session; only with market_fallback=False.
+    give_up: asked before every order and while a limit order waits; True cancels it, waits until it has ended and
+      returns what has filled, without another order. It doesn't stop a market order that is out.
     A lost answer never leads to a second order: the broker is asked for the order first (order_submit). Raises
     OrderUnresolvedError when that fails too. An order whose status can't be read is cancelled, and the next one waits
     until the broker says it has ended.
@@ -836,6 +847,8 @@ def place_stock_order(
       working: earlier_filled_qty and earlier_fill_price are the fills of the orders before the last one, and
       unresolved_client_order_id is set when the last one is known by that ID only.
     """
+    if extended_hours and (market_fallback or market_only):
+        raise ValueError("market orders don't work outside the regular session: extended_hours needs market_fallback=False")
     is_buy = order_action in ("BUY_OPEN", "BUY_COVER")
     is_exit = order_action in ("BUY_COVER", "SELL_CLOSE")
 
@@ -944,7 +957,7 @@ def place_stock_order(
 
     def _place_limit(price) -> dict:
         rounded = float(price.quantize(_D("0.01"), rounding=ROUND_HALF_UP))
-        return _send(order_type="LIMIT", limit_price=rounded)
+        return _send(order_type="LIMIT", limit_price=rounded, **({"extended_hours": True} if extended_hours else {}))
 
     def _place_market() -> dict:
         return _send(order_type="MARKET")
@@ -983,6 +996,26 @@ def place_stock_order(
         except Exception:
             logger.warning("order_status call failed for %s — fill status unknown", order_id)
             return None, _seen(order_id)
+
+    def _given_up() -> bool:
+        return give_up is not None and give_up()
+
+    def _wait_for_fill(order_id: str, seconds: float):
+        """_check_fill_status after the wait; a long one, or one that can be given up, ends as soon as there is an answer."""
+        if give_up is None and seconds <= 10:
+            time.sleep(seconds)
+            return _check_fill_status(order_id)
+        end = time.monotonic() + seconds
+        while True:
+            time.sleep(max(min(_WAIT_POLL_SECONDS, end - time.monotonic()), 0))
+            fill_status, filled_qty = _check_fill_status(order_id)
+            if (fill_status is not False or _last_status[0] in _ENDED_UNFILLED_STATUSES or time.monotonic() >= end
+                    or _given_up()):
+                return fill_status, filled_qty
+
+    def _wide_spread(bid, ask, mid) -> bool:
+        limit = _D("0.50") if mid_spread_limit is None else mid * _D(str(mid_spread_limit))
+        return ask - bid > limit
 
     def _cancel_safely(order_id: str) -> bool:
         try:
@@ -1120,6 +1153,8 @@ def place_stock_order(
     placed = [0]
     step1_tries = 1 if limit_attempts is not None else (1 if is_exit else 3)
     for attempt in range(1, step1_tries + 1):
+        if _given_up():
+            return _enrich_result(order)
         try:
             bid, ask, mid = _fetch_mid_bid_ask()
             logger.info(
@@ -1134,10 +1169,11 @@ def place_stock_order(
         except Exception:
             return _quote_failed("step1", attempt)
 
-        if is_buy and (ask - bid) > _D("0.50"):
+        if is_buy and _wide_spread(bid, ask, mid):
             logger.info(
-                "STOCK FILL_ESC step1 attempt=%d %s %s: wide spread $%.2f > $0.50, skipping to step2",
+                "STOCK FILL_ESC step1 attempt=%d %s %s: wide spread $%.2f > %s, skipping to step2",
                 attempt, order_action, ticker, float(ask - bid),
+                "$0.50" if mid_spread_limit is None else f"{mid_spread_limit:.1%}",
             )
             break
 
@@ -1176,8 +1212,7 @@ def place_stock_order(
         logger.info("STOCK FILL_ESC step1 attempt=%d order placed: id=%s", attempt, order_id)
         _wait_until_routed(order)
 
-        time.sleep(2)
-        fill_status, filled_qty = _check_fill_status(order_id)
+        fill_status, filled_qty = _wait_for_fill(order_id, mid_seconds)
         if fill_status:
             logger.info("STOCK FILL_ESC step1 attempt=%d filled: %s", attempt, order_id)
             _total_filled[0] += _shares_remaining[0]
@@ -1188,6 +1223,8 @@ def place_stock_order(
             return _enrich_result(order)
     step2_tries = 3 if limit_attempts is None else max(limit_attempts - placed[0], 0)
     for attempt in range(1, step2_tries + 1):
+        if _given_up():
+            return _enrich_result(order)
         try:
             bid, ask, mid = _fetch_mid_bid_ask()
             aggressive_price = ask if is_buy else bid
@@ -1237,8 +1274,7 @@ def place_stock_order(
         logger.info("STOCK FILL_ESC step2 attempt=%d order placed: id=%s", attempt, order_id)
         _wait_until_routed(order)
 
-        time.sleep(10)
-        fill_status, filled_qty = _check_fill_status(order_id)
+        fill_status, filled_qty = _wait_for_fill(order_id, touch_seconds)
         if fill_status:
             logger.info("STOCK FILL_ESC step2 attempt=%d filled: %s", attempt, order_id)
             _total_filled[0] += _shares_remaining[0]
@@ -1248,6 +1284,8 @@ def place_stock_order(
         if _shares_remaining[0] <= 0 or not settled:
             return _enrich_result(order)
 
+    if _given_up():
+        return _enrich_result(order)
     if not market_fallback:
         logger.warning(
             "STOCK FILL_ESC %s %s: limit orders done, no market order — %d of %d shares filled",

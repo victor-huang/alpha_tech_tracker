@@ -318,11 +318,11 @@ class TestLive:
             before = [r.ticker for r in engine.strategy.reports]
             release.set()
         engine.clock = _at("16:05")
-        mocker.patch.object(engine.runner.position_monitor, "_close_stock_position")
-        engine.runner.finish()  # waits for the order that is still out, then closes both
+        closed = mocker.patch.object(engine.runner.position_monitor, "_close_stock_position")
+        engine.runner.finish()  # waits for the order that is still out; an order for the open ones would wait for the next open
         assert before == ["BBB"]
-        assert sorted((r.kind, r.ticker) for r in engine.strategy.reports) == [
-            ("closed", "AAA"), ("closed", "BBB"), ("filled", "AAA"), ("filled", "BBB")]
+        assert sorted((r.kind, r.ticker) for r in engine.strategy.reports) == [("filled", "AAA"), ("filled", "BBB")]
+        assert not closed.called and len([n for n in engine.notes if "STILL OPEN" in n]) == 2
 
     def test_a_close_that_fails_and_then_works(self, tmp_path, broker, mocker):
         engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().bar("AAA", "09:55")
@@ -474,9 +474,9 @@ class TestLive:
         engine.bar("AAA", "09:55").bar("BBB", "09:55")
         mocker.patch.object(engine.strategy, "on_report", autospec=True, side_effect=RuntimeError("report"))
         mocker.patch.object(engine.strategy, "on_time", autospec=True, side_effect=RuntimeError("time"))
-        retry = mocker.patch.object(engine.runner, "_retry_failed_closes")
-        engine.tick("15:58")
-        retry.assert_called_once_with(final=True)
+        mocker.patch.object(engine.runner.position_monitor, "_close_stock_position",
+                            side_effect=lambda pos, reason, **_: setattr(pos, "close_order_failed", False))
+        engine.tick("15:59")
         engine.runner.finish()
         assert engine.runner.open_positions() == []
         assert {n.split("ENGINE ERROR in ")[1].split(",")[0] for n in engine.notes if "ENGINE ERROR" in n} == {

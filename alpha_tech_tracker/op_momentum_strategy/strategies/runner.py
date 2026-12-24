@@ -25,6 +25,7 @@ from alpha_tech_tracker.op_momentum_strategy.config import _notify
 from alpha_tech_tracker.op_momentum_strategy.models import ActivePosition, _D
 from alpha_tech_tracker.op_momentum_strategy.order_executor import place_stock_order
 from alpha_tech_tracker.op_momentum_strategy.position_monitor import EXIT_FILLED, EXIT_UNFILLED, PositionMonitor
+from alpha_tech_tracker.op_momentum_strategy.strategies import exits
 from alpha_tech_tracker.op_momentum_strategy.strategies.base import (
     ALREADY_SENT,
     CLOSE_FAILED,
@@ -50,6 +51,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
     AFTER_CLOSE_MINUTES,
     BAR_MINUTES,
+    ET,
     MARKET_OPEN,
     REGULAR_CLOSE,
     _now_et,
@@ -59,6 +61,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
 
 
 END_OF_DAY = "end_of_day"
+AFTER_CLOSE = "after_close"  # why and how the rest of a position is sold after the close
 # price: the fill (the strategy's price in mock); signal_price: the strategy's price, which the monitor alerts
 TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl", "signal_price", "slots"]
 MAX_CLOSE_RETRIES = 3
@@ -67,6 +70,8 @@ RETRY = "RETRY"
 LATE_FILL = "LATE_FILL"  # the fill of an exit order that was still working when the close returned
 # the last retry of failed closes runs before the close: a market order sent after it waits for the next open
 FINAL_RETRY_LEAD = timedelta(minutes=3)
+LATE_CLOSE_SECONDS = 20  # between two tries at a position that is still open when it should not be
+AFTER_CLOSE_WAIT = timedelta(minutes=1)  # the broker reports the last fills and ends the day's orders
 
 
 def trade_key(trade):
@@ -95,7 +100,11 @@ def _positive(value):
 
 class StrategyRunner:
     """`strategy` implements `base.Strategy`; its `sink` is set to this runner's. Every slot has the same money
-    (`capital` / `slots`), and a slot is taken from the entry order until the close is filled."""
+    (`capital` / `slots`), and a slot is taken from the entry order until the close is filled.
+
+    exit_mode: how the strategy's closing orders (MOC) go out, see `exits.py`. Whatever is still open shortly before the
+    close is sold with market orders, also when the strategy didn't ask for it, and after the close with extended-hours
+    orders where the broker takes them."""
 
     label = "strategy engine"  # in notifications
     log_label = "ENGINE"  # in the log
@@ -103,12 +112,21 @@ class StrategyRunner:
     window_label = "STRATEGY"
     exit_reasons = {STOP: "stop", TARGET: "target", BAR_CLOSE: "bar_close", MOC: "close", MOO: "open"}
     other_exit = "exit"
+    guards_closes = True
+    entry_options = {"mid_spread_limit": exits.MID_SPREAD_LIMIT}
+    final_retry_lead = exits.LAST_LOOK_LEAD
+    after_close = timedelta(minutes=AFTER_CLOSE_MINUTES)
+    exit_mode = exits.ESCALATE
 
     def __init__(self, strategy, market_data_client, execution_client=None, mock=True, capital=10_000, slots=1,
                  state_file=None, trades_dir=_LOG_DIR, notify=_notify, now=_now_et, parallel_orders=False,
-                 close_lead_minutes=5):
+                 close_lead_minutes=5, exit_mode=exits.ESCALATE, after_close_minutes=AFTER_CLOSE_MINUTES):
         if state_file is None:
             raise ValueError("a strategy engine needs a state file of its own")
+        if exit_mode not in exits.EXIT_MODES:
+            raise ValueError(f"exit mode {exit_mode!r}: only {', '.join(exits.EXIT_MODES)} are built")
+        self.exit_mode = exit_mode
+        self.after_close = timedelta(minutes=after_close_minutes)
         self._set_up(execution_client, mock, state_file, trades_dir, notify, now, parallel_orders)
         self.sizing = EvenSlots(capital, slots)
         self.close_lead = timedelta(minutes=close_lead_minutes)
@@ -132,6 +150,8 @@ class StrategyRunner:
         self.now = now
         self.lock = threading.RLock()
         self.errors_alerted = set()
+        self.alerted = set()
+        self.next_settle = datetime.min.replace(tzinfo=ET)
         # live: each ticker's entry / exit orders go out on its own order thread, so a slow fill on one ticker does
         # not hold up the others; an entry's slots and cost are reserved until its order returns
         self.parallel_orders = parallel_orders and not mock
@@ -147,6 +167,7 @@ class StrategyRunner:
         self.takes_entries = False  # from the catch-up to the end of the session
         self.entered = {}  # this session's entry keys, in order: each is sent once, also over a restart
         self.closing = set()  # keys of positions whose close is out on an order thread
+        self.late_closes = {}  # key -> when the next try may go out; None while one is out
         self.done = {"final_retry": False}
 
     def _connect(self, market_data_client, history_days=None):
@@ -182,7 +203,11 @@ class StrategyRunner:
 
     @property
     def session_end(self):
-        return (datetime.combine(self.session, self.close_time) + timedelta(minutes=AFTER_CLOSE_MINUTES)).time()
+        return (datetime.combine(self.session, self.close_time) + self.after_close).time()
+
+    def _closes_at(self, now):
+        """The session's close, in the clock's time zone."""
+        return now.replace(hour=self.close_time.hour, minute=self.close_time.minute, second=0, microsecond=0)
 
     def last_close(self, ticker):
         frame = self.bars.get(ticker)
@@ -315,7 +340,10 @@ class StrategyRunner:
             self._on_time(now)
             if not self.done["final_retry"] and now.time() >= self._final_retry_at():
                 self.done["final_retry"] = True
-                self._retry_failed_closes(final=True)
+                if not self.guards_closes:
+                    self._retry_failed_closes(final=True)
+            if self.guards_closes and not self.mock and self.done["final_retry"]:
+                self._guard_closes(self.now())
         self.feed.watchdog(now)
 
     def finish(self, session_over=True):
@@ -334,7 +362,7 @@ class StrategyRunner:
                 return
             self._finish_strategy()
             for key, pos in list(self.positions.items()):
-                if pos.is_closed or self._stays_open(key, pos):
+                if pos.is_closed or self._stays_open(key, pos) or (self.guards_closes and not self.mock):
                     continue
                 last = self.last_close(pos.ticker)
                 price = last if last is not None else pos.entry_stock_price
@@ -512,7 +540,8 @@ class StrategyRunner:
             self._report(ENTRY_FAILED, key)
             return
         self._dispatch(trade.ticker, lambda: self._place_entry(intent, key, long, action, price, shares, slots,
-                                                               budget, order_options or {}, order_name))
+                                                               budget, {**self.entry_options, **(order_options or {})},
+                                                               order_name))
 
     def _entry_going_out(self):
         """Saved before the order is sent, so a crash while it is out is known after the restart."""
@@ -609,7 +638,14 @@ class StrategyRunner:
         if pos is None:
             return
         self._close(pos, self.exit_reasons.get(intent.order, self.other_exit), intent.price, intent.action, intent.order,
-                    setup=intent.facts.setup)
+                    setup=intent.facts.setup, order_options=self._exit_options(intent.order))
+
+    def _exit_options(self, order):
+        """How the exit goes out, decided when its order thread gets to it."""
+        if order == MOC and self.exit_mode == exits.TIMED and not self.mock:
+            now = self.now()
+            return exits.timed_exit(now, self._closes_at(now))
+        return None
 
     def _exit_position(self, intent):
         pos = self.positions.get(trade_key(intent.facts))
@@ -628,7 +664,7 @@ class StrategyRunner:
                 return
             pos.is_closed = True
             self.closing.add(trade_key(intent.facts))
-        self._send_close(pos, reason, intent.price)
+        self._send_close(pos, reason, intent.price, self._exit_options(intent.order))
         with self.lock:
             self.closing.discard(trade_key(intent.facts))
             self._record_close(pos, reason, intent.price, intent.action, intent.order, intent.facts.setup)
@@ -700,6 +736,79 @@ class StrategyRunner:
                          pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
             self._report_closed(key, pos, exit_price)
 
+    # --- the end of the session ----------------------------------------------
+
+    def _unclosed(self, pos):
+        """Shares the engine still has to sell, with no order out for them."""
+        return not pos.is_closed or (pos.close_order_failed and not pos.close_order_reconciled)
+
+    def _guard_closes(self, now):
+        """From shortly before the close nothing may stay open: market orders until the close, then, once the broker has
+        ended the day's orders, extended-hours limit orders until shortly before the session ends."""
+        close = self._closes_at(now)
+        after, until = close + AFTER_CLOSE_WAIT, close + self.after_close - AFTER_CLOSE_WAIT
+        if now < close:
+            if now.time() < self.context.close_orders_at:
+                return
+        elif not after <= now < until:
+            return
+        self._settle_late_exits(now)
+        for key, pos in list(self.positions.items()):
+            if not self._unclosed(pos) or key in self.closing or self._stays_open(key, pos):
+                continue
+            tried = key in self.late_closes
+            if tried and (self.late_closes[key] is None or now < self.late_closes[key]):
+                continue
+            if now < close:
+                if not tried:
+                    self._system_alert(f"STILL OPEN {pos.ticker} x{pos.shares} shortly before the close: market order")
+                self._try_close(key, pos, END_OF_DAY, None)
+            elif getattr(self.client, "supports_extended_hours", False):
+                if (key, AFTER_CLOSE) not in self.alerted:
+                    self.alerted.add((key, AFTER_CLOSE))
+                    self._system_alert(f"STILL OPEN {pos.ticker} x{pos.shares} after the close: selling it with "
+                                       f"extended-hours orders")
+                self._try_close(key, pos, AFTER_CLOSE, until)
+
+    def _settle_late_exits(self, now):
+        """The orders that were still working: every few seconds now, not only with the ticker's next bar."""
+        if now >= self.next_settle:
+            self.next_settle = now + timedelta(seconds=5)
+            self._settle_pending_exits()
+
+    def _try_close(self, key, pos, reason, until):
+        """Another order for a position that should be closed, on its ticker's order thread; the broker's shares are read
+        before it goes out. until: the end of an after-hours try."""
+        self.late_closes[key] = None
+
+        def job():
+            now = self.now()
+            with self.lock:
+                if not self._unclosed(pos) or key in self.closing or (until is None and now >= self._closes_at(now)):
+                    self.late_closes[key] = now
+                    return
+                self.closing.add(key)
+                pos.is_closed, pos.exit_reason = True, reason
+                pos.close_order_failed = True  # until the order says otherwise, also for a state saved meanwhile
+            options = None if until is None else exits.after_hours_exit(now, until, self.now)
+            try:
+                self.position_monitor._close_stock_position(pos, reason, order_options=options)
+            except Exception:
+                self.log.exception("%s close failed for %s", self.log_label, pos.ticker)
+                pos.close_order_failed = True
+            with self.lock:
+                self.closing.discard(key)
+                self.late_closes[key] = self.now() + timedelta(seconds=LATE_CLOSE_SECONDS)
+                if not pos.close_order_failed:
+                    pos.exit_time = self.now()
+                    self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER",
+                                 pos.exit_fill_price, pos.shares, RETRY if until is None else AFTER_CLOSE,
+                                 pnl=self._pnl(pos, pos.exit_fill_price))
+                    self._report_closed(key, pos, pos.exit_fill_price)
+                self._save_state()
+
+        self._dispatch(pos.ticker, job)
+
     def _settle_pending_exits(self, ticker=None):
         """Exit orders left working at the broker (a slow market order): once filled, the exit price over all the
         exit's fills is recorded (LATE_FILL row); one that ended short of the shares becomes a failed close."""
@@ -738,13 +847,16 @@ class StrategyRunner:
         return status if isinstance(status, dict) else {}
 
     def _final_retry_at(self):
-        return (datetime.combine(self.now().date(), self.close_time) - FINAL_RETRY_LEAD).time()
+        return (datetime.combine(self.now().date(), self.close_time) - self.final_retry_lead).time()
 
     def _alert_unclosed(self):
         """After the close no order is sent (it would fill at the next open, unseen): each close still failed is
         alerted for a manual close instead."""
-        for pos in self.positions.values():
-            if pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
+        for key, pos in self.positions.items():
+            if self.guards_closes and not pos.is_closed and not self._stays_open(key, pos):
+                self._system_alert(f"STILL OPEN {pos.ticker} x{pos.shares}: not closed by the end of the session; close "
+                                   f"it manually before the next open")
+            elif pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
                 self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: still open at the broker after the "
                                    f"close; close it manually before the next open")
             elif pos.exit_fill_pending:

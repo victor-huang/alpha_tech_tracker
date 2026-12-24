@@ -30,7 +30,7 @@ from alpha_tech_tracker.op_momentum_strategy.position_sizer import (
     PositionSizer,
 )
 from alpha_tech_tracker.op_momentum_strategy.short_setups import DEFAULT_SHORT_SETUPS
-from alpha_tech_tracker.op_momentum_strategy.strategies.runner import StrategyRunner, trade_key
+from alpha_tech_tracker.op_momentum_strategy.strategies.runner import FINAL_RETRY_LEAD, StrategyRunner, trade_key
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy import drive_gate, qqq_sleeve
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
     BAR_CLOSE,
@@ -68,6 +68,9 @@ class WaveStrategyRunner(StrategyRunner):
     window_label = "WAVE"
     exit_reasons = EXIT_REASONS
     other_exit = "wave_exit"
+    guards_closes = False  # failed closes are retried once, 3 minutes before the close
+    entry_options = {}
+    final_retry_lead = FINAL_RETRY_LEAD
 
     def __init__(self, setups_by_ticker, market_data_client, execution_client=None, mock=True,
                  balance=DEFAULT_BALANCE, slots=DEFAULT_SLOTS, state_file=DEFAULT_STATE, trades_dir=_LOG_DIR,
