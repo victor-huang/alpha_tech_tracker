@@ -866,7 +866,7 @@ leans on its restricted shorts: with them it made $48 a trade.
 
 - `hgtp_report.py` works the thresholds out from the frozen ledger each time; the table above is for reading. It never
   switches a rule off. With `--enforce` it writes the pause file when the stop rule has fired; `--reviewed "TEXT"` removes
-  it, notes the reason in `<prefix>_reviews.jsonl`, and the stop rule counts from the next day. **Also use `--reviewed` on
+  it, notes the reason in `<prefix>_reviews.jsonl`, and the stop rule counts what is sold after that moment. **Also use `--reviewed` on
   the move from paper to live:** otherwise paper results count towards the live stop.
 - The pause file, state, trades and decision log carry the engine's prefix (`hgtp_engine` or `hgtp_engine_mock`), so a mock
   record can't pause the paper or live engine.

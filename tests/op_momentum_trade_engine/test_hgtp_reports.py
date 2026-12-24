@@ -163,10 +163,10 @@ def test_the_money_of_a_trade_and_of_its_addition_apart(tmp_path):
             ("BE", "gap_fade", "SHORT", 98.0, 25, "add:third_trade", "", 98.0),
             ("BE", "gap_fade", "COVER", 95.0, 50, "moc", 216.67, 95.0),
             ("BE", "gap_fade", "COVER", 95.0, 25, "moc", 108.33, 95.0))
-    trades, strays = hgtp_report.load_trades(tmp_path, MOCK)
+    trades, booked = hgtp_report.load_trades(tmp_path, MOCK)
     t = trades.iloc[0]
     assert (t.own, t.added, t.pnl, t.open_shares) == (pytest.approx(250), {"third_trade": pytest.approx(75)}, 325, 0)
-    assert t.per_unit == pytest.approx(500) and strays == []
+    assert t.per_unit == pytest.approx(500) and [b["pnl"] for b in booked] == [216.67, 108.33]
 
 
 def test_what_a_trade_left_open_and_what_was_sold_by_hand(tmp_path):
@@ -181,8 +181,10 @@ def test_an_exit_a_day_later_belongs_to_its_trade(tmp_path):
     entry, leave = _round_trip("BE", "gap_fade", -300.0)
     _trades(tmp_path, DAY, entry)
     _trades(tmp_path, date(2026, 12, 2), leave)
-    trades, strays = hgtp_report.load_trades(tmp_path, MOCK)
-    assert (len(trades), trades.pnl[0], strays) == (1, -300, [])
+    trades, booked = hgtp_report.load_trades(tmp_path, MOCK)
+    daily, counts = hgtp_report.book_days(trades, booked)
+    assert (len(trades), trades.pnl[0], list(daily), list(counts)) == (1, -300, [0, -300], [1, 0])
+    assert trades.open_shares[0] == 0 and hgtp_report.load_trades(tmp_path, MOCK, last=DAY)[0].open_shares[0] == 100
     assert hgtp_report.load_trades(tmp_path, MOCK, first=date(2026, 12, 2))[0].empty
 
 
@@ -260,6 +262,30 @@ def test_a_losing_record_pauses_the_engine_until_it_was_reviewed(report, tmp_pat
     assert "STOP RULE" in report("--enforce", day=later).text and pause.exists()
     note = json.loads((tmp_path / f"{MOCK}_reviews.jsonl").read_text())
     assert note["note"] == "feed was broken" and note["paused"].startswith("stop rule")
+
+
+def test_a_review_before_the_open_leaves_the_day_in_the_stop_rule(tmp_path):
+    review, later = hgtp_report.Review(tmp_path, MOCK), DAY + timedelta(days=1)
+    entry, leave = _round_trip("BE", "gap_fade", -8000.0)
+    _trades(tmp_path, DAY, entry)
+    review.done(_at("08:00", later), "seen")
+    _trades(tmp_path, later, leave, *_round_trip("APP", "qqq_agree_long", -100.0))
+    daily, counts = hgtp_report.book_days(*hgtp_report.load_trades(tmp_path, MOCK), after=review.last())
+    assert (list(daily.index), list(daily), list(counts)) == ([later], [-8100], [1])  # also what was entered before it
+    review.done(_at("12:00", later), "seen again")
+    assert hgtp_report.book_days(*hgtp_report.load_trades(tmp_path, MOCK), after=review.last())[0].empty
+
+
+def test_what_is_told_of_a_day(report, tmp_path):
+    later = DAY + timedelta(days=1)
+    entry, leave = _round_trip("BE", "gap_fade", -300.0)
+    _trades(tmp_path, DAY, entry)
+    _trades(tmp_path, later, leave)
+    _log_rows(tmp_path, ("APP:qqq_agree_long", "taken", 0.1), ("BE:gap_fade", "taken", 0.1))
+    first, second = report("--notify").sent[0], report("--notify", day=later).sent[0]
+    assert "APP:qqq_agree_long" in first and "its order failed or never filled" in first and "10 of 12 rules" in first
+    assert first.count("its order failed") == 1
+    assert "2026-12-02: -$300" in second and "closed BE:gap_fade of 2026-12-01  -$300" in second and "12 of 12 rules" in second
 
 
 def test_a_pause_of_the_user_keeps_its_text(report, tmp_path):

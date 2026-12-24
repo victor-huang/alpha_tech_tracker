@@ -111,8 +111,8 @@ otherwise. The changes take effect at the next start.
 - **The stop rule** pauses the engine when the P&L falls 25% of the capital below its peak, or is below zero after 250 trades.
   The report works it out, and only with `--enforce` writes the pause file. The engine itself never does, so the report has
   to run every day.
-- **After you have looked at it:** `hgtp_report.py --reviewed "what you decided"` removes the pause and starts the count again
-  the next day. **Also run it when you go from paper to live,** or paper results count for the live account.
+- **After you have looked at it:** `hgtp_report.py --reviewed "what you decided"` removes the pause and starts the count again:
+  only what is sold after that moment counts. **Also run it when you go from paper to live,** or paper results count for the live account.
 
 ## Every day
 
@@ -133,6 +133,7 @@ $R --character                                         # once a month: do the ti
 
 **Heartbeat,** from cron, says something only when the engine isn't running, hasn't prepared the day, or bars are missing:
 `python -m alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.heartbeat [--mock]`.
+It knows the engine by its PID file, which only `start` and `restart` write: one started with `run` counts as not running.
 
 ## Files
 

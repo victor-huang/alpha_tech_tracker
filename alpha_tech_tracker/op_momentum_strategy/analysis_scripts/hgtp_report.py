@@ -4,8 +4,8 @@
   prices the signals had. The thresholds are worked out from the frozen backtest ledger (backtest_result/hgtp_baseline).
 
   --enforce            when the stop rule has fired, write the pause file: the engine then sends no entries
-  --reviewed "TEXT"    you have looked at it: removes the pause file; the stop rule starts again from the next session. Also
-                       for a new start, such as from paper to live: the trades before it no longer count for the stop rule
+  --reviewed "TEXT"    you have looked at it: removes the pause file; what was sold before no longer counts for the stop rule.
+                       Also for a new start, such as from paper to live
   --notify             the short version by Telegram / SMS; also when nothing was traded
   --recompute DAY      that session once more from Alpaca's bars, and what the engine did otherwise
   --broker             the day's P&L against the fills at the broker (the config's account, accounts.json)
@@ -48,34 +48,39 @@ SPREAD_BPS = 15
 
 
 def load_trades(folder, prefix, first=None, last=None):
-    """(one row for each trade of the engine, P&L rows that belong to none of them). `own` is the P&L of the entry's shares,
-    `added` that of each addition: {name: $}. `unpriced`: shares sold by hand whose price nobody knows."""
-    trades, current, strays = [], {}, []
+    """(one row for each trade of the engine, by the day of its entry; what each exit booked, by its own day). `own` is the
+    P&L of the entry's shares, `added` that of each addition: {name: $}. `unpriced`: shares sold by hand whose price nobody
+    knows."""
+    trades, current, booked = [], {}, []
     for day, path in _files(folder, prefix, "trades"):
+        if last is not None and day > last:
+            break
         with path.open(newline="") as handle:
             for row in csv.DictReader(handle):
                 key, shares = (row["ticker"], row["setup"]), int(float(row["shares"] or 0))
                 price, pnl = _number(row["price"]), _number(row["pnl"])
                 if row["action"] in ENTRIES and not row["order"].startswith("add:"):
-                    current[key] = dict(day=day, key=":".join(key), ticker=row["ticker"], side=ENTRIES[row["action"]],
+                    current[key] = dict(day=day, time=datetime.fromisoformat(row["time"]), key=":".join(key),
+                                        ticker=row["ticker"], side=ENTRIES[row["action"]],
                                         shares=shares, entry=price, wanted=_number(row["signal_price"]), adds=[], exits=[],
                                         unpriced=0, pnl=0.0)
                     trades.append(current[key])
                 elif row["action"] in ENTRIES and key in current:
                     current[key]["adds"].append((row["order"][4:], shares, price))
                 elif row["action"] in EXITS and row["order"] != "FAILED":
+                    entered = current[key]["day"] if key in current else None
+                    booked.append(dict(day=day, time=datetime.fromisoformat(row["time"]), key=":".join(key), entered=entered,
+                                       pnl=pnl or 0.0))
                     if key not in current:
-                        strays.append(dict(day=day, key=":".join(key), pnl=pnl or 0.0))
                         continue
                     trade = current[key]
                     trade["exits"].append((shares, price, _number(row["signal_price"]), row["order"]))
                     trade["unpriced"] += shares if price is None or pnl is None else 0
                     trade["pnl"] += pnl or 0.0
     rows = [_finish(t) for t in trades]
-    kept = [t for t in rows if (first is None or t["day"] >= first) and (last is None or t["day"] <= last)]
-    strays = [s for s in strays if (first is None or s["day"] >= first) and (last is None or s["day"] <= last)]
-    return pd.DataFrame(kept, columns=["day", "key", "ticker", "side", "shares", "entry", "wanted", "exit", "exit_wanted",
-                                       "open_shares", "unpriced", "pnl", "own", "added", "per_unit"]), strays
+    kept, booked = ([r for r in part if first is None or r["day"] >= first] for part in (rows, booked))
+    return pd.DataFrame(kept, columns=["day", "time", "key", "ticker", "side", "shares", "entry", "wanted", "exit", "exit_wanted",
+                                       "open_shares", "unpriced", "pnl", "own", "added", "per_unit"]), booked
 
 
 def _finish(t):
@@ -167,14 +172,16 @@ def judge_rule(usd, limits):
 # --- the whole book ----------------------------------------------------------------------------------
 
 
-def book_days(trades, strays):
-    """(P&L by day, trades by day)"""
+def book_days(trades, booked, after=None):
+    """(P&L by the day of the exits, trades by the day of their entry); after: only what happened after that moment"""
     pnl, count = defaultdict(float), defaultdict(int)
     for t in trades.itertuples():
-        pnl[t.day] += t.pnl
-        count[t.day] += 1
-    for s in strays:
-        pnl[s["day"]] += s["pnl"]
+        if after is None or t.time > after:
+            pnl[t.day] += 0.0
+            count[t.day] += 1
+    for row in booked:
+        if after is None or row["time"] > after:
+            pnl[row["day"]] += row["pnl"]
     days = sorted(pnl)
     return pd.Series([pnl[d] for d in days], index=days, dtype=float), pd.Series([count[d] for d in days], index=days, dtype=int)
 
@@ -193,22 +200,22 @@ def stop_rule(daily, counts, capital):
 
 
 class Review:
-    """The pause file and the days on which the user has looked at the book."""
+    """The pause file and when the user has looked at the book."""
 
     def __init__(self, folder, prefix):
         self.pause = Path(folder) / f"{prefix}_pause"
         self.path = Path(folder) / f"{prefix}_reviews.jsonl"
 
     def last(self):
-        """The stop rule counts from the day after this one; None: from the start."""
+        """The stop rule counts what was bought and sold after this moment; None: everything."""
         try:
-            return date.fromisoformat(json.loads(self.path.read_text().splitlines()[-1])["day"])
+            return datetime.fromisoformat(json.loads(self.path.read_text().splitlines()[-1])["at"])
         except (FileNotFoundError, IndexError):
             return None
 
-    def done(self, day, note):
+    def done(self, at, note):
         with self.path.open("a") as handle:
-            handle.write(json.dumps({"day": day.isoformat(), "note": note, "paused": self.reason()}) + "\n")
+            handle.write(json.dumps({"at": at.isoformat(timespec="seconds"), "note": note, "paused": self.reason()}) + "\n")
         if self.pause.exists():
             self.pause.unlink()
 
@@ -289,8 +296,8 @@ def fill_lines(trades):
     return lines
 
 
-def day_lines(day, trades, decisions):
-    """What happened on one day: every trade, and the signals that became none."""
+def day_lines(day, trades, booked, decisions):
+    """What happened on one day: every trade, what was left of earlier ones, and the signals that became none."""
     lines = []
     for t in trades[trades.day == day].itertuples():
         extra = "".join(f", {name} {_usd(usd)}" for name, usd in t.added.items())
@@ -298,8 +305,13 @@ def day_lines(day, trades, decisions):
         left += f", {t.unpriced} sold by hand at an unknown price" if t.unpriced else ""
         end = "" if t.exit is None or np.isnan(t.exit) else f" -> {t.exit:.2f}"
         lines.append(f"  {'long ' if t.side == 1 else 'short'} {t.key} x{t.shares} {t.entry:.2f}{end}  {_usd(t.own)}{extra}{left}")
+    lines += [f"  closed {row['key']} of {row['entered'] or 'an unknown day'}  {_usd(row['pnl'])}" for row in booked
+              if row["day"] == day and row["entered"] != day]
     today = decisions[(decisions.session == day.isoformat()) & (decisions.kind == "rule")]
+    traded = set(trades[trades.day == day].key)
     for r in today.itertuples():
+        if r.outcome == "taken" and r.name not in traded:
+            lines.append(f"  not   {r.name} {r.entry}: its order failed or never filled")
         if r.outcome != "taken" and r.outcome != "no signal" and r.outcome != "other stage":
             lines.append(f"  not   {r.name} {r.entry}: {r.outcome}")
     return lines
@@ -418,22 +430,23 @@ def main(argv=None):
     if args.reviewed is not None:
         if not args.reviewed.strip():
             parser.error("--reviewed needs a few words on what you decided")
-        review.done(args.day, args.reviewed.strip())
-        print(f"Noted. The engine may send entries again; the stop rule counts from the day after {args.day}.")
+        now = datetime.now(ET)
+        at = now if args.day >= now.date() else ET.localize(datetime.combine(args.day, time(23, 59)))
+        review.done(at, args.reviewed.strip())
+        print(f"Noted. The engine may send entries again; the stop rule counts from {at:%Y-%m-%d %H:%M} on.")
         return 0
     from alpha_tech_tracker.op_momentum_strategy.config import _load_config, _notify
     if args.notify or args.recompute or args.character:
         _load_config()
 
-    trades, strays = load_trades(args.logs, prefix, args.since, args.day)
+    trades, booked = load_trades(args.logs, prefix, args.since, args.day)
     decisions = load_decisions(args.logs, prefix, args.since, args.day)
-    daily, counts = book_days(trades, strays)
+    daily, counts = book_days(trades, booked)
     print(f"High-growth ticker patterns, {'mock fills' if args.mock else 'account ' + config.account}, to {args.day}\n")
 
     # the stop rule sees every trade since the last review, whatever --since says
-    since = None if review.last() is None else review.last() + timedelta(days=1)
-    full, more = load_trades(args.logs, prefix, since, args.day)
-    fired = stop_rule(*book_days(full, more), config.capital)
+    since = review.last()
+    fired = stop_rule(*book_days(*load_trades(args.logs, prefix, last=args.day), after=since), config.capital)
     is_new = bool(fired) and args.enforce and review.stop(fired)
 
     alerts = [f"STOP RULE {fired}"] if fired else []
@@ -448,17 +461,19 @@ def main(argv=None):
     table, flags = rules_table(trades, thresholds(read_baseline()))
     alerts += flags
 
-    today = day_lines(args.day, trades, decisions)
+    today = day_lines(args.day, trades, booked, decisions)
     todays = float(daily.get(args.day, 0.0))
     print(f"{args.day}: {_usd(todays)} in {int(counts.get(args.day, 0))} trades")
     print("\n".join(today or ["  no trades, no signals"]))
-    lacking = missing_rules(args.day, config, decisions) if is_trading_day(args.day) else []
+    now = datetime.now(ET)
+    decided = args.day < now.date() or now.time() > time(max(r.entry for r in config.active_rules).hour + 1)
+    lacking = missing_rules(args.day, config, decisions) if is_trading_day(args.day) and decided else []
     if lacking:
-        print(f"  no decision was written for {len(lacking)} of {len(config.active_rules)} rules: {', '.join(lacking)}")
+        alerts.append(f"no decision was written for {len(lacking)} of {len(config.active_rules)} rules: {', '.join(lacking)}")
     total = float(daily.sum())
     print(f"\nBook: {_usd(total)} in {int(counts.sum())} trades on {int((counts > 0).sum())} days, deepest fall "
           f"{_usd(_drawdown(daily.values))}, capital ${config.capital:,.0f}")
-    print(f"Stop rule{'' if since is None else f' (since {since})'}: {fired or 'not fired'}")
+    print(f"Stop rule{'' if since is None else f' (since {since:%Y-%m-%d %H:%M})'}: {fired or 'not fired'}")
     print(f"\nRules, $ per ${UNIT:,} put in:")
     print("\n".join(table))
     for title, lines in (("Additions", additions_lines(trades, decisions)), ("Same bet", same_bet_lines(trades)),
