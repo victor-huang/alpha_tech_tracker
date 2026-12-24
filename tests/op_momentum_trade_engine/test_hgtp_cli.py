@@ -12,11 +12,13 @@ from alpha_tech_tracker.op_momentum_strategy.cli import hgtp
 from alpha_tech_tracker.op_momentum_strategy.cli.args import WAVE_PID_FILE, parse_args
 from alpha_tech_tracker.op_momentum_strategy.cli.daemon import _PID_FILE, _daemon_stop
 from alpha_tech_tracker.op_momentum_strategy.cli.strategies import HGTP_STRATEGY, STRATEGIES, StartRefused
+from alpha_tech_tracker.op_momentum_strategy.strategies.runner import money_in_state
 
 RULE = {"ticker": "BE", "rule": "gap_fade", "entry": "09:35", "params": {"gap_adr": 0.5}, "rank": 0.67}
 BOOK = {"account": "book_paper", "capital": 30000, "slots": 3, "rules": [RULE]}
 PAPER = {"broker": "alpaca", "live": False, "account_number": "PA1", "api_key": "k", "secret_key": "s"}
-OPEN = {"account": "book_paper", "positions": {"BE|gap_fade|2026-12-23T09:30:00-05:00": {"is_closed": False}}}
+OPEN = {"account": hgtp.account_id(accounts.Account("book_paper", "alpaca", False, "PA1", "k", "s")), "positions": {
+    "BE|gap_fade|2026-12-23T09:30:00-05:00": {"is_closed": False, "shares": 100, "entry_stock_price": "100.0"}}}
 
 
 @pytest.fixture
@@ -52,7 +54,9 @@ def quotes(mocker):
 
 
 def _args(files, *extra, action="run"):
-    return parse_args([action, "--strategy", HGTP_STRATEGY, "--hgtp-config", str(files.path), *extra])
+    args = parse_args([action, "--strategy", HGTP_STRATEGY, "--hgtp-config", str(files.path), *extra])
+    args.broker_account = accounts.load_account("book_paper")
+    return args
 
 
 class TestArguments:
@@ -159,9 +163,36 @@ class TestChecks:
             hgtp.book_config(_args(files, "--hgtp-slots", "0"))
 
     def test_too_little_money(self, files, broker, quotes):
-        broker.get_accounts.return_value["buying_power"] = 29999.0
-        with pytest.raises(StartRefused, match="less than the capital"):
+        broker.get_accounts.return_value["buying_power"] = 26999.0
+        with pytest.raises(StartRefused, match="well below the capital"):
             hgtp.check_start(_args(files), broker, quotes)
+        broker.get_accounts.return_value["buying_power"] = 27001.0  # after a few losses
+        assert hgtp.check_start(_args(files), broker, quotes) is None
+
+    @pytest.mark.parametrize("money,enough", [(20000.0, True), (17000.0, False)])
+    def test_the_money_in_open_positions_is_not_lacking(self, files, broker, quotes, money, enough):
+        broker.get_accounts.return_value["buying_power"] = money
+        assert (hgtp.check_start(_args(files.state(OPEN)), broker, quotes) is None) == enough
+
+    def test_the_money_of_a_state(self):
+        def position(**changes):
+            return {"is_closed": False, "shares": 10, "entry_stock_price": "50.0", **changes}
+        state = {"positions": {"A|x|t": position(), "B|x|t": position(is_closed=True)},
+                 "orders_out": {"A|x|t": {"kind": "exit"}, "C|x|t": {"kind": "enter", "budget": "700.5"}}}
+        assert money_in_state(state) == 1200.5 and money_in_state({}) == 0
+
+    def test_the_same_name_for_another_account(self, files, broker, quotes):
+        args = _args(files.state(OPEN))
+        args.broker_account = accounts.Account("book_paper", "alpaca", False, "PA2", "k", "s")
+        with pytest.raises(StartRefused, match="with BE open"):
+            hgtp.check_start(args, broker, quotes)
+
+    def test_no_market_data_client(self, files, mocker):
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.wave_setup_monitor.build_market_data_client",
+                     side_effect=RuntimeError("a key"))
+        with pytest.raises(StartRefused, match=r"no market data client \(RuntimeError\)") as raised:
+            hgtp.market_data(_args(files))
+        assert "a key" not in str(raised.value)
 
     def test_no_quotes_of_all_exchanges(self, files, broker):
         with pytest.raises(StartRefused, match="no quotes of all exchanges"):
@@ -191,6 +222,7 @@ class TestEngine:
         for name in ("_load_config", "_daemon_stop", "_run_daemon", "_run_foreground", "_notify"):
             mocker.patch.object(engine_cli, name)
         mocker.patch.object(engine_cli, "_read_pid", return_value=None)
+        mocker.patch.object(hgtp, "market_data")
 
         def main(action, *argv):
             monkeypatch.setattr("sys.argv", ["engine", action, "--strategy", HGTP_STRATEGY, "--hgtp-config",
@@ -206,7 +238,7 @@ class TestEngine:
     @pytest.mark.parametrize("action", ["run", "start", "restart"])
     @pytest.mark.parametrize("change,argv,why", [
         ({"account": "book_live"}, [], "--live is missing"), ({}, ["--live"], "is a paper account"),
-        ({"account": "nobody"}, [], "no account nobody"), ({"capital": 70000}, [], "less than the capital")])
+        ({"account": "nobody"}, [], "no account nobody"), ({"capital": 70000}, [], "well below the capital")])
     def test_a_refused_start_touches_nothing_and_is_alerted(self, main, files, action, change, argv, why):
         files.config(**change)
         with pytest.raises(SystemExit, match=why):
@@ -215,6 +247,13 @@ class TestEngine:
             getattr(engine_cli, name).assert_not_called()
         (message,), _ = engine_cli._notify.call_args
         assert f"high-growth engine did not start ({action})" in message and why in message
+
+    @pytest.mark.parametrize("mock", [[], ["--mock-trade-execution"]])
+    def test_without_market_data_the_running_engine_goes_on(self, main, mock):
+        hgtp.market_data.side_effect = StartRefused("no market data client")
+        with pytest.raises(SystemExit, match="no market data client"):
+            main("restart", *mock)
+        engine_cli._daemon_stop.assert_not_called()
 
     def test_mock_fills_ask_no_broker(self, main, broker, quotes):
         main("start", "--mock-trade-execution")
@@ -250,7 +289,7 @@ class TestRun:
         runner = hgtp.build_hgtp_runner(_args(files.config(max_shares=1)), client, "no quotes")
         assert (runner.parallel_orders, runner.exit_mode, runner.mock, runner.client) == (True, "timed", False, client)
         assert (runner.sizing.capital, runner.sizing.slots, runner.sizing.max_shares) == (30000, 3, 1)
-        assert runner.after_close.total_seconds() == 900 and runner.account == "book_paper"
+        assert runner.after_close.total_seconds() == 900 and runner.account == OPEN["account"]
         assert runner.file_prefix == "hgtp_engine" and runner.state_file == tmp_path / "hgtp_engine_state.json"
         assert runner.checks.refusal("BE", 1) == "no quotes"
         assert runner.strategy.official_closes is not None

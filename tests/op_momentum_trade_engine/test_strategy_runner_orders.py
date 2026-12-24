@@ -880,6 +880,22 @@ def test_an_order_worth_more_than_its_slot_is_refused(desk, mocker):
 # --- more money into an open position -------------------------------------------------------------------------------
 
 
+def test_a_stopped_engine_leaves_no_after_hours_order_behind(desk):
+    d = desk().bar("09:55")
+    d.broker.always["place"] = DROP
+    d.ticks("15:54", "16:01:30")
+    d.broker.always.clear()
+    d.broker.limits_fill = False
+    sleep, start = d.clock.sleep, d.clock.now
+
+    def stopped_after_a_minute(seconds):
+        sleep(seconds)
+        d.runner.inline_orders = d.runner.inline_orders or d.clock.now > start + timedelta(minutes=1)
+    d.clock.sleep = stopped_after_a_minute
+    d.runner.tick()
+    assert d.clock.now < start + timedelta(minutes=2) and not d.broker.working() and d.broker.held() == {"AAA": 100}
+
+
 def test_an_engine_that_only_closes(desk):
     d = desk(blocked="no quotes").bar("09:55")
     assert d.broker.held() == {} and d.noted("NOT TRADED AAA") and d.noted("no quotes")

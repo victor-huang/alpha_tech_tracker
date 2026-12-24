@@ -13,8 +13,10 @@ from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 
-from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import last_sessions
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET, _now_et
+from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import (
+    EARLY_CLOSE_BARS, FULL_SESSION_BARS, MIN_BAR_SHARE, last_sessions,
+)
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import BAR_MINUTES, ET, REGULAR_CLOSE, _now_et, session_close
 from alpha_tech_tracker.trade_api.market_data_client import MarketDataClient
 from alpha_tech_tracker.trade_api.tradestation.market_data_client import WARMUP_FAILED
 
@@ -30,8 +32,12 @@ class AlpacaBars:
     """Split-adjusted bars from Alpaca's data API, with the data keys every engine here uses."""
 
     def __init__(self, api_key=None, secret_key=None):
-        self._client = StockHistoricalDataClient(api_key or os.environ.get("ALPACA_API_KEY"),
-                                                 secret_key or os.environ.get("ALPACA_SECRET_KEY"))
+        # a line break in a key would come back in the text of the error that sending it raises
+        keys = [(key or "").strip() for key in (api_key or os.environ.get("ALPACA_API_KEY"),
+                                                secret_key or os.environ.get("ALPACA_SECRET_KEY"))]
+        if not all(keys) or any(len(key.split()) != 1 for key in keys):
+            raise ValueError("Alpaca's data keys are missing or have a space in them")
+        self._client = StockHistoricalDataClient(*keys)
         self._client._session.request = _with_timeout(self._client._session.request)
 
     def five_minutes(self, tickers, start: datetime, end: datetime) -> dict:
@@ -39,10 +45,14 @@ class AlpacaBars:
         bars = self._bars(tickers, start, end, TimeFrame(5, TimeFrameUnit.Minute))
         return {t: frame.between_time("09:30", "15:55") for t, frame in bars.items()}
 
+    def days(self, tickers, start: datetime, end: datetime) -> dict:
+        """{ticker: official daily bars}, without the tickers that have none."""
+        return self._bars(tickers, start, end, TimeFrame(1, TimeFrameUnit.Day))
+
     def closes(self, tickers, day: date) -> dict:
         """{ticker: official close of that session}, without the tickers that have none."""
         start = ET.localize(datetime.combine(day, datetime.min.time()))
-        bars = self._bars(tickers, start, start + timedelta(hours=23), TimeFrame(1, TimeFrameUnit.Day))
+        bars = self.days(tickers, start, start + timedelta(hours=23))
         return {t: float(frame["Close"].iloc[-1]) for t, frame in bars.items() if frame.index[-1].date() == day}
 
     def _bars(self, tickers, start, end, timeframe):
@@ -119,8 +129,8 @@ class HistoryClient(MarketDataClient):
             return frames
         try:
             fetched = self._ask(lambda: self.source.five_minutes(missing, start, today), "the history")
-        except Exception:
-            logger.exception("no history for %s", ", ".join(missing))
+        except Exception as exc:
+            logger.error("no history for %s (%s)", ", ".join(missing), type(exc).__name__)
             for ticker in missing:
                 frames[ticker] = _empty()
                 frames[ticker].attrs[WARMUP_FAILED] = True
@@ -129,9 +139,18 @@ class HistoryClient(MarketDataClient):
         for ticker in missing:
             frame = fetched.get(ticker, _empty())
             frames[ticker] = frame[frame.index < today]
-            if len(frame) and frames[ticker].index[-1].date() == last:  # else it is asked for again
+            if self._whole(frames[ticker], last):  # else a restart asks for it again
                 self._keep(ticker, start, today, frames[ticker])
         return frames
+
+    @staticmethod
+    def _whole(frame, day):
+        """Whether the bars of the last session are all but complete."""
+        close = session_close(day)
+        expected = FULL_SESSION_BARS if close >= REGULAR_CLOSE else EARLY_CLOSE_BARS
+        stamps = [t.time() for t in frame.index[-FULL_SESSION_BARS:] if t.date() == day and t.time() < close]
+        return len(stamps) >= MIN_BAR_SHARE * expected and max(stamps) == (
+            datetime.combine(day, close) - timedelta(minutes=BAR_MINUTES)).time()
 
     def _ask(self, request, what):
         for left in reversed(range(TRIES)):
@@ -140,7 +159,7 @@ class HistoryClient(MarketDataClient):
             except Exception as exc:
                 if not left:
                     raise
-                logger.warning("could not load %s (%s: %s); again in %d s", what, type(exc).__name__, exc, WAIT_SECONDS)
+                logger.warning("could not load %s (%s); again in %d s", what, type(exc).__name__, WAIT_SECONDS)
                 self.sleep(WAIT_SECONDS)
 
     def _cached(self, ticker, start, today):

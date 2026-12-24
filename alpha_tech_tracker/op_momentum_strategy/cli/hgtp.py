@@ -5,6 +5,7 @@ the same files. The checks run before a restart stops the running engine, and ag
 
 import argparse
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -16,13 +17,14 @@ from ..accounts import AccountError, reach_account
 from ..config import _notify
 from ..high_growth_patterns.config import ConfigError, load_config
 from ..strategies.exits import EXIT_MODES
-from ..strategies.runner import StrategyRunner, open_in_state
+from ..strategies.runner import StrategyRunner, money_in_state, open_in_state
 from .clients import _build_sip_quote_client
 from .daemon import _LOG_DIR
 from .strategies import HGTP_STRATEGY, STRATEGIES, StartRefused, hgtp_prefix
 
 logger = logging.getLogger(__name__)
 
+MAX_SHORT = 0.1  # of the capital may be lacking, as after a few losses: only the last slot then gets no full trade
 AFTER_CLOSE_MINUTES = 15  # for what the close left open
 PAUSE_FILE = os.path.join(_LOG_DIR, "hgtp_engine_pause")
 NAME = STRATEGIES[HGTP_STRATEGY].alerts
@@ -55,6 +57,21 @@ def name_the_account(args):
         args.account = account
 
 
+def account_id(account) -> str:
+    """For the state file: the name, and the account it stands for in a form that isn't its number."""
+    return f"{account.name}/{hashlib.sha256(account.account_number.encode()).hexdigest()[:8]}"
+
+
+def market_data(args):
+    """History from Alpaca, today's bars from --market-data-source."""
+    from ..strategies.history import HistoryClient
+    from ..wave_setup_monitor import build_market_data_client
+    try:
+        return HistoryClient(build_market_data_client(args))
+    except Exception as exc:  # without its text: it could have a key in it
+        raise StartRefused(f"no market data client ({type(exc).__name__}): keys or session missing or expired") from None
+
+
 def state_file(args) -> Path:
     return Path(_LOG_DIR) / f"{hgtp_prefix(args)}_state.json"
 
@@ -69,23 +86,27 @@ def check_start(args, client, quotes):
     starts to close them, and buys nothing. client: the account's; not for mock runs."""
     config, state = book_config(args), _state(state_file(args))
     still_open = open_in_state(state)
-    if still_open and state.get("account") != config.account:
+    if still_open and state.get("account") != account_id(args.broker_account):
         raise StartRefused(f"{state_file(args)} is of account {state.get('account')}, with {', '.join(still_open)} open")
-    why = _obstacle(config, client, quotes)
+    why = _obstacle(config, client, quotes, money_in_state(state))
     if why is not None and not still_open:
         raise StartRefused(why)
     return why
 
 
-def _obstacle(config, client, quotes):
+def _obstacle(config, client, quotes, invested):
+    """invested: what the open positions cost; the buying power is already without it."""
     if quotes is None:
         return "no quotes of all exchanges: the TradeStation session is missing or expired (tradestation_auth.py)"
     try:
         money = float(client.get_accounts()["buying_power"])
     except Exception as exc:
         return f"the buying power could not be read ({type(exc).__name__})"
-    if money < config.capital:
-        return f"the account's buying power is less than the capital of ${config.capital:,.0f}"
+    needed = config.capital - invested
+    if money < needed * (1 - MAX_SHORT):
+        return f"the account's buying power is well below the capital of ${config.capital:,.0f}"
+    if money < needed:
+        logger.warning("The buying power is a little below the capital: the last trade of a full day may be refused")
     return None
 
 
@@ -99,16 +120,14 @@ def _state(path) -> dict:
 
 def build_hgtp_runner(args, client=None, blocked=None):
     from ..high_growth_patterns.strategy import HighGrowthTickerPatternsStrategy
-    from ..strategies.history import HistoryClient
-    from ..wave_setup_monitor import build_market_data_client
 
     config, mock = book_config(args), args.mock_trade_execution
-    bars = HistoryClient(build_market_data_client(args))
+    bars = market_data(args)
     runner = HighGrowthRunner(
         HighGrowthTickerPatternsStrategy(config, bars.official_closes), bars, execution_client=client, mock=mock,
         capital=config.capital, slots=config.slots, state_file=state_file(args), exit_mode=config.exit_mode,
         parallel_orders=True, after_close_minutes=AFTER_CLOSE_MINUTES, pause_file=PAUSE_FILE, max_shares=config.max_shares,
-        blocked=blocked, account="mock" if mock else config.account)
+        blocked=blocked, account="mock" if mock else account_id(args.broker_account))
     runner.file_prefix = hgtp_prefix(args)
     return runner
 

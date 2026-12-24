@@ -22,6 +22,7 @@ def _bars(*stamps, price=10.0):
 
 
 OLD = _bars(_at("2026-12-18", "15:55"), _at("2026-12-21", "09:30"), _at("2026-12-21", "15:55"))
+WHOLE = _bars(*[_at("2026-12-21", "09:30") + timedelta(minutes=5 * i) for i in range(78)])
 
 
 class Source:
@@ -72,16 +73,25 @@ def test_the_live_feed_s_refusal_of_recent_data_reaches_the_bar_feed(client):
         c.warmup(["AA"], START, _at("2026-12-22", "09:40"))
 
 
+@pytest.mark.parametrize("got,keeps", [(WHOLE, True), (WHOLE[8:], False), (WHOLE[7:], True), (WHOLE[:-1], False),
+                                       (OLD, False), (OLD[:0], False)])
+def test_only_a_whole_last_session_is_kept(client, got, keeps):
+    client(Source(AA=got)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
+    source = Source(AA=got)
+    client(source).warmup(["AA"], START, _at("2026-12-21", "16:00"))
+    assert (not source.asked) == keeps
+
+
 def test_a_restart_on_the_same_day_asks_for_nothing_again(client):
-    client(Source(AA=OLD)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
+    client(Source(AA=WHOLE)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
     again = Source(BB=OLD)
     got = client(again).warmup(["AA", "BB"], START + timedelta(hours=1), _at("2026-12-21", "16:00"))
     assert again.asked == [("BB",)]
-    pd.testing.assert_frame_equal(got["AA"], OLD, check_freq=False, check_names=False)
+    pd.testing.assert_frame_equal(got["AA"], WHOLE, check_freq=False, check_names=False)
 
 
 def test_but_the_next_day_does(client, tmp_path):
-    client(Source(AA=OLD)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
+    client(Source(AA=WHOLE)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
     source = Source(AA=OLD)
     c = client(source)
     c.now = lambda: _at("2026-12-23", "09:00")
@@ -91,23 +101,24 @@ def test_but_the_next_day_does(client, tmp_path):
 
 @pytest.mark.parametrize("start,text", [(START - timedelta(days=1), None), (START, "broken"), (START, "")])
 def test_nor_when_it_does_not_go_back_far_enough_or_is_broken(client, tmp_path, start, text):
-    client(Source(AA=OLD)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
+    client(Source(AA=WHOLE)).warmup(["AA"], START, _at("2026-12-21", "16:00"))
     if text is not None:
         (tmp_path / "bars" / "AA.csv").write_text(text)
     source = Source(AA=OLD)
     assert len(client(source).warmup(["AA"], start, _at("2026-12-21", "16:00"))["AA"]) == 3 and source.asked
 
 
-def test_a_history_without_the_last_session_is_not_kept(client):
-    client(Source(AA=OLD[:1])).warmup(["AA"], START, _at("2026-12-21", "16:00"))
-    source = Source(AA=OLD)
-    assert len(client(source).warmup(["AA"], START, _at("2026-12-21", "16:00"))["AA"]) == 3
-
-
 def test_a_request_that_fails_is_sent_again(client):
     source = Source(AA=OLD)
     source.fails = 4
     assert len(client(source).warmup(["AA"], START, _at("2026-12-21", "16:00"))["AA"]) == 3
+
+
+def test_an_error_s_text_is_not_logged(client, caplog, mocker):
+    source = Source()
+    mocker.patch.object(source, "five_minutes", side_effect=ValueError("the key"))
+    client(source).warmup(["AA"], START, _at("2026-12-21", "16:00"))
+    assert "ValueError" in caplog.text and "the key" not in caplog.text
 
 
 def test_without_any_history_the_ticker_is_marked_also_with_bars_of_today(client):
@@ -156,6 +167,18 @@ class TestAlpaca:
     def test_no_bars_at_all(self, sent):
         sent.return_value.df = pd.DataFrame()
         assert AlpacaBars("k", "s").five_minutes(["AA"], START, _at("2026-12-22", "00:00")) == {}
+
+    @pytest.mark.parametrize("key", ["", "  ", "a b", None])
+    def test_a_key_that_is_none(self, key, monkeypatch):
+        monkeypatch.delenv("ALPACA_API_KEY", raising=False)
+        with pytest.raises(ValueError, match="missing or have a space") as raised:
+            AlpacaBars(key, "s")
+        assert "a b" not in str(raised.value)
+
+    def test_a_line_break_at_the_end_of_a_key_is_dropped(self, mocker):
+        sdk = mocker.patch.object(history, "StockHistoricalDataClient")
+        AlpacaBars("k\n", " s ")
+        assert sdk.call_args[0] == ("k", "s")
 
     def test_requests_have_a_time_limit(self):
         bars, seen = AlpacaBars("k", "s"), {}

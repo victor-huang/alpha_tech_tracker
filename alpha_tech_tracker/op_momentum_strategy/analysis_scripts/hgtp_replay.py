@@ -280,12 +280,20 @@ def _rows_match_cash(folder, broker):
     return None
 
 
+def _went_wrong(notes, runner):
+    """The engine's safety nets end at the same prices as its own orders: that they were needed shows only in what it said
+    and in the reasons of its exits. Live an error in the strategy is alerted instead of raised."""
+    bad = [n for n in notes for text in ("ERROR", "FAILED", "STILL OPEN", "NOT FLAT", "LEFT OVER", "BY HAND", "TOO LATE") if text in n]
+    bad += [f"{key} closed for {p.exit_reason}" for key, p in runner.positions.items() if p.exit_reason not in ("stop", "close")]
+    return "; ".join(bad) or None
+
+
 def run_day(config, day, frames, restarts=(), seed=0, sim=False):
     """One session of the strategy in the shared runner: (the strategy at the end, its decisions, its positions, those it left open).
     frames: each ticker's bars up to the session, split-adjusted as of it."""
     shuffle, clock = random.Random(seed), SimClock(ET.localize(datetime.combine(day, time(9))))
     today = {t: f[f.index.date == day] for t, f in frames.items()}
-    decisions = {}
+    decisions, notes = {}, []
     broker = SimBroker(clock, _last_close(today, clock)) if sim else None
     # mock: the closing orders at 16:00, at the last bar's close: the closing auction the ledger assumes
     options = (dict(mock=False, execution_client=broker, exit_mode="timed", after_close_minutes=15) if sim
@@ -294,7 +302,7 @@ def run_day(config, day, frames, restarts=(), seed=0, sim=False):
     def engine(folder):
         strategy = HighGrowthTickerPatternsStrategy(config)
         runner = StrategyRunner(strategy, _History(frames), capital=config.capital, slots=config.slots,
-                                state_file=Path(folder) / "state.json", trades_dir=folder, notify=lambda message: None,
+                                state_file=Path(folder) / "state.json", trades_dir=folder, notify=notes.append,
                                 now=clock, **options)
         runner.prepare()
         return runner
@@ -333,7 +341,7 @@ def run_day(config, day, frames, restarts=(), seed=0, sim=False):
         left = runner.open_positions()
         keep(runner)
         runner.finish()
-        wrong = _rows_match_cash(folder, broker) if sim else None
+        wrong = (_rows_match_cash(folder, broker) or _went_wrong(notes, runner)) if sim else None
         assert not wrong, f"{day}: {wrong}"
     return runner.strategy, decisions, runner.positions, left
 

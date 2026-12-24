@@ -141,7 +141,6 @@ class HighGrowthTickerPatternsStrategy:
         try:
             official = self.official_closes(tickers, day)
         except Exception as exc:
-            logger.warning("no official closes of %s", day, exc_info=True)
             self._say(SYSTEM, f"the prior closes were not checked, no official ones ({type(exc).__name__})")
             return
         unknown = [t for t in tickers if not official.get(t)]

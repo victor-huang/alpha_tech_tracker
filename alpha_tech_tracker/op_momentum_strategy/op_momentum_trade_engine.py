@@ -105,6 +105,7 @@ def _why_not_start(args):
     try:
         if is_hgtp:
             hgtp.name_the_account(args)
+            hgtp.market_data(args)  # the engine builds its own; here only to see that it can
         error = missing_live_flag_error(args)
         if error or args.account is None:
             return error

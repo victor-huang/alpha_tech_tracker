@@ -102,12 +102,22 @@ def trade_key(trade):
     return f"{trade.ticker}|{trade.setup}|{trade.entry_time.isoformat()}"
 
 
+def _positions_open(state):
+    failed = state.get("failed_closes", {})
+    return {key: pos for key, pos in state.get("positions", {}).items()
+            if not pos.get("is_closed") or pos.get("exit_fill_pending") or key in failed}
+
+
 def open_in_state(state):
     """The tickers a state file has shares or orders in."""
-    failed = state.get("failed_closes", {})
-    keys = [key for key, pos in state.get("positions", {}).items()
-            if not pos.get("is_closed") or pos.get("exit_fill_pending") or key in failed]
-    return sorted({key.split("|")[0] for key in (*keys, *state.get("orders_out", {}))})
+    return sorted({key.split("|")[0] for key in (*_positions_open(state), *state.get("orders_out", {}))})
+
+
+def money_in_state(state) -> float:
+    """What its open positions cost, and at most the entries that were out."""
+    orders = [out for key, out in state.get("orders_out", {}).items() if out.get("kind") != EXIT and key not in state.get("positions", {})]
+    return (sum(float(p.get("shares") or 0) * float(p.get("entry_stock_price") or 0) for p in _positions_open(state).values())
+            + sum(float(out.get("budget") or out.get("money") or 0) for out in orders))
 
 
 class _LatestBars:
@@ -1343,7 +1353,10 @@ class StrategyRunner:
                 self.closing.add(key)
                 pos.is_closed, pos.exit_reason = True, reason
                 pos.close_order_failed = True  # until the order says otherwise, also for a state saved meanwhile
-            options = {} if until is None else exits.after_hours_exit(now, until, self.now)
+            options = {}
+            if until is not None:
+                options = exits.after_hours_exit(now, until, self.now)
+                options["give_up"] = lambda: self.now() >= until or self.inline_orders  # also when the engine is stopped
             try:
                 with self._noted_exit(pos, after_hours=until is not None) as noted:
                     self.position_monitor._close_stock_position(pos, reason, order_options={**options, **noted})
