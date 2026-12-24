@@ -28,7 +28,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import load_config  # noqa: E402
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET, is_trading_day  # noqa: E402
 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 LOGS = ROOT / "logs"
@@ -387,6 +387,15 @@ def character_lines(config, day, bars=None):
     return lines
 
 
+def _asked(failed, alerts, ask, *args):
+    """ask(*args), or None and an alert: without the web the rest of the report still goes out."""
+    try:
+        return ask(*args)
+    except Exception as exc:  # without its text: it could have a key in it
+        alerts.append(f"{failed} ({type(exc).__name__})")
+        return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mock", action="store_true", help="the files of the engine with mock fills")
@@ -443,7 +452,7 @@ def main(argv=None):
     todays = float(daily.get(args.day, 0.0))
     print(f"{args.day}: {_usd(todays)} in {int(counts.get(args.day, 0))} trades")
     print("\n".join(today or ["  no trades, no signals"]))
-    lacking = missing_rules(args.day, config, decisions)
+    lacking = missing_rules(args.day, config, decisions) if is_trading_day(args.day) else []
     if lacking:
         print(f"  no decision was written for {len(lacking)} of {len(config.active_rules)} rules: {', '.join(lacking)}")
     total = float(daily.sum())
@@ -458,17 +467,21 @@ def main(argv=None):
             print(f"\n{title}:")
             print("\n".join(lines))
     if args.character:
-        print("\nTickers:")
-        print("\n".join(character_lines(config, args.day)))
-    if args.recompute:
-        found = recompute(config, args.recompute, trades, decisions)
-        print(f"\n{args.recompute} recomputed on Alpaca's bars:")
-        print("\n".join("  " + line for line in found or ["  the same"]))
+        lines = _asked("no daily bars", alerts, character_lines, config, args.day)
+        if lines is not None:
+            print("\nTickers:")
+            print("\n".join(lines))
+    if args.recompute and is_trading_day(args.recompute):
+        found = _asked("the day could not be recomputed", alerts, recompute, config, args.recompute, trades, decisions)
+        if found is not None:
+            print(f"\n{args.recompute} recomputed on Alpaca's bars:")
+            print("\n".join("  " + line for line in found or ["the same"]))
     if args.broker:
-        line = broker_line(config, args.day, todays)
-        print(f"\n{line}")
-        if "DIFFERENT" in line or "FLAT" in line:
-            alerts.append(line)
+        line = _asked("no answer from the broker", alerts, broker_line, config, args.day, todays)
+        if line is not None:
+            print(f"\n{line}")
+            if "DIFFERENT" in line or "FLAT" in line:
+                alerts.append(line)
     if alerts:
         print("\n!! " + "\n!! ".join(alerts))
     if args.notify or is_new:

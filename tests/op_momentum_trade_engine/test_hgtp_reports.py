@@ -278,6 +278,22 @@ def test_a_day_without_files(report):
     assert "no trades, no signals" in got.text and "Stop rule: not fired" in got.text and "+$0 in 0 trades" in got.sent[0]
 
 
+def test_the_report_goes_out_without_the_web(report, tmp_path, monkeypatch):
+    def fail(*args):
+        raise OSError("a key")
+    monkeypatch.setattr(hgtp_report, "recompute", fail)
+    monkeypatch.setattr(hgtp_report, "character_lines", fail)
+    _trades(tmp_path, DAY, *_round_trip("BE", "gap_fade", -8000.0))
+    got = report("--enforce", "--recompute", str(DAY), "--character")
+    assert "could not be recomputed (OSError)" in got.sent[0] and "STOP RULE" in got.sent[0] and "a key" not in got.text
+
+
+def test_a_holiday(report, monkeypatch):
+    monkeypatch.setattr(hgtp_report, "recompute", lambda *args: 1 / 0)
+    got = report("--recompute", "2026-12-25", day=date(2026, 12, 25)).text
+    assert "recomputed" not in got and "no decision was written" not in got
+
+
 def test_a_review_needs_words_and_mock_has_no_broker(report):
     for flags in (["--reviewed", " "], ["--broker"]):
         with pytest.raises(SystemExit):
