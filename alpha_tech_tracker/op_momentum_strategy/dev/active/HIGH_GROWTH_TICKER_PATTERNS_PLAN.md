@@ -25,7 +25,7 @@ harness with a simulated broker, and a monitoring report.
    (additions to open positions: sizing, config, replay), H4 (interface and shared runner), H5 (the strategy), H6a
    (named accounts, asset flags, extended-hours orders), H6b (orders, exits, checks), H7 (command line, start-up checks)
    and H8 (reports, stop rule, heartbeat) are built on the branch `hgtp-additions`, with the guide
-   (H10, `guides/HGTP_ENGINE_GUIDE.md`). Next: "Rollout", step a.
+   (H10, `guides/HGTP_ENGINE_GUIDE.md`). Next: "Rollout", step c.
    Closing-auction orders are postponed: Alpaca has to approve them first. Until then the timed exit is the way out in
    paper and live.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
@@ -887,18 +887,26 @@ are fresh, and alerts if not. On 2026-12-15 the wave monitor never started, and 
 ## Rollout (crontab / account changes each confirmed with the user)
 
 **Status (2026-12-24):** the code is done except the closing-auction exit. The order fixes (H0 and the branch `hgtp-next`) are
-merged into `open_market_momentum_stategy` and wait for the user's push. The strategy itself is on `hgtp-additions`.
+merged into `open_market_momentum_stategy` and pushed on 12-24. The strategy itself is on `hgtp-additions`.
 
 | Step | Who | When |
 |---|---|---|
-| a. Push the order fixes | user | before the 03:30 ET pull on Mon 2026-12-28 |
+| a. ✅ Push the order fixes | user | done 2026-12-24 |
 | b. Check that session, the first live one on the new order code: all three engines, from the logs | agent | Mon 2026-12-28, after the open and after the close |
-| c. Merge `hgtp-additions` and run all checks again: test suite, ledgers, wave harness, both opening-range engines ("How to run the checks") | agent; the user pushes | after a clean step b |
-| d. Stage 1 below, mock on EC2 | agent, with the user's OK for the crontab and the broadcaster's tickers | about 2 weeks |
+| c. Stage 1 below, mock on EC2, from a checkout of its own (next paragraph) | the user pushes the branch `hgtp-additions` and OKs the changes on the node; the agent sets it up | from Mon 2026-12-28, about 2 weeks |
+| d. Merge `hgtp-additions` into the live branch and run all checks again: test suite, ledgers, wave harness, both opening-range engines ("How to run the checks") | agent; the user pushes | after a clean step b, before paper |
 | e. Stage 2, paper | the user creates the paper account and adds its keys to `accounts.json` | 4–6 weeks |
 | f. Stages 3 and 4, live | the user decides at each one | after paper |
 
-Before step c the user's own uncommitted change to `op_momentum_strategy/CLAUDE.md` has to be committed: the branch edits that
+**The mock engine runs from its own checkout,** `~/alpha_tech_tracker_hgtp` on the branch `hgtp-additions`, so the live
+engines never load the new code. Shared with them: the machine and the broadcaster, which needs six more tickers (QBTS, RGTI,
+ASTS, BE, ALAB, CRWD).
+
+**Memory is the limit on that machine** (905 MB; about 50 MB free during the session of 12-24, the rest in swap). Loading the
+history took 600 MB at once and takes 160 MB since 2026-12-24 (one ticker at a time), at 04:00 ET. A larger machine (2 GB) is
+the safe way; without it watch the free memory and the live engines' logs on the first days.
+
+Before step d the user's own uncommitted change to `op_momentum_strategy/CLAUDE.md` has to be committed: the branch edits that
 file too, and git refuses the merge otherwise.
 
 **To fix before paper (stage 2):** an order request to Alpaca has no time limit. One that hangs holds up that ticker's later
@@ -949,8 +957,9 @@ orders, its exit included. It is shared code, so the fix also reaches the live s
 
 ## Still open (for the user)
 
-1. **The push of the order fixes** (step a), which changes the order code of all three engines.
-2. **OK for the mock run on EC2** (step d): the crontab lines are proposed in `guides/HGTP_ENGINE_GUIDE.md`.
+1. **Push the branch `hgtp-additions`** and OK the changes on the node (step c): the checkout, the crontab lines proposed in
+   `guides/HGTP_ENGINE_GUIDE.md`, the broadcaster's six tickers.
+2. **A larger machine** for the node, before or soon after that.
 3. **The paper account** (step e).
 4. **Two questions to Alpaca's support,** needed before the live stages, not for mock or paper: is a sub-account possible, since
    it gives one live account per person and the stock engine uses the user's ("Accounts")? And are closing-auction orders
