@@ -69,3 +69,16 @@ after the first run, when so many exits turned out to have no print.
 list changes daily). Of the 34 liquid stocks and funds that traded 10%+ lower on
 2026-12-22, and so were restricted on the 23rd, 19 were marked shortable and easy to borrow (RGTI and ALAB among
 them); the other 15 were leveraged or inverse funds, never shortable there. The check on our own bars is needed.
+
+## 3. Recommendation for the book (2026-12-24)
+
+- **Run it as checked in:** 12 rules, 3 slots, no crash pause, no puts, restricted shorts skipped. Without either idea the
+  only brakes are the size of the capital and the stop rule (25% of the capital below the peak, or below zero after 250
+  trades).
+- **Expect about +0.4% a trade,** the 2020–23 average, not 2026's. The tickers were chosen knowing 2025 and 2026.
+- **Mock, then paper, then 1 share an order, then $10,000.** Real costs decide: the backtest charges 15 bps a round trip,
+  and 10 bps more would take a quarter of the expected edge.
+- **Doubling the third trade stays off the live account at first.** It made +$42k of extra backtest P&L, but only +$9k of that
+  before 2025, and three positions falling 20% on one day would cost 40% of the capital instead of 20%.
+
+How to run it: `guides/HGTP_ENGINE_GUIDE.md`.

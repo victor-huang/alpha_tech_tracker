@@ -24,7 +24,8 @@ harness with a simulated broker, and a monitoring report.
    failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). H3b
    (additions to open positions: sizing, config, replay), H4 (interface and shared runner), H5 (the strategy), H6a
    (named accounts, asset flags, extended-hours orders), H6b (orders, exits, checks), H7 (command line, start-up checks)
-   and H8 (reports, stop rule, heartbeat) are built on the branch `hgtp-additions`. Next: H10.
+   and H8 (reports, stop rule, heartbeat) are built on the branch `hgtp-additions`, with the guide
+   (H10, `guides/HGTP_ENGINE_GUIDE.md`). Next: the rollout, stage 1.
    Closing-auction orders are postponed: Alpaca has to approve them first. Until then the timed exit is the way out in
    paper and live.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
@@ -807,7 +808,7 @@ R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, i
 | H7 | ✅ **Built 2026-12-24.** **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |
 | H8 | ✅ **Built 2026-12-24.** **Reports:** the P&L of each addition apart, `hgtp_report.py` with the whole-book stop rule, `hgtp_evaluate.py`, decision log, heartbeat check, Telegram summary | none | report on H3's live-settings ledger gives the thresholds under "Monitoring"; a made-up losing record sets the pause flag |
 | H9 | ~~**Crash pause:** only the mechanisms that passed R1~~ none passed, nothing to build | none until enabled | replay with it off = unchanged |
-| H10 | **Docs:** `guides/HGTP_ENGINE_GUIDE.md`, rows in `op_momentum_strategy/CLAUDE.md`, a recommendation in the findings doc | none | — |
+| H10 | ✅ **Built 2026-12-24.** **Docs:** `guides/HGTP_ENGINE_GUIDE.md`, rows in `op_momentum_strategy/CLAUDE.md`, a recommendation in the findings doc | none | — |
 
 **Later, each after its research and with its own go-ahead:** puts (R3), the QQQ overnight strategy, weighted slots (R5),
 leverage (R4).
