@@ -78,7 +78,8 @@ them); the other 15 were leveraged or inverse funds, never shortable there. The 
 - **Expect about +0.4% a trade,** the 2020–23 average, not 2026's. The tickers were chosen knowing 2025 and 2026.
 - **Mock, then paper, then 1 share an order, then $10,000.** Real costs decide: the backtest charges 15 bps a round trip,
   and 10 bps more would take a quarter of the expected edge.
-- **Doubling the third trade stays off the live account at first.** It made +$42k of extra backtest P&L, but only +$9k of that
+- **Doubling on three-trade days stays off the live account at first.** It doubles every position opened together with the
+  third trade, sometimes all three. It made +$42k of extra backtest P&L, but only +$9k of that
   before 2025, and three positions falling 20% on one day would cost 40% of the capital instead of 20%.
 
 How to run it: `guides/HGTP_ENGINE_GUIDE.md`.

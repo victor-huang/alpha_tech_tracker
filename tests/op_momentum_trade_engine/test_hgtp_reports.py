@@ -20,7 +20,7 @@ from alpha_tech_tracker.op_momentum_strategy.strategies.base import FILLED
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import DOWN, UP
 from alpha_tech_tracker.op_momentum_strategy.strategies.runner import TRADE_COLUMNS
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET
-from tests.op_momentum_trade_engine.test_hgtp_strategy import FADE, FOLLOW, IDLE, Day, _config, _ctx, _rule
+from tests.op_momentum_trade_engine.test_hgtp_strategy import FADE, FOLLOW, HALF_DAY, IDLE, Day, _config, _ctx, _rule
 
 DAY = date(2026, 12, 1)
 CONFIG = load_config(hgtp_replay.CONFIG)
@@ -122,6 +122,15 @@ def test_every_rule_of_the_entry_time_gets_a_row(monkeypatch):
     assert got == {"AAA:gap_fade": "taken", "BBB:gap_fade": "no signal", "CCC:gap_fade": "not traded: too few bars",
                    "DDD:gap_fade": "no bar"}
     assert next(r for r in rows if r["name"] == "BBB:gap_fade")["distance"] == pytest.approx(-0.4)
+
+
+def test_a_half_day_has_its_rows_too(monkeypatch):
+    """Else the report would say that the engine decided nothing."""
+    rows = []
+    day = Day(monkeypatch, _rule("AAA", FADE), day=HALF_DAY, contexts={"AAA": _ctx("AAA", tradable=False, skip_reason="early close")})
+    day.strategy.journal = rows.append
+    day.bar("AAA", "09:30", 106).tick("09:35:31")
+    assert [r["outcome"] for r in rows] == ["not traded: early close"] and not day.strategy.trades
 
 
 def test_an_addition_gets_a_row(monkeypatch):

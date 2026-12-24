@@ -21,7 +21,7 @@ live account. The closing-auction exit isn't built (Alpaca has to allow those or
 | 15:58:30 | Whatever is still open gets another market order |
 | until 16:15 | Whatever the close left over: extended-hours limit orders, and an alert |
 
-On a half-day the closing times are three hours earlier.
+**No trades on half-days.** The engine runs and still sells what an earlier session left open.
 
 **Skipped, with an alert or a line in the log:** a short under the short-sale restriction (down 10% from the prior close
 today or yesterday), a prior close below $10, an open more than 45% away from the prior close (a split?), a stock that is
@@ -94,14 +94,15 @@ Positions of an earlier session are sold at the open. An entry time that passed 
 | Setting | Meaning |
 |---|---|
 | `account`, `capital`, `slots` | $ a trade = capital / slots, whole shares |
-| `rules` | `ticker`, `rule`, `entry`, `side`, `stage` (`up` / `down` = the moving-average stage it needs), `params`, `stop_adr` (stop in average daily ranges; null = none), `rank`, `mode` |
+| `rules` | `ticker`, `rule`, `entry`, `side`, `stage` (the moving-average stage it needs: `up`, `down` or `all`), `params`, `stop_adr` (stop in average daily ranges; null = none), `rank`, `mode` |
 | `mode` | `live`, `shadow` (logged, never traded) or `off`; for additions too |
 | `additions` | `source` `idle` (slots nobody used today) or `backup` (`backup_capital` on top of the capital); `when`; `share` or `multiple`; `into` `all_open` or `just_opened` |
 | `max_position` | the most one position may hold, in slots |
-| `exit.mode` | `timed`, or `escalate` (all within a minute) |
+| `exit.mode` | `timed`; `moc` (closing auction) is refused until it is built |
 
-As checked in: on two-trade days the third slot's money is split over the two; the third trade of the day (until 10:00) is
-doubled from backup money. **For the live account set both `third_trade` additions to `shadow`** until you have decided
+As checked in: on two-trade days the third slot's money is split over the two; when the third trade
+comes by 10:00, **every position opened at that same entry time is doubled** from backup money. That can be one, two or all
+three: then $60,000 is in the market on $30,000 of capital, and a 20% fall in all three costs 40% of the capital. **For the live account set both `third_trade` additions to `shadow`** until you have decided
 otherwise. The changes take effect at the next start.
 
 ## Pause and review
@@ -171,7 +172,8 @@ Times in ET, after the 03:30 pull and the broadcaster's restart. Mock first:
 30 16 * * 1-5     cd $REPO && PYTHONPATH=$REPO $PY alpha_tech_tracker/op_momentum_strategy/analysis_scripts/hgtp_report.py --mock --enforce --notify --recompute $(date +\%F)
 ```
 
-For paper: without `--mock-trade-execution` and `--mock`, and `--broker` in the last line. Give each line a log file (`>> ... 2>&1`).
+For paper: without `--mock-trade-execution` and `--mock`, **without `--no-notify`** (it silences every alert, `CLOSE FAILED`
+too), and `--broker` in the last line. Give each line a log file (`>> ... 2>&1`).
 
 ## Stages
 
