@@ -78,7 +78,10 @@ class OrderSender:
     left unresolved; it is looked up before anything is sent. adopted: the last order returned was found at the broker,
     so it can be an earlier one of another type or size, and can have ended already."""
 
-    def __init__(self, client: ExecutionClient, ticker: str, order_action: str, asks: int, client_order_id: str = None):
+    def __init__(self, client: ExecutionClient, ticker: str, order_action: str, asks: int, client_order_id: str = None,
+                 note_id=None):
+        """note_id(client_order_id) is called before each order goes out; when it raises, the order isn't sent."""
+        self._note_id = note_id
         self._client = client
         self._label = f"{order_action} {ticker}"
         self._asks = asks
@@ -97,6 +100,8 @@ class OrderSender:
                 return self._carry_on(found)
             if found is not None:
                 self._next_id()
+        if self._note_id is not None:
+            self._note_id(self._id)
         try:
             placed = self._client.place_stock_order(client_order_id=self._id, **order)
         except Exception as exc:

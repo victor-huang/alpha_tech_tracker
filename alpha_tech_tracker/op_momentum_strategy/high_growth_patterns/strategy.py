@@ -15,7 +15,7 @@ from ..strategies.checks import entry_refusal
 from ..strategies.daily_context import daily_bars, day_context
 from ..wave_strategy.intents import BAR_CLOSE, ENTER, EXIT, INFO, MOC, SKIP, SYSTEM, Intent
 from ..wave_strategy.intents import STOP as STOP_ORDER
-from ..wave_strategy.session import ET, MARKET_OPEN
+from ..wave_strategy.session import BAR_MINUTES, ET, MARKET_OPEN
 from .book import SHADOW, DailyBook, Decision
 from .config import BookConfig
 from .ranks import FixedRanks
@@ -55,7 +55,7 @@ class HighGrowthTickerPatternsStrategy:
 
     def on_bar(self, ticker, bar):
         self._check_stop(ticker)
-        self._decide_due()
+        self._decide_due(bar["time"])
 
     def on_time(self, now):
         self._decide_due()
@@ -113,12 +113,15 @@ class HighGrowthTickerPatternsStrategy:
 
     # --- entries ----------------------------------------------------------------
 
-    def _decide_due(self):
-        """The entry times in order: a later one waits for the one before it."""
+    def _decide_due(self, bar_time=None):
+        """The entry times in order: a later one waits for the one before it. bar_time: of the bar that has just come. After a
+        start during the session the day's bars come one after the other: an entry time waits for its own."""
         for entry in self.entry_times:
             if entry in self.decided:
                 continue
             now, ends = self.context.now(), self._at(entry)
+            if bar_time is not None and bar_time < ends - timedelta(minutes=BAR_MINUTES):
+                return
             rules = [r for r in self.config.active_rules if r.entry == entry and can_fire(r, self.day[r.ticker])]
             missing = self._missing(rules)
             if now < ends or (missing and now < ends + BAR_WAIT):
@@ -159,6 +162,7 @@ class HighGrowthTickerPatternsStrategy:
         ticker, today = signal.ticker, self._today(signal.ticker)
         refusal = entry_refusal(signal.side, self.day[ticker], today["open"].iloc[0], today["low"].min())
         if refusal is not None:
+            self._say(SYSTEM, f"NOT TRADED {self._words(signal)} | {refusal}", ticker)
             return refusal
         trade = PatternTrade(ticker, signal.spec.rule, signal.side, self._at(signal.spec.decision_bar),
                              signal.entry_price, signal.stop)
@@ -184,16 +188,22 @@ class HighGrowthTickerPatternsStrategy:
                 return
 
     def _close(self, ticker):
-        today = self._today(ticker)
-        self.trades[ticker].close_at(today.index[-1], float(today["close"].iloc[-1]))
+        self.trades[ticker].close_at(*self._latest(ticker))
         self._exit(ticker)
+
+    def _latest(self, ticker):
+        """(time, price) of the last bar; without one today, of the entry."""
+        today, trade = self._today(ticker), self.trades[ticker]
+        if today.empty:
+            return trade.entry_time, trade.entry_price
+        return today.index[-1], float(today["close"].iloc[-1])
 
     def _exit(self, ticker):
         """The exit of a trade that is over, at the latest price."""
         trade = self.trades[ticker]
         self.status[ticker] = CLOSING
         self._send(EXIT, trade, "SELL" if trade.side == LONG else "COVER",
-                   STOP_ORDER if trade.exit_reason == "stop" else MOC, float(self._today(ticker)["close"].iloc[-1]),
+                   STOP_ORDER if trade.exit_reason == "stop" else MOC, self._latest(ticker)[1],
                    f"{ticker} | {trade.rule} | {trade.exit_reason}")
 
     # --- helpers --------------------------------------------------------------------

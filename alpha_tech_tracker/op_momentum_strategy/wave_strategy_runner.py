@@ -321,22 +321,6 @@ class WaveStrategyRunner(StrategyRunner):
             if sleeve:
                 self._notify_sleeve_sale(pos)
 
-    def _sync_overnight_shares(self, pos):
-        try:
-            held = self.client.get_open_positions()
-        except Exception:
-            logger.warning("WAVE could not read the broker's positions before selling %s", pos.ticker, exc_info=True)
-            return
-        if not isinstance(held, dict) or pos.ticker not in held:
-            return
-        qty = int(abs(float(held[pos.ticker].get("qty") or 0)))
-        same_ticker = [p for p in self.open_positions() if p.ticker == pos.ticker]
-        if qty and qty != pos.shares and len(same_ticker) == 1:
-            self._system_alert(f"SHARES CHANGED overnight {pos.ticker}: {pos.shares} -> {qty} at the broker "
-                               f"(split?); selling {qty}")
-            pos.entry_stock_price = pos.entry_stock_price * pos.shares / qty
-            pos.shares = qty
-
     # --- QQQ sleeve --------------------------------------------------------
 
     def _with_sleeve_ticker(self, setups_by_ticker, short_tickers, state_file):

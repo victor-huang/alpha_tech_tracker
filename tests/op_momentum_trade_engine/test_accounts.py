@@ -63,6 +63,8 @@ class TestLoadAccount:
     @pytest.mark.parametrize("change,message", [
         ({"api_key": ""}, "not filled in.*api_key"), ({"secret_key": "..."}, "not filled in.*secret_key"),
         ({"account_number": 77}, "not a text: account_number"), ({"live": "false"}, "live has to be true or false"),
+        ({"api_key": "paper-key "}, "space or line break in: api_key"),
+        ({"secret_key": "paper-\nsecret"}, "space or line break in: secret_key"),
         ({"live": 0}, "live has to be true or false"), ({"broker": "etrade"}, "only alpaca"),
         ({"apikey": "x"}, "missing or unknown: apikey")])
     def test_a_wrong_section(self, file, change, message):
@@ -126,10 +128,16 @@ class TestClient:
         with pytest.raises(AccountError, match="its keys belong to another account"):
             account_client(load_account("paper"))
 
-    def test_a_broker_that_doesn_t_answer(self, file, mocker):
-        mocker.patch(CLIENT).return_value.get_accounts.side_effect = ConnectionError("down")
-        with pytest.raises(AccountError, match="did not say which account it is .ConnectionError: down"):
+    @pytest.mark.parametrize("code,said", [(None, "ConnectionError"), (401, "ConnectionError 401")])
+    def test_a_broker_that_doesn_t_answer(self, file, mocker, code, said):
+        """An error of the HTTP library can have the request's headers, with the keys, in its text."""
+        error = ConnectionError("Invalid header value b'paper-secret'")
+        if code:
+            error.status_code = code
+        mocker.patch(CLIENT).return_value.get_accounts.side_effect = error
+        with pytest.raises(AccountError, match=f"did not say which account it is .{said}.$") as raised:
             account_client(load_account("paper"))
+        assert raised.value.__cause__ is None and raised.value.__suppress_context__
 
 
 class TestEngine:

@@ -47,6 +47,9 @@ def load_account(name: str, path=None) -> Account:
     empty = [key for key in _TEXTS if not isinstance(section[key], str) or not section[key].strip(". ")]
     if empty:
         raise AccountError(f"account {name}: not filled in, or not a text: {', '.join(empty)}")
+    spaced = [key for key in _TEXTS if section[key].split() != [section[key]]]
+    if spaced:  # such a key would come back in the text of the error that sending it raises
+        raise AccountError(f"account {name}: a space or line break in: {', '.join(spaced)}")
     if type(section["live"]) is not bool:
         raise AccountError(f"account {name}: live has to be true or false")
     if section["broker"] not in BROKERS:
@@ -71,12 +74,19 @@ def account_client(account: Account, sip_quote_client=None):
                              sip_quote_client=sip_quote_client)
     try:
         number = client.get_accounts()["account_id"]
-    except Exception as exc:
+    except Exception as exc:  # without its text and without the exception itself: they can hold the request's headers
         raise AccountError(f"account {account.name}: the broker did not say which account it is "
-                           f"({type(exc).__name__}: {exc})") from exc
+                           f"({type(exc).__name__}{_status_code(exc)})") from None
     if str(number) != account.account_number:
         raise AccountError(f"account {account.name}: its keys belong to another account than its account_number")
     return client
+
+
+def _status_code(exc):
+    try:
+        return f" {int(exc.status_code)}"
+    except Exception:
+        return ""
 
 
 def _no_key_twice(pairs):

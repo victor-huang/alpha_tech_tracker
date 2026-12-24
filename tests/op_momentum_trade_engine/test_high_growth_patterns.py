@@ -288,6 +288,10 @@ def test_the_checked_in_config():
     assert SPEC["MRNA:qqq_catchup_long"].decision_bar == time(10, 25)
 
 
+def test_the_most_shares_an_order_may_have():
+    assert CONFIG.max_shares is None and parse_config({**RAW, "max_shares": 1}).max_shares == 1
+
+
 def _edited(edit):
     raw = copy.deepcopy(RAW)
     edit(raw)
@@ -299,6 +303,8 @@ def _edited(edit):
     (lambda c: c.update(slot=3), "unknown slot"),
     (lambda c: c.update(capital=0), "capital"),
     (lambda c: c.update(slots=2.5), "slots"),
+    (lambda c: c.update(max_shares=0), "max_shares"),
+    (lambda c: c.update(max_shares=1.0), "max_shares"),
     (lambda c: c.update(allocation="weighted"), "allocation"),
     (lambda c: c.update(exit={"mode": "late"}), "exit mode"),
     (lambda c: c.update(restrictions={"short_action": "put"}), "short_action"),

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, time, timedelta
 
 from alpha_tech_tracker.op_momentum_strategy import order_executor, order_submit, position_monitor
+from alpha_tech_tracker.op_momentum_strategy.strategies import broker_side
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import MARKET_OPEN, is_trading_day, session_close
 from alpha_tech_tracker.trade_api.execution_client import ExecutionClient, InsufficientFundsError, OrderRefusedError
 
@@ -45,7 +46,7 @@ class SimClock:
 @contextmanager
 def simulated(clock: SimClock, notify=lambda message: None):
     """The order code on the replay's clock, with its messages going to `notify` and to nobody else."""
-    changes = [(module, "time", clock) for module in (order_executor, order_submit, position_monitor)]
+    changes = [(module, "time", clock) for module in (order_executor, order_submit, position_monitor, broker_side)]
     changes += [(module, "_notify", notify) for module in (order_executor, order_submit, position_monitor)]
     changes.append((position_monitor, "_now_et", clock))
     before = [(module, name, getattr(module, name)) for module, name, _ in changes]

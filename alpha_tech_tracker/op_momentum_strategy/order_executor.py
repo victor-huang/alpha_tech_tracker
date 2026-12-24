@@ -786,10 +786,12 @@ def place_option_order_in_tranches(
 
 def place_stock_market_order(
     client: ExecutionClient, ticker: str, shares: int, order_action: str, client_order_id: Optional[str] = None,
+    note_id: Optional[Callable[[str], None]] = None,
 ) -> dict:
     """The end-of-day close: place_stock_order's market order without the limit orders before it, sent once more when
     the broker ends it short of the shares. An earlier limit order found under client_order_id is cancelled first."""
-    return place_stock_order(client, ticker, shares, order_action, client_order_id=client_order_id, market_only=True)
+    return place_stock_order(client, ticker, shares, order_action, client_order_id=client_order_id, note_id=note_id,
+                             market_only=True)
 
 
 def place_stock_order(
@@ -803,6 +805,7 @@ def place_stock_order(
     limit_attempts: Optional[int] = None,
     market_fallback: bool = True,
     client_order_id: Optional[str] = None,
+    note_id: Optional[Callable[[str], None]] = None,
     market_only: bool = False,
     mid_seconds: float = 2,
     touch_seconds: float = 10,
@@ -832,10 +835,13 @@ def place_stock_order(
       fails); total_filled_qty says what filled.
     client_order_id: of an earlier order for these shares that was left unresolved; it is looked up first, and carried
       on with when the broker has it.
+    note_id: told each order's client_order_id before the order goes out, so that it can be saved first; when it raises,
+      that order isn't sent.
     market_only: step 3 alone, see place_stock_market_order.
     mid_seconds, touch_seconds: how long each limit order at mid, and at ask / bid, is given to fill.
     mid_spread_limit: a buy skips step 1 when the spread is more than this part of the mid (0.01 = 1%), instead of $0.50.
-    extended_hours: limit orders that also fill outside the regular session; only with market_fallback=False.
+    extended_hours: limit orders that also fill outside the regular session; only with market_fallback=False. A wide spread
+      is normal then: the orders follow the bid (ask) all the same, up to 5% away from signal_price.
     give_up: asked before every order and while a limit order waits; True cancels it, waits until it has ended and
       returns what has filled, without another order. It doesn't stop a market order that is out.
     A lost answer never leads to a second order: the broker is asked for the order first (order_submit). Raises
@@ -854,7 +860,7 @@ def place_stock_order(
 
     side = "BUY" if is_buy else "SELL"
     asks = EXIT_ASKS if is_exit else ENTRY_ASKS
-    sender = OrderSender(client, ticker, order_action, asks, client_order_id)
+    sender = OrderSender(client, ticker, order_action, asks, client_order_id, note_id)
 
     _STALE_SPREAD_THRESHOLD = _D("0.03")
 
@@ -870,6 +876,11 @@ def place_stock_order(
             raise ValueError(f"bid=0 for {ticker} — cannot compute limit price for sell")
         mid = (bid + ask) / _D("2")
         spread_pct = (ask - bid) / mid
+        if spread_pct > _STALE_SPREAD_THRESHOLD and extended_hours:
+            if signal_price is not None:
+                anchor = _D(str(signal_price))
+                bid, ask = max(bid, anchor * _D("0.95")), min(ask, anchor * _D("1.05"))
+            return bid, ask, mid
         if spread_pct > _STALE_SPREAD_THRESHOLD:
             if signal_price is None:
                 raise ValueError(

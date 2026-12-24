@@ -653,6 +653,8 @@ class PositionMonitor:
 
         return fired
 
+    positions_are_signed = False  # whether get_open_positions gives a short's shares as a negative number
+
     def _close_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None, order_options=None):
         pos.is_closed = True
         pos.exit_reason = reason
@@ -671,7 +673,7 @@ class PositionMonitor:
     def _close_stock_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None,
                               order_options=None):
         """order_options: extra place_stock_order arguments (limit_attempts, market_fallback) for the escalated
-        close; the end-of-day close stays one market order."""
+        close; the end-of-day close stays one market order and takes only note_id."""
         logger.info(
             "EXIT %s %s reason=%s shares=%d",
             pos.ticker,
@@ -711,6 +713,9 @@ class PositionMonitor:
             try:
                 open_positions = self._client.get_open_positions()
                 broker_entry = open_positions.get(pos.ticker)
+                if (self.positions_are_signed and broker_entry is not None
+                        and broker_entry["qty"] * (-1 if pos.signal == "BEARISH" else 1) < 0):
+                    broker_entry = None  # sold by hand past zero: nothing of this position is left
                 if broker_entry is None:
                     logger.warning(
                         "PRE-CLOSE SYNC %s [stock]: not found at broker — checking entry order status",
@@ -827,6 +832,7 @@ class PositionMonitor:
                     pos.shares,
                     close_order_action,
                     client_order_id=pos.unresolved_order_id,
+                    **{k: v for k, v in (order_options or {}).items() if k == "note_id"},
                 )
             else:
                 logger.info(

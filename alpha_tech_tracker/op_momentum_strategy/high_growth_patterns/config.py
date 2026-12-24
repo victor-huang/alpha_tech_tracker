@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import time
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 from ..strategies.additions import BACKUP, IDLE, INTO, JUST_OPENED, SOURCES, AdditionRule
 from ..wave_strategy.session import BAR_MINUTES, MARKET_OPEN
@@ -21,7 +21,7 @@ LAST_ENTRY = time(15, 40)
 SHARES = {"range_share"}  # params that are a part of something, 1 at most
 _TICKER = re.compile(r"[A-Z]+(\.[A-Z]+)?")
 _BOOK_KEYS = {"account", "capital", "slots", "allocation", "exit", "restrictions", "reference_tickers", "rules",
-              "backup_capital", "max_position", "additions"}
+              "backup_capital", "max_position", "additions", "max_shares"}
 _RULE_KEYS = {"ticker", "rule", "entry", "side", "stage", "params", "stop_adr", "rank", "mode"}
 _ADDITION_KEYS = {"name", "source", "when", "into", "mode"}
 _WHEN_KEYS = {"trades", "no_more_entries", "latest"}
@@ -45,6 +45,7 @@ class BookConfig:
     backup_capital: float = 0.0  # money on top of the capital, for additions to open positions only
     max_position: float = 2.0  # one position with its additions, in slots
     additions: Tuple[AdditionRule, ...] = ()
+    max_shares: Optional[int] = None  # the most one order may have, for a first test with real money
 
     @property
     def active_rules(self) -> Tuple[RuleSpec, ...]:
@@ -74,6 +75,9 @@ def parse_config(raw: dict) -> BookConfig:
         raise ConfigError(f"capital has to be a positive number, not {raw['capital']!r}")
     if type(raw["slots"]) is not int or raw["slots"] < 1:
         raise ConfigError(f"slots has to be a whole number from 1, not {raw['slots']!r}")
+    most = raw.get("max_shares")
+    if most is not None and (type(most) is not int or most < 1):
+        raise ConfigError(f"max_shares has to be a whole number from 1, not {most!r}")
     config = BookConfig(
         account=raw["account"], capital=raw["capital"], slots=raw["slots"],
         allocation=_one_of("allocation", raw.get("allocation", "even"), ALLOCATIONS),
@@ -83,7 +87,7 @@ def parse_config(raw: dict) -> BookConfig:
                                                                                 raw.get("reference_tickers", []))),
         rules=tuple(_parse_rule(r) for r in _list("rules", raw["rules"])),
         backup_capital=raw.get("backup_capital", 0.0), max_position=raw.get("max_position", 2.0),
-        additions=tuple(_parse_addition(a) for a in _list("additions", raw.get("additions", []))))
+        additions=tuple(_parse_addition(a) for a in _list("additions", raw.get("additions", []))), max_shares=most)
     _check_rules(config)
     _check_additions(config)
     return config

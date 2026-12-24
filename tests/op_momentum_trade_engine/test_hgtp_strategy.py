@@ -180,6 +180,21 @@ class TestEntryTimes:
         d.bar("AA", "09:55", 93)
         assert d.orders() == [("SHORT", "AA", "bar_close", 93.0)]
 
+    def test_an_engine_started_within_the_half_minute_trades_what_the_day_s_bars_say(self, day):
+        """They come one after the other then, and the broker's answers may have taken the rest of the half minute."""
+        d = day(_rule("AA", FOLLOW), now="10:00:25")
+        d.clock = _at("10:00:45")
+        d.bar("AA", "09:30", 102, open_=102)
+        assert d.strategy.decided == set() and not d.of(SKIP, SYSTEM)
+        d.bar("AA", "09:55", 104)
+        assert d.orders() == [("BUY", "AA", "bar_close", 104.0)]
+
+    def test_signals_missed_before_a_late_start_are_counted(self, day):
+        d = day(_rule("AA", FOLLOW), now="10:20")
+        for start, price in (("09:30", 102), ("09:35", 102), ("09:55", 104)):
+            d.bar("AA", start, price)
+        assert [x.outcome for x in d.strategy.decisions] == ["missed: too late"] and not d.of(SKIP, SYSTEM)[1:]
+
     def test_a_shadow_rule_is_only_reported(self, day):
         d = day(_rule("AA", FADE, mode="shadow"), _rule("BB", FOLLOW)).bar("AA", "09:30", 94, open_=94)
         assert d.orders() == [] and "shadow rule" in d.of(INFO)[-1].message and d.strategy.trades == {}
@@ -216,6 +231,7 @@ class TestRefusedAndFailedEntries:
     def test_a_restricted_short_is_not_sent(self, day):
         d = day(_rule("AA", FADE)).bar("AA", "09:30", 107, open_=106, low=89.9)
         assert d.orders() == [] and RESTRICTED in d.of(SKIP)[0].message
+        assert [i.message for i in d.of(SYSTEM)] == [f"NOT TRADED AA | gap_fade short @ 107.00 | {RESTRICTED}"]
 
 
 class TestStops:
@@ -257,6 +273,15 @@ class TestStops:
 def test_a_fill_after_the_closing_time_is_closed_at_once(day):
     d = day(_rule("BE", FADE)).bar("BE", "09:30", 107, open_=106).tick("15:55").report(FILLED, "BE").tick("15:55:01")
     assert d.orders()[1:] == [("COVER", "BE", MOC, 107.0)]
+
+
+def test_a_position_without_bars_today_doesn_t_keep_the_others_open(day):
+    """After a restart whose history request gave nothing for one ticker."""
+    d = day(_rule("AA", FADE), _rule("BB", FADE)).bar("AA", "09:30", 94, open_=94).bar("BB", "09:30", 93, open_=94)
+    d.report(FILLED, "AA").report(FILLED, "BB")
+    d.bars["AA"] = d.bars["AA"].iloc[:0]
+    d.tick("15:55")
+    assert d.orders()[2:] == [("SELL", "AA", MOC, 94.0), ("SELL", "BB", MOC, 93.0)]
 
 
 def test_a_report_may_come_twice(day):
