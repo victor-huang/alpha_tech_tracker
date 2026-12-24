@@ -2,7 +2,11 @@
 
 The strategy gives its orders as `Intent`s (`wave_strategy/intents.py`) through `sink`, which the runner sets. An ENTER that
 is refused comes back at once as the reason (a text), None means it was sent. What becomes of a sent order comes back
-through `on_report`, after the call that sent it has returned. The runner makes one call at a time."""
+through `on_report`, after the call that sent it has returned. The runner makes one call at a time.
+
+Crashes: the runner saves state() while orders are going out, also inside sink, so note an entry before giving it to sink.
+After a restart, the bar and the report that were being handled when it stopped come again, and a second ENTER of the same
+key (ticker, setup, entry time) is refused."""
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
@@ -10,7 +14,7 @@ from typing import Callable, Mapping, Optional, Protocol, Tuple
 
 FILLED = "filled"  # an entry: `shares` can be fewer than asked for
 ENTRY_FAILED = "entry_failed"  # nothing filled
-CLOSED = "closed"
+CLOSED = "closed"  # once filled: later than the EXIT when the order takes long
 CLOSE_FAILED = "close_failed"  # the runner goes on trying; CLOSED follows when it succeeds
 REPORTS = (FILLED, ENTRY_FAILED, CLOSED, CLOSE_FAILED)
 
@@ -30,7 +34,8 @@ class Universe:
 @dataclass(frozen=True)
 class SessionContext:
     """`bars` is the runner's own: {ticker: 5-min bars by start time}, growing during the day, up to the bar of the current
-    on_bar call. At start_session it ends with the previous session."""
+    on_bar call (a bar that comes late is put in its place, before newer ones). At start_session it ends with the previous
+    session, and no orders can be given yet."""
 
     session: date
     close_time: time

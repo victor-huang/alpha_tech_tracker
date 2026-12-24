@@ -188,6 +188,10 @@ class TestEntries:
         assert place.call_args.args[1:4] == ("AMD", 20, "SELL_SHORT")
         assert runner.open_positions()[0].entry_fill_price == Decimal("100.07")
 
+    def test_a_live_fill_is_in_the_state_file_at_once(self, tmp_path, mocker):
+        runner = self._live_entry(tmp_path, mocker, {"order_id": "o1", "total_filled_qty": 5}, {"filled_avg_price": 100.0})[0]
+        assert [p["shares"] for p in json.loads(runner.state_file.read_text())["positions"].values()] == [5]
+
     def _live_entry(self, tmp_path, mocker, order, status):
         mocker.patch.object(base_runner, "place_stock_order", return_value=order)
         client = mocker.Mock()
@@ -1059,6 +1063,7 @@ class TestDriveLongSlots:
         assert second.drive_gate.on is True
         history.assert_not_called()
         assert [p.ticker for p in second.open_positions()] == ["AMD"]
+        assert list(second.slot_weights.values()) == [2]
 
     def test_a_restart_with_the_gate_off_does_not_reuse_the_saved_gate(self, tmp_path, mocker):
         first, _ = _gated_runner(tmp_path, mocker)

@@ -39,16 +39,17 @@ class TenToClose:
 
     def on_bar(self, ticker, bar):
         self.bars.append((ticker, f"{bar['time']:%H:%M}"))
-        assert self.context.bars[ticker].index[-1] == bar["time"]
+        assert bar["time"] in self.context.bars[ticker].index
         if bar["time"].time() != time(9, 55) or ticker in self._universe.read:
             return
         if self.context.now() > bar["time"] + timedelta(minutes=5, seconds=30):
             self.late.append(ticker)
             return
         self.asked.append(ticker)
+        heard = len(self.reports)
         why = self.sink(Intent(ENTER, f"BUY {ticker}", "BUY", ticker=ticker, setup="ten", price=bar["close"],
                                order=BAR_CLOSE, side=1, stop=bar["close"] * 0.9, entry_time=bar["time"]))
-        assert not any(r.ticker == ticker for r in self.reports), "a report came before the call returned"
+        assert len(self.reports) == heard, "a report came before the call returned"
         if why:
             self.refused[ticker] = why
 
@@ -222,10 +223,55 @@ def test_what_the_strategy_does_on_the_clock_is_saved(tmp_path):
     assert state["strategy"]["open"] == {} and all(p["is_closed"] for p in state["positions"].values())
 
 
-def test_late_bars_reach_the_strategy(tmp_path):
+def _late(*times, **options):
+    return _frame(times, **options).rename(columns=str.lower)
+
+
+def test_late_bars_reach_the_strategy_in_the_order_of_their_time(tmp_path):
+    engine = Engine(tmp_path, TenToClose("AAA", "BBB")).start().bar("AAA", "09:30").bar("AAA", "09:45")
+    engine.runner._merge_backfill(_at("09:35"), {"BBB": _late("09:30", "09:40"), "AAA": _late("09:30", "09:35", "09:50")})
+    assert engine.strategy.bars[2:] == [("BBB", "09:30"), ("AAA", "09:35"), ("BBB", "09:40"), ("AAA", "09:50")]
+    assert [f"{t:%H:%M}" for t in engine.runner.bars["AAA"].index] == ["09:30", "09:35", "09:45", "09:50"]
+
+
+def test_no_bars_after_an_early_close(tmp_path):
+    history = {"AAA": pd.concat([_frame(["12:55", "13:00"], day=date(2026, 11, 27)), _frame(["12:55", "13:00"], day=HALF_DAY)])}
+    engine = Engine(tmp_path, TenToClose("AAA"), now="13:10", day=HALF_DAY, history=history).start()
+    engine.runner._merge_backfill(_at("13:00", HALF_DAY), {"AAA": _late("13:05", day=HALF_DAY)})
+    assert engine.strategy.history == {"AAA": 1} and engine.strategy.bars == [("AAA", "12:55")]
+
+
+def _entry(ticker="AAA", side=1, at="09:55", price=100.0):
+    return Intent(ENTER, f"ENTER {ticker}", "BUY" if side == 1 else "SHORT", ticker=ticker, setup="ten", price=price,
+                  side=side, entry_time=at and _at(at))
+
+
+@pytest.mark.parametrize("wrong", [dict(side=None), dict(side=0), dict(at=None)])
+def test_an_entry_without_side_or_time_is_an_error(tmp_path, wrong):
     engine = Engine(tmp_path, TenToClose("AAA")).start().bar("AAA", "09:30")
-    engine.runner._merge_backfill(_at("09:35"), {"AAA": _frame(["09:35"]).rename(columns=str.lower)})
-    assert engine.strategy.bars == [("AAA", "09:30"), ("AAA", "09:35")]
+    with pytest.raises(ValueError, match="needs a side"):
+        engine.runner._on_intent(_entry(**wrong))
+
+
+def test_an_entry_is_sent_once_and_only_while_the_market_is_open(tmp_path):
+    engine = Engine(tmp_path, TenToClose("AAA", "BBB")).start()
+    send = engine.runner._on_intent
+    assert send(_entry()) == "the market is closed"
+    engine.tick("10:00")
+    assert send(_entry()) is None
+    assert send(_entry()) == "this entry was already sent"
+    engine.clock = _at("16:00")
+    assert send(_entry("BBB")) == "the market is closed"
+    engine.clock = _at("15:59")
+    engine.runner.finish()
+    assert send(_entry("BBB")) == "the market is closed"
+
+
+def test_a_position_that_stays_open_is_not_closed_at_the_end(tmp_path, mocker):
+    engine = Engine(tmp_path, TenToClose("AAA", "BBB")).start().bar("AAA", "09:55").bar("BBB", "09:55")
+    mocker.patch.object(engine.runner, "_stays_open", side_effect=lambda key, pos: pos.ticker == "BBB")
+    engine.runner.finish()
+    assert [p.ticker for p in engine.runner.open_positions()] == ["BBB"]
 
 
 class TestLive:
@@ -245,7 +291,7 @@ class TestLive:
         assert (report.kind, report.unconfirmed) == ("entry_failed", unconfirmed)
         assert engine.strategy.refused == {} and engine.runner._slots_in_use() == 0
 
-    def test_a_slow_order_does_not_hold_up_the_others_and_keeps_its_slot(self, tmp_path, broker):
+    def test_a_slow_order_does_not_hold_up_the_others_and_keeps_its_slot(self, tmp_path, broker, mocker):
         release = threading.Event()
 
         def place(client, ticker, shares, action, **_):
@@ -260,9 +306,15 @@ class TestLive:
             engine.bar("AAA", "09:55").bar("BBB", "09:55").bar("CCC", "09:55")
             assert engine.strategy.refused == {"CCC": "all 2 slots in use"}
         finally:
+            engine.runner.order_lanes["BBB"].submit(lambda: None).result(5)
+            before = [r.ticker for r in engine.strategy.reports]
             release.set()
-        engine.runner.drain_orders()
-        assert {r.ticker for r in engine.strategy.reports} == {"AAA", "BBB"}
+        engine.clock = _at("16:05")
+        mocker.patch.object(engine.runner.position_monitor, "_close_stock_position")
+        engine.runner.finish()  # waits for the order that is still out, then closes both
+        assert before == ["BBB"]
+        assert sorted((r.kind, r.ticker) for r in engine.strategy.reports) == [
+            ("closed", "AAA"), ("closed", "BBB"), ("filled", "AAA"), ("filled", "BBB")]
 
     def test_a_close_that_fails_and_then_works(self, tmp_path, broker, mocker):
         engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().bar("AAA", "09:55")
@@ -275,6 +327,7 @@ class TestLive:
         mocker.patch.object(engine.runner.position_monitor, "_close_stock_position", side_effect=close)
         engine.clock = _at("10:05")
         engine.strategy._sell("AAA", STOP)
+        assert engine.runner._slots_in_use() == 1, "the broker still holds it"
         engine.bar("AAA", "10:05")
         assert [r.kind for r in engine.strategy.reports] == ["filled", "close_failed", "closed"]
 
@@ -284,11 +337,117 @@ class TestLive:
         note, = [n for n in engine.notes if "NOT FLAT" in n]
         assert "AAA +7" in note and "QQQ" not in note
 
+    def test_a_slot_stays_taken_while_its_close_is_out(self, tmp_path, broker, mocker):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker, parallel_orders=True).start()
+        engine.bar("AAA", "09:55").runner.drain_orders()
+        started, release = threading.Event(), threading.Event()
+        mocker.patch.object(engine.runner.position_monitor, "_close_stock_position",
+                            side_effect=lambda *a, **k: (started.set(), release.wait(5)))
+        engine.strategy._sell("AAA", STOP)
+        assert started.wait(5)
+        during = engine.runner._slots_in_use()
+        release.set()
+        engine.runner.drain_orders()
+        assert (during, engine.runner._slots_in_use()) == (1, 0)
+
+    def test_a_short_entry(self, tmp_path, broker):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().tick("10:00")
+        assert engine.runner._on_intent(_entry(side=-1)) is None
+        assert broker.place.call_args[0][3] == "SELL_SHORT"
+        assert [p.signal for p in engine.runner.open_positions()] == ["BEARISH"]
+
+    @pytest.mark.parametrize("outcome,then", [
+        (runner_module.EXIT_FILLED, ("closed", 99.0)), (runner_module.EXIT_UNFILLED, ("close_failed", None))])
+    def test_an_exit_that_works_on_is_reported_when_it_is_over(self, tmp_path, broker, mocker, outcome, then):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().bar("AAA", "09:55")
+        monitor = engine.runner.position_monitor
+
+        def settle(pos):
+            pos.exit_fill_pending, pos.exit_fill_price = False, Decimal("99")
+            pos.close_order_failed = outcome == runner_module.EXIT_UNFILLED
+            return outcome
+
+        mocker.patch.object(monitor, "_close_stock_position", side_effect=lambda pos, *a, **k: setattr(
+            pos, "exit_fill_pending", True))
+        engine.clock = _at("10:05")
+        engine.strategy._sell("AAA", STOP)
+        assert [r.kind for r in engine.strategy.reports] == ["filled"] and engine.runner._slots_in_use() == 1
+
+        mocker.patch.object(monitor, "settle_pending_exit", side_effect=settle)
+        mocker.patch.object(engine.runner, "_retry_failed_closes")
+        engine.bar("AAA", "10:05")
+        assert [(r.kind, r.price) for r in engine.strategy.reports[1:]] == [then]
+
+    def test_reports_come_in_the_order_things_happened(self, tmp_path, broker):
+        engine = Engine(tmp_path, TenToClose("AAA", "BBB"), mock=False, execution_client=broker).start().tick("10:00")
+        engine.runner._call(lambda: [engine.runner._on_intent(_entry(t)) for t in ("AAA", "BBB")])
+        assert [r.ticker for r in engine.strategy.reports] == ["AAA", "BBB"]
+
+    @pytest.mark.parametrize("filled", [100, 0])
+    def test_what_a_report_changed_is_saved(self, tmp_path, broker, filled):
+        broker.place.side_effect = [{"order_id": "o", "total_filled_qty": filled, "avg_fill_price": 100.0}]
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().tick("10:00")
+        engine.runner._on_intent(_entry())
+        state = json.loads(engine.runner.state_file.read_text())
+        assert (len(state["strategy"]["open"]), len(state["positions"])) == ((1, 1) if filled else (0, 0))
+        assert state["reports"] == state["orders_out"] == []
+
+    def _crash(self, tmp_path, broker, **patches):
+        """The engine dies inside on_bar; a new one starts from the files it left."""
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start()
+        for name, effect in patches.items():
+            setattr(engine.strategy if name == "on_report" else broker.place, "side_effect" if name == "place" else name, effect)
+        with pytest.raises(KeyboardInterrupt):
+            engine.bar("AAA", "09:55")
+        history = {"AAA": _frame(["09:55"])}
+        return Engine(tmp_path, TenToClose("AAA"), now="10:00", history=history, mock=False, execution_client=broker).start()
+
+    def test_a_fill_not_yet_reported_at_a_crash_is_reported_after_the_restart(self, tmp_path, broker):
+        def die(*_):
+            raise KeyboardInterrupt
+
+        again = self._crash(tmp_path, broker, on_report=die)
+        assert [(r.kind, r.ticker, r.shares) for r in again.strategy.reports] == [("filled", "AAA", 100)]
+        assert again.strategy.bars == [("AAA", "09:55")]
+        assert broker.place.call_count == 1, "not bought again"
+        again.tick("15:55")
+        assert again.runner.open_positions() == []
+
+    def test_a_crash_while_the_order_is_out(self, tmp_path, broker):
+        again = self._crash(tmp_path, broker, place=KeyboardInterrupt)
+        assert [(r.kind, r.unconfirmed) for r in again.strategy.reports] == [("entry_failed", True)]
+        assert any("ENTRY UNCONFIRMED AAA | ten: the engine stopped" in n for n in again.notes)
+        assert again.strategy.bars == [("AAA", "09:55")], "the bar it was working on comes again"
+        assert again.strategy.refused == {"AAA": "this entry was already sent"} and broker.place.call_count == 1
+
+    def test_errors_in_the_strategy_don_t_stop_the_closes(self, tmp_path, broker, mocker):
+        engine = Engine(tmp_path, TenToClose("AAA", "BBB"), mock=False, execution_client=broker).start()
+        engine.bar("AAA", "09:55").bar("BBB", "09:55")
+        mocker.patch.object(engine.strategy, "on_report", autospec=True, side_effect=RuntimeError("report"))
+        mocker.patch.object(engine.strategy, "on_time", autospec=True, side_effect=RuntimeError("time"))
+        retry = mocker.patch.object(engine.runner, "_retry_failed_closes")
+        engine.tick("15:58")
+        retry.assert_called_once_with(final=True)
+        engine.runner.finish()
+        assert engine.runner.open_positions() == []
+        assert {n.split("ENGINE ERROR in ")[1].split(",")[0] for n in engine.notes if "ENGINE ERROR" in n} == {
+            "the strategy's on_report", "the strategy's on_time"}
+
+    def test_a_fill_is_reported_when_the_call_that_sent_it_raised(self, tmp_path, broker):
+        engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start().tick("10:00")
+
+        def on_time(now):
+            engine.runner._on_intent(_entry())
+            raise RuntimeError
+
+        engine.runner._call(on_time, None)
+        assert [r.kind for r in engine.strategy.reports] == ["filled"]
+
     def test_an_error_in_the_strategy_is_alerted_and_the_day_goes_on(self, tmp_path, broker, mocker):
         engine = Engine(tmp_path, TenToClose("AAA"), mock=False, execution_client=broker).start()
-        mocker.patch.object(engine.strategy, "on_bar", side_effect=[KeyError("x"), None])
+        mocker.patch.object(engine.strategy, "on_bar", autospec=True, side_effect=[KeyError("x"), None])
         engine.bar("AAA", "09:30").bar("AAA", "09:35")
-        assert sum("ENGINE ERROR in AAA bar" in n for n in engine.notes) == 1
+        assert sum("ENGINE ERROR in the strategy's on_bar" in n for n in engine.notes) == 1
         assert engine.strategy.on_bar.call_count == 2
 
 

@@ -10,7 +10,8 @@ import logging
 import os
 import threading
 import time as time_module
-from collections import deque
+from collections import Counter, deque
+from dataclasses import asdict
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -47,6 +48,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
     AFTER_CLOSE_MINUTES,
     BAR_MINUTES,
+    MARKET_OPEN,
     REGULAR_CLOSE,
     _now_et,
     is_trading_day,
@@ -91,7 +93,7 @@ def _positive(value):
 
 class StrategyRunner:
     """`strategy` implements `base.Strategy`; its `sink` is set to this runner's. Every slot has the same money
-    (`capital` / `slots`), and a slot is taken from the entry order until the position is closed."""
+    (`capital` / `slots`), and a slot is taken from the entry order until the close is filled."""
 
     label = "strategy engine"  # in notifications
     log_label = "ENGINE"  # in the log
@@ -140,6 +142,9 @@ class StrategyRunner:
         self.reports = deque()
         self.in_strategy = 0
         self.acted = False  # the strategy gave an order since this was last cleared
+        self.takes_entries = False  # from the catch-up to the end of the session
+        self.entered = {}  # this session's entry keys, in order: each is sent once, also over a restart
+        self.closing = set()  # keys of positions whose close is out on an order thread
         self.done = {"final_retry": False}
 
     def _connect(self, market_data_client, history_days=None):
@@ -187,17 +192,27 @@ class StrategyRunner:
 
     def _start_session(self, now):
         """Loads the bars and hands the strategy its session. Today's bars are held back for _catch_up."""
-        self._loaded = self.feed.session_bars(self.tickers, now)
+        self._loaded = {t: self._in_session(frame) for t, frame in self.feed.session_bars(self.tickers, now).items()}
         self._bars = {t: frame[frame.index.date < now.date()] for t, frame in self._loaded.items()}
         close = session_close(now.date())
         self.context = SessionContext(
             session=now.date(), close_time=close, half_day=close < REGULAR_CLOSE,
             close_orders_at=(datetime.combine(now.date(), close) - self.close_lead).time(), bars=self._bars, now=self.now)
-        self._call(self.strategy.start_session, self.context)
+        self.strategy.start_session(self.context)  # an error here stops the start
+
+    @staticmethod
+    def _in_session(frame):
+        """Without the bars after an early close."""
+        ends = {day: session_close(day) for day in set(frame.index.date)}
+        return frame[[stamp.time() < ends[stamp.date()] for stamp in frame.index]]
 
     def _catch_up(self):
         """After a start during the session: today's bars so far, in order. Those a restored strategy has seen are only
-        put back; the others go to it as if they came in now, late (it sees that from the clock)."""
+        put back; the others go to it as if they came in now, late (it sees that from the clock). Reports it had not
+        heard before the restart come first."""
+        with self.lock:
+            self.takes_entries = True
+            self._deliver_reports()
         bars = sorted((stamp, i, ticker) for i, ticker in enumerate(self.tickers)
                       for stamp in self._loaded[ticker].index if stamp.date() == self.session)
         for stamp, _, ticker in bars:
@@ -210,6 +225,7 @@ class StrategyRunner:
 
     def _strategy_bar(self, ticker, bar):
         self._call(self.strategy.on_bar, ticker, bar)
+        self._seen[ticker] = max(bar["time"], self._seen.get(ticker, bar["time"]))
 
     def _on_time(self, now):
         self.acted = False
@@ -225,11 +241,14 @@ class StrategyRunner:
         return False
 
     def _call(self, method, *args):
-        """One call into the strategy at a time. Reports of what it does meanwhile wait until the call has returned."""
+        """One call into the strategy at a time. Reports of what it does meanwhile wait until the call has returned, also
+        when it raises."""
         with self.lock:
             self.in_strategy += 1
             try:
                 method(*args)
+            except Exception:
+                self._unexpected_error(f"the strategy's {method.__name__}")
             finally:
                 self.in_strategy -= 1
             self._deliver_reports()
@@ -242,12 +261,19 @@ class StrategyRunner:
             self._deliver_reports()
 
     def _deliver_reports(self):
-        while self.reports and not self.in_strategy:
+        """A report leaves the queue, which is saved with the state, once the strategy has taken it."""
+        if self.in_strategy or not self.reports:
+            return
+        while self.reports:
             self.in_strategy += 1
             try:
-                self.strategy.on_report(self.reports.popleft())
+                self.strategy.on_report(self.reports[0])
+            except Exception:
+                self._unexpected_error("the strategy's on_report")
             finally:
+                self.reports.popleft()
                 self.in_strategy -= 1
+        self._save_state()
 
     # --- lifecycle -------------------------------------------------------
 
@@ -283,6 +309,7 @@ class StrategyRunner:
         up again."""
         with self.lock:
             self.inline_orders = True
+            self.takes_entries = False
         self.drain_orders()
         with self.lock:
             if not session_over:
@@ -366,31 +393,32 @@ class StrategyRunner:
         self._save_state()
 
     def _add_bar(self, ticker, bar):
-        """Append a closed 5-min bar; False when the ticker already has a bar at that time."""
+        """Put a closed 5-min bar in its place; False when the ticker has a bar at that time or the session was over."""
         frame = self._bars[ticker]
-        if bar["time"] in frame.index:
+        if bar["time"] in frame.index or bar["time"].time() >= self.close_time:
             return False
-        self._bars[ticker] = pd.concat([frame, pd.DataFrame(
+        late = not frame.empty and bar["time"] < frame.index[-1]
+        frame = pd.concat([frame, pd.DataFrame(
             [[bar["open"], bar["high"], bar["low"], bar["close"]]],
             columns=["open", "high", "low", "close"], index=pd.DatetimeIndex([bar["time"]]))])
+        self._bars[ticker] = frame.sort_index() if late else frame
         return True
 
     def _merge_backfill(self, gap_start, fetched):
+        """Bars that came late go to the strategy one by one, in the order of their time over all tickers."""
         if fetched is None:
             return
-        bars = self.bars
-        for ticker, frame in fetched.items():
-            missing = frame[~frame.index.isin(bars[ticker].index)]
-            if not missing.empty:
-                bars[ticker] = pd.concat([bars[ticker], missing]).sort_index()
-                self._backfilled(ticker, missing)
-                self.log.info("%s: backfilled %d bars from %s", ticker, len(missing), f"{gap_start:%H:%M}")
+        late, added = sorted((stamp, i, ticker) for i, ticker in enumerate(self.tickers) if ticker in fetched
+                             for stamp in fetched[ticker].index), Counter()
+        for stamp, _, ticker in late:
+            row = fetched[ticker].loc[stamp]
+            bar = {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close")}}
+            if self._add_bar(ticker, bar):
+                added[ticker] += 1
+                self._strategy_bar(ticker, bar)
+        for ticker, count in added.items():
+            self.log.info("%s: backfilled %d bars from %s", ticker, count, f"{gap_start:%H:%M}")
         self._save_state()
-
-    def _backfilled(self, ticker, missing):
-        """Bars that came late: the strategy gets them too, in their order."""
-        for stamp, row in missing.iterrows():
-            self._strategy_bar(ticker, {"time": stamp, **{n: float(row[n]) for n in ("open", "high", "low", "close")}})
 
     # --- intents ---------------------------------------------------------
 
@@ -417,8 +445,10 @@ class StrategyRunner:
         return [pos for pos in self.positions.values() if not pos.is_closed]
 
     def _plan_positions(self):
-        """The open positions that take slots."""
-        return [(key, pos) for key, pos in self.positions.items() if not pos.is_closed]
+        """The positions that take slots: open, or their close isn't filled yet."""
+        return [(key, pos) for key, pos in self.positions.items()
+                if not pos.is_closed or key in self.closing or pos.exit_fill_pending
+                or (pos.close_order_failed and not pos.close_order_reconciled)]
 
     def _slots_in_use(self):
         return (sum(self.slot_weights.get(key, 1) for key, pos in self._plan_positions())
@@ -427,6 +457,13 @@ class StrategyRunner:
     def _enter(self, intent):
         if intent.facts.ticker not in self.order_tickers:
             raise ValueError(f"{intent.facts.ticker} is not a ticker this strategy trades")
+        if intent.facts.side not in (1, -1) or intent.facts.entry_time is None:
+            raise ValueError(f"an entry needs a side (1 or -1) and an entry_time: {intent}")
+        if not self.takes_entries or not MARKET_OPEN <= self.now().time() < self.close_time:
+            return self._skip(intent, "the market is closed")
+        key = trade_key(intent.facts)
+        if key in self.entered:
+            return self._skip(intent, "this entry was already sent")
         if self._slots_in_use() >= self.sizing.slots:
             return self._skip(intent, f"all {self.sizing.slots} slots in use")
         shares = self.sizing.shares(intent.price)
@@ -434,6 +471,7 @@ class StrategyRunner:
             why = f"one share costs more than a slot (${self.sizing.slot_money:,.0f})"
             self._system_alert(f"NOT TRADED {intent.facts.ticker} | {intent.facts.setup} | {why}")
             return self._skip(intent, why)
+        self.entered[key] = True
         self._send_entry(intent, _D(str(intent.price)), shares, 1, _D(str(self.sizing.slot_money)))
         return None
 
@@ -448,8 +486,13 @@ class StrategyRunner:
             self._open(intent, key, long, f"mock-{key}", price, shares, slots, budget, order_name)
             return
         self.reserved[key] = (slots, price * shares)
+        self._entry_going_out()
         self._dispatch(trade.ticker, lambda: self._place_entry(intent, key, long, action, price, shares, slots,
                                                                budget, order_options or {}, order_name))
+
+    def _entry_going_out(self):
+        """Saved before the order is sent, so a crash while it is out is known after the restart."""
+        self._save_state()
 
     def _place_order(self, ticker, shares, action, price, **options):
         return place_stock_order(self.client, ticker, shares, action, signal_price=price, **options)
@@ -560,8 +603,10 @@ class StrategyRunner:
             if pos is None:
                 return
             pos.is_closed = True
+            self.closing.add(trade_key(intent.facts))
         self._send_close(pos, reason, intent.price)
         with self.lock:
+            self.closing.discard(trade_key(intent.facts))
             self._record_close(pos, reason, intent.price, intent.action, intent.order, intent.facts.setup)
             self._save_state()
 
@@ -592,7 +637,12 @@ class StrategyRunner:
         exit_price = pos.simulated_exit_mid if self.mock else (pos.exit_fill_price or override)
         self._record(pos.ticker, setup or self._setup_of(pos), action, exit_price, pos.shares, order,
                      pnl=self._pnl(pos, exit_price), signal_price=price)
-        self._report(CLOSED, self._key_of(pos), shares=pos.shares, price=exit_price)
+        self._report_closed(self._key_of(pos), pos, exit_price)
+
+    def _report_closed(self, key, pos, price):
+        """Not while the exit order still works at the broker: _settle_pending_exits reports what became of it."""
+        if not pos.exit_fill_pending:
+            self._report(CLOSED, key, shares=pos.shares, price=price)
 
     def _retry_failed_closes(self, ticker=None, final=False):
         """Close orders that failed: again on each of the ticker's next bars (MAX_CLOSE_RETRIES times), and with a
@@ -624,7 +674,7 @@ class StrategyRunner:
             exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
             self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
                          pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
-            self._report(CLOSED, key, shares=pos.shares, price=exit_price)
+            self._report_closed(key, pos, exit_price)
 
     def _settle_pending_exits(self, ticker=None):
         """Exit orders left working at the broker (a slow market order): once filled, the exit price over all the
@@ -640,6 +690,7 @@ class StrategyRunner:
                              pos.exit_fill_price, pos.shares, LATE_FILL, pnl=self._pnl(pos, pos.exit_fill_price))
                 self._notify(f"LATE FILL {pos.ticker} x{pos.shares} @ {pos.exit_fill_price:.2f} | "
                              f"{key.split('|')[1]}")
+                self._report(CLOSED, key, shares=pos.shares, price=pos.exit_fill_price)
             elif outcome == EXIT_UNFILLED:
                 self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: the working exit order "
                                    f"{pos.exit_order_id} ended unfilled; retrying the close")
@@ -759,8 +810,9 @@ class StrategyRunner:
 
     def _strategy_state(self):
         return {"session": self.session.isoformat(), "strategy": self.strategy.state(),
-                "bars_seen": {t: frame.index[-1].isoformat() for t, frame in self._bars.items()
-                              if not frame.empty and frame.index[-1].date() == self.session}}
+                "bars_seen": {t: stamp.isoformat() for t, stamp in self._seen.items()},
+                "entered": list(self.entered), "orders_out": list(self.reserved),
+                "reports": [asdict(report) for report in self.reports]}
 
     def _restore_strategy(self, state):
         """True when the state is today's and the strategy has taken it over."""
@@ -768,6 +820,13 @@ class StrategyRunner:
             return False
         self.strategy.restore(state["strategy"])
         self._seen = {t: pd.Timestamp(stamp) for t, stamp in state["bars_seen"].items()}
+        self.entered = dict.fromkeys(state["entered"], True)
+        self.reports = deque(Report(**report) for report in state["reports"])
+        for key in state["orders_out"]:
+            ticker, setup = key.split("|")[:2]
+            self._system_alert(f"ENTRY UNCONFIRMED {ticker} | {setup}: the engine stopped while the order was out; "
+                               f"check the broker")
+            self.reports.append(Report(ENTRY_FAILED, key, ticker, setup, unconfirmed=True))
         return True
 
     def _extra_state(self):

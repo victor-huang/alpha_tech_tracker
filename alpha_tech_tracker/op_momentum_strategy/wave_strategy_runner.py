@@ -18,6 +18,8 @@ import logging
 from decimal import Decimal
 from pathlib import Path
 
+import pandas as pd
+
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.earnings_calendar import load_releases
 from alpha_tech_tracker.op_momentum_strategy.cli.daemon import _LOG_DIR
 from alpha_tech_tracker.op_momentum_strategy.config import _notify
@@ -162,8 +164,20 @@ class WaveStrategyRunner(StrategyRunner):
         if self.mock and ticker == SLEEVE_TICKER:
             self._sell_sleeve_at_open()
 
-    def _backfilled(self, ticker, missing):
-        self.strategy.rebuild_drive_trail(ticker)
+    def _merge_backfill(self, gap_start, fetched):
+        if fetched is None:
+            return
+        bars = self.strategy.bars
+        for ticker, frame in fetched.items():
+            missing = frame[~frame.index.isin(bars[ticker].index)]
+            if not missing.empty:
+                bars[ticker] = pd.concat([bars[ticker], missing]).sort_index()
+                self.strategy.rebuild_drive_trail(ticker)
+                logger.info("%s: backfilled %d bars from %s", ticker, len(missing), f"{gap_start:%H:%M}")
+        self._save_state()
+
+    def _entry_going_out(self):
+        pass
 
     def _on_time(self, now):
         if not self.done["pre_open"] and now.time() >= PRE_OPEN_ALERT:
