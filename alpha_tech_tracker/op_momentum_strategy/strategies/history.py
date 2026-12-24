@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 TRIES, WAIT_SECONDS = 5, 10
 REQUEST_SECONDS = 60
 COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+CHUNK_DAYS = 35  # of 5-min bars in one request
 CACHE = Path(__file__).resolve().parents[3] / "market_data" / "cache" / "engine_history"
 
 
@@ -41,9 +42,21 @@ class AlpacaBars:
         self._client._session.request = _with_timeout(self._client._session.request)
 
     def five_minutes(self, tickers, start: datetime, end: datetime) -> dict:
-        """{ticker: regular-hours bars by start time in New York}, without the tickers that have none."""
-        bars = self._bars(tickers, start, end, TimeFrame(5, TimeFrameUnit.Minute))
-        return {t: frame.between_time("09:30", "15:55") for t, frame in bars.items()}
+        """{ticker: regular-hours bars by start time in New York}, without the tickers that have none. In small requests: the
+        answer is an object for each bar, 600 MB for the history of 12 tickers, and the server has less than that."""
+        out = {}
+        for ticker in tickers:
+            parts, first = [], start
+            while first < end:
+                until = min(first + timedelta(days=CHUNK_DAYS), end)
+                bars = self._bars([ticker], first, until, TimeFrame(5, TimeFrameUnit.Minute)).get(ticker)
+                if bars is not None:
+                    parts.append(bars.between_time("09:30", "15:55"))
+                first = until
+            if parts:
+                whole = pd.concat(parts)
+                out[ticker] = whole[~whole.index.duplicated()]  # a bar that starts where a request ends is in both
+        return out
 
     def days(self, tickers, start: datetime, end: datetime) -> dict:
         """{ticker: official daily bars}, without the tickers that have none."""

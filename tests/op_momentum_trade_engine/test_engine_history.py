@@ -160,6 +160,15 @@ class TestAlpaca:
         request = sent.call_args[0][0]
         assert (request.adjustment.value, request.feed.value) == ("split", "sip")
 
+    def test_small_requests_one_ticker_each(self, sent):
+        """All at once takes more memory than the server has."""
+        end = _at("2026-12-22", "00:00")
+        got = AlpacaBars("k", "s").five_minutes(["AA", "BB"], end - timedelta(days=80), end)
+        asked = [(r.symbol_or_symbols, r.start, r.end) for r in (call[0][0] for call in sent.call_args_list)]
+        assert [a[0] for a in asked] == [["AA"]] * 3 + [["BB"]] * 3
+        assert asked[0][2] == asked[1][1] and asked[1][2] == asked[2][1] and max(b - a for _, a, b in asked) == timedelta(days=35)
+        assert len(got["AA"]) == 2  # a bar two requests gave counts once
+
     def test_the_closes_of_that_day_only(self, sent):
         assert AlpacaBars("k", "s").closes(["AA", "BB"], date(2026, 12, 21)) == {"AA": 5.0}
         assert AlpacaBars("k", "s").closes(["AA"], date(2026, 12, 18)) == {}
