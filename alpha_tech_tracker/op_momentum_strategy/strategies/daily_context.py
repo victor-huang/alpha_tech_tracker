@@ -65,7 +65,9 @@ def daily_bars(sessions) -> pd.DataFrame:
 
     cut = {day: regular(day, bars) for day, bars in sessions.items()}
     rows = {day: ohlc(bars) if len(bars) >= MIN_BAR_SHARE * expected(day) else (np.nan,) * 4 for day, bars in cut.items()}
-    return pd.DataFrame.from_dict(rows, orient="index", columns=["open", "high", "low", "close"]).sort_index()
+    out = pd.DataFrame.from_dict(rows, orient="index", columns=["open", "high", "low", "close"], dtype=float)
+    out.index = pd.DatetimeIndex(out.index)  # also without any session
+    return out.sort_index()
 
 
 def context_table(daily: pd.DataFrame) -> pd.DataFrame:

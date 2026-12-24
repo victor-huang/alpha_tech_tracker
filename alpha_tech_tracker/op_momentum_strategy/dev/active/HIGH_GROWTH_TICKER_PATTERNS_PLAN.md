@@ -22,8 +22,8 @@ harness with a simulated broker, and a monitoring report.
    to H10. One commit a step, tests first ("Steps").
    **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
    failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). H3b
-   (additions to open positions: sizing, config, replay) and H4 (interface and shared runner) are built on the branch
-   `hgtp-additions`. Next: H5.
+   (additions to open positions: sizing, config, replay), H4 (interface and shared runner) and H5 (the strategy) are
+   built on the branch `hgtp-additions`. Next: H6a, H6b.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
@@ -414,7 +414,7 @@ class Strategy(Protocol):
   its bar, or 30 seconds after the bar's end. The feed closes a quiet ticker's bar after 20 seconds. A ticker still
   without a bar is skipped and logged, also if the bar arrives later.
 - **Restart:** the runner replays the bars since the saved state. An entry whose deadline has passed is logged as missed,
-  not traded; a stop hit in the meantime is sold at once.
+  not traded (also in a running engine that gets to it more than a minute after the deadline); a stop hit in the meantime is sold at once.
 - **The proof that it's pluggable:** the tests run a tiny second strategy (buy at 10:00, sell at the close) through the
   same runner. If that needs a runner change, the interface is wrong.
 
@@ -427,7 +427,7 @@ class Strategy(Protocol):
 | `ranks.py` | The score per rule: `fixed` (from the config, live default) or `rolling` (the backtest's trailing mean, only for parity with the lab). |
 | `trades.py` | `PatternTrade`: the 5-min-close stop, `close_at`, `to_dict` / `from_dict`. |
 | `config.py` | Loads and checks the config file ("CLI and files"). Command-line flags override it. |
-| `strategy.py` | `HighGrowthTickerPatternsStrategy`: the seven methods around the modules above. |
+| `strategy.py` | `HighGrowthTickerPatternsStrategy`: the seven methods around the modules above. It doesn't order additions yet (`ADD`, H6b), and it gives the closing orders at the runner's `close_orders_at` (the exit policies, H6b). |
 
 ```json
 {"account": "hgtp_paper", "capital": 30000, "slots": 3, "allocation": "even",
@@ -745,7 +745,9 @@ with the capital. What that means:
   ledger (every fired signal with its % a trade, taken flag, cap drops). Used for the backtest parity, the
   re-evaluation and the daily check. `--lab-settings` = 16:00 exit, rolling ranks, restricted shorts traded, $10k a trade
   without rounding, only days with all 78 bars, the lab's volume warm-up.
-- `run --engine`: feeds the same bars minute by minute through the runner and writes the engine's trades CSV. Mock mode
+- `run` (built in H5): the strategy through the shared runner on 5-min bars, mock fills, `--restart` to kill the engine at
+  given times, compared with `book`.
+- `run --engine` (H7): feeds the same bars minute by minute through the runner and writes the engine's trades CSV. Mock mode
   by default; `--broker sim` runs the real order code against the simulated broker instead.
 - `parity <ledger> <engine run>`: every taken signal traded at the same entry / exit price and reason.
 
@@ -784,7 +786,7 @@ R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, i
 | R1, R3 | Research, on H1–H3 | none | above |
 | H3b | **Additions:** `strategies/additions.py`, its config keys, `hgtp_replay.py book --additions` + unit tests (conditions, share and multiple, short money, `max_position`, shadow) ("Adding to open positions") | none | the replay gives the result table of that section; with `additions` empty the live-settings ledger is unchanged; a third baseline is recorded |
 | H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change. **Done 12-23**, and with a scripted broker (partial fills, refusals, lost answers, failed and late closes, restarts) old and new runner give the same orders, logs and files, serial and parallel; reviewed, findings fixed |
-| H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger |
+| H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger. **Done 12-23** through the shared runner (`hgtp_replay.py run`): 147 signals, 112 trades, all the same, also with up to 5 restarts a day; the same for 2020-02-20..04-10 and January–February 2022 |
 | H6a | **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
 | H6b | **Orders:** the `ADD` intent, exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
 | H7 | **CLI:** `cli/strategies.py`, `cli/hgtp.py`, `--strategy high-growth-ticker-patterns`, refused flags, start-up checks, own files and `stop` wait | 🚀 trade engine CLI | opening-range engines (`plan_checks/live_replay.sh`) and wave engine unchanged with the flags they run with today; `run --engine` on 2026-10-01..12-18 with `moc` exits = H3's live-settings ledger, in mock and with the simulated broker |

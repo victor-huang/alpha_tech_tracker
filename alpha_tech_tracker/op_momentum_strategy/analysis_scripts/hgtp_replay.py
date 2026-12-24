@@ -9,14 +9,21 @@
          --additions     what the config's additions to open positions make on top (live settings only), by addition and
                          together; shadow ones apart. --additions-out writes them (live_additions.csv)
 
+  run    the live strategy itself, day by day through the shared runner (mock fills, a fake clock, the tickers' bars in random
+         order), then every signal and trade compared with `book`. --restart HH:MM[:SS] kills the engine then and starts a
+         new one from its state file; no value = no restart
+
 P&L is after the study's cost: 15 bps a round trip, or 1 cent + 5 bps when that is more. Exits are at the last bar's close.
 usage: hgtp_replay.py book [--config FILE] [--start 2020-01-01] [--end 2026-12-18] [--lab-settings] [--capital N ...]
-                           [--out CSV] [--additions] [--additions-out CSV]"""
+                           [--out CSV] [--additions] [--additions-out CSV]
+       hgtp_replay.py run [--config FILE] [--start 2026-10-01] [--end 2026-12-18] [--restart HH:MM:SS ...]"""
 import argparse
+import random
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -29,14 +36,18 @@ from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import 
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import evaluate  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import LAST_STOP_BAR, STOP, PatternTrade  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.strategy import HISTORY_DAYS, HighGrowthTickerPatternsStrategy  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.additions import Additions, Position  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.checks import entry_refusal  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import (  # noqa: E402
     FULL_SESSION_BARS, context_at, context_table, daily_bars,
 )
+from alpha_tech_tracker.op_momentum_strategy.strategies.runner import StrategyRunner  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET  # noqa: E402
 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
+DATA_END = date(2026, 12, 18)  # of the study's cached bars
 CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
@@ -220,6 +231,133 @@ def _add(additions, entry, more_entries, taken, facts, grown, day):
     return rows
 
 
+class _History:
+    """The market data client of a replayed session: every bar that has ended when the engine asks."""
+
+    def __init__(self, frames):
+        self.frames = frames
+
+    def warmup(self, tickers, start, end):
+        return {t: f[(f.index >= start) & (f.index <= end)] for t, f in self.frames.items() if t in tickers}
+
+
+def _bars_until(ticker, start, end):
+    """The study's bars of one ticker, long enough before `start` for the strategy's history; none before its listing."""
+    sessions = _lab(DATA_END).load(ticker, full_only=False)
+    first = pd.Timestamp(start) - timedelta(days=HISTORY_DAYS + 10)
+    parts = [bars for day, bars in sorted(sessions.items()) if first <= day <= pd.Timestamp(end)]
+    frame = pd.concat(parts) if parts else next(iter(sessions.values()))[:0]
+    return ticker, frame.tz_localize(ET) if frame.index.tz is None else frame.tz_convert(ET)
+
+
+def run_day(config, day, frames, restarts=(), seed=0):
+    """One session of the strategy in the shared runner: (its decisions, its positions, those the strategy left open).
+    frames: each ticker's bars up to the session, split-adjusted as of it."""
+    shuffle, clock = random.Random(seed), [ET.localize(datetime.combine(day, time(9)))]
+    today = {t: f[f.index.date == day] for t, f in frames.items()}
+    decisions = {}
+
+    def engine(folder):
+        strategy = HighGrowthTickerPatternsStrategy(config)
+        # the closing orders at 16:00, at the last bar's close: the closing auction the ledger assumes
+        runner = StrategyRunner(strategy, _History(frames), capital=config.capital, slots=config.slots,
+                                state_file=Path(folder) / "state.json", trades_dir=folder, notify=lambda message: None,
+                                now=lambda: clock[0], close_lead_minutes=0)
+        runner.prepare()
+        return runner
+
+    def keep(runner):
+        for d in runner.strategy.decisions:
+            decisions[d.signal.key] = d
+
+    stops = [ET.localize(datetime.combine(day, t)) for t in restarts]
+    with tempfile.TemporaryDirectory() as folder:
+        runner = engine(folder)
+
+        def move(to):
+            nonlocal runner
+            while stops and stops[0] <= to:  # killed: nothing is saved on the way out
+                clock[0] = max(stops.pop(0), clock[0])
+                keep(runner)
+                runner = engine(folder)
+            clock[0] = to
+
+        for minute in range(5, 391, 5):
+            end = ET.localize(datetime.combine(day, time(9, 30))) + timedelta(minutes=minute)
+            stamp = end - timedelta(minutes=5)
+            order = [t for t in frames if stamp in today[t].index]
+            shuffle.shuffle(order)
+            for i, ticker in enumerate(order):
+                move(max(clock[0], end + timedelta(seconds=i)))
+                row = today[ticker].loc[stamp]
+                runner._on_bar(ticker, dict(time=stamp, open=float(row.Open), high=float(row.High), low=float(row.Low),
+                                            close=float(row.Close)))
+                if minute < 390:  # the closing auction comes after all the last bars
+                    runner.tick()
+            for seconds in (31, 200):
+                move(end + timedelta(seconds=seconds))
+                runner.tick()
+        left = runner.open_positions()
+        keep(runner)
+        runner.finish()
+    return decisions, runner.positions, left
+
+
+def _run_days(config, days, frames, factors, restarts):
+    signals, trades = [], []
+    for day in days:
+        first, last = (ET.localize(datetime.combine(d, time(0))) for d in (day - timedelta(days=HISTORY_DAYS + 5),
+                                                                           day + timedelta(days=1)))
+        near = {t: f[(f.index >= first) & (f.index < last)][["Open", "High", "Low", "Close"]] * factors[day][t]
+                for t, f in frames.items()}
+        decisions, positions, left = run_day(config, day, near, restarts, seed=day.toordinal())
+        assert not left, f"{day}: still open after the closing orders: {left}"
+        signals += [dict(day=day, key=key, side=d.signal.side, score=d.score, outcome=d.outcome) for key, d in decisions.items()]
+        for key, p in positions.items():
+            ticker, rule, stamp = key.split("|")
+            trades.append(dict(day=day, key=f"{ticker}:{rule}", side=1 if p.signal == "BULLISH" else -1,
+                               entry_bar=_bar_number(datetime.fromisoformat(stamp)), shares=p.shares,
+                               entry=float(p.entry_stock_price), exit=float(p.simulated_exit_mid),
+                               stopped=p.exit_reason == "stop"))
+    return signals, trades
+
+
+def run_engine(config, start, end, restarts=(), workers=6):
+    """(every decision, every trade) of the strategy in the runner, as data frames"""
+    with ProcessPoolExecutor(workers) as pool:
+        frames = dict(pool.map(_bars_until, *zip(*[(t, start, end) for t in config.tickers + config.reference_tickers])))
+        days = [d for d in sorted(set(frames["QQQ"].index.date)) if start <= d <= end]
+        splits = _lab(DATA_END).sp.SPLITS
+        factors = {d: {t: _raw_factor(pd.Timestamp(d), splits.get(t, [])) for t in frames} for d in days}
+        jobs = [pool.submit(_run_days, config, days[i::workers], frames, factors, restarts) for i in range(workers)]
+        parts = [j.result() for j in jobs]
+    return tuple(pd.DataFrame([row for part in parts for row in part[i]]).sort_values(["day", "key"]).reset_index(drop=True)
+                 for i in (0, 1))
+
+
+def differences(ledger, signals, trades, config):
+    """What the strategy did otherwise than the ledger, one text each."""
+    slot, out = EvenSlots(config.capital, config.slots), []
+    expected = {(row.day.date(), f"{row.ticker}:{row.rule}"): row for row in ledger.itertuples()}
+    got = {(row.day, row.key): row for row in signals.itertuples()}
+    traded = {(row.day, row.key): row for row in trades.itertuples()}
+    for at in sorted(set(expected) | set(got) | set(traded)):
+        want, signal, trade = expected.get(at), got.get(at), traded.get(at)
+        if want is None:
+            out.append(f"{at}: not in the ledger")
+        elif signal is None or signal.outcome != want.outcome or signal.side != want.side:
+            out.append(f"{at}: ledger {want.outcome}, strategy {signal and signal.outcome}")
+        elif want.taken != (trade is not None):
+            out.append(f"{at}: taken {want.taken}, traded {trade is not None}")
+        elif trade is not None and not (
+                (trade.side, trade.entry_bar, trade.stopped, trade.shares) == (want.side, want.entry_bar, want.stopped,
+                                                                              slot.shares(want.entry))
+                and abs(trade.entry - want.entry) < 1e-6 and abs(trade.exit - want.exit) < 1e-6):
+            out.append(f"{at}: ledger {want.entry} -> {want.exit} x{slot.shares(want.entry)} stopped {want.stopped}, strategy "
+                       f"{trade.entry} -> {trade.exit} x{trade.shares} stopped {trade.stopped}")
+    return out
+
+
 def dollars(taken, capital=None, slots=3):
     """P&L of each trade: at $10k a trade, or in whole shares of a slot of `capital`."""
     if capital is None:
@@ -262,13 +400,30 @@ def main():
     book = commands.add_parser("book")
     book.add_argument("--config", default=str(CONFIG))
     book.add_argument("--start", type=date.fromisoformat, default=date(2020, 1, 1))
-    book.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 18))
+    book.add_argument("--end", type=date.fromisoformat, default=DATA_END)
     book.add_argument("--lab-settings", action="store_true")
     book.add_argument("--capital", type=float, nargs="+", default=[30_000, 10_000])
     book.add_argument("--out")
     book.add_argument("--additions", action="store_true")
     book.add_argument("--additions-out")
+    run = commands.add_parser("run")
+    run.add_argument("--config", default=str(CONFIG))
+    run.add_argument("--start", type=date.fromisoformat, default=date(2026, 10, 1))
+    run.add_argument("--end", type=date.fromisoformat, default=DATA_END)
+    run.add_argument("--restart", type=time.fromisoformat, nargs="*", default=[])
     args = parser.parse_args()
+    if args.command == "run":
+        if args.end > DATA_END:
+            parser.error(f"the study's bars end on {DATA_END}")
+        config = load_config(args.config)
+        signals, trades = run_engine(config, args.start, args.end, sorted(args.restart))
+        ledger = run_book(config, args.start, DATA_END)
+        ledger = ledger[ledger.day <= pd.Timestamp(args.end)]
+        wrong = differences(ledger, signals, trades, config)
+        print(f"{len(ledger)} signals and {int(ledger.taken.sum())} trades in the ledger, {len(signals)} and {len(trades)} by the "
+              f"strategy: {'MATCH' if not wrong else f'{len(wrong)} DIFFERENT'}")
+        print("\n".join(wrong[:20]))
+        sys.exit(bool(wrong))
     if args.lab_settings and (args.additions or args.additions_out):
         parser.error("the additions are replayed at the live settings only")
     config = load_config(args.config)

@@ -26,6 +26,13 @@ cmp /tmp/additions.csv $B/live_additions.csv
 python -W ignore alpha_tech_tracker/op_momentum_strategy/analysis_scripts/hgtp_replay.py book --lab-settings --out /tmp/lab.csv
 ```
 
+The live strategy itself, through the shared runner, against the live ledger (20 seconds; `--restart 10:00:04 12:02` kills and
+restarts the engine at those times):
+
+```bash
+python -W ignore alpha_tech_tracker/op_momentum_strategy/analysis_scripts/hgtp_replay.py run --start 2026-10-01
+```
+
 `lab.csv` has one more column (`outcome`), and its scores can differ in the 16th digit.
 
 Tickers and rules were chosen on data that includes 2025-26, so these are not forward results.
