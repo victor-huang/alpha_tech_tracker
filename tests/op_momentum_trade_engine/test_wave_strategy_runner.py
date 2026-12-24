@@ -9,6 +9,7 @@ import pytest
 
 from alpha_tech_tracker.op_momentum_strategy import wave_strategy_runner as runner_module
 from alpha_tech_tracker.op_momentum_strategy.position_sizer import InsufficientBuyingPowerError
+from alpha_tech_tracker.op_momentum_strategy.strategies import runner as base_runner
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
     BAR_CLOSE,
     ENTER,
@@ -73,7 +74,7 @@ def _exit(runner, trade, price, order=STOP):
 
 
 def _live_runner(tmp_path, mocker, **kwargs):
-    mocker.patch.object(runner_module, "place_stock_order", return_value={"order_id": "o1", "filled_avg_price": 100.0})
+    mocker.patch.object(base_runner, "place_stock_order", return_value={"order_id": "o1", "filled_avg_price": 100.0})
     return _runner(tmp_path, mocker, mock=False, execution_client=mocker.Mock(), **kwargs)
 
 
@@ -178,7 +179,7 @@ class TestEntries:
         assert runner.open_positions() == []
 
     def test_live_entry_places_the_order_and_records_the_fill(self, tmp_path, mocker):
-        place = mocker.patch.object(runner_module, "place_stock_order",
+        place = mocker.patch.object(base_runner, "place_stock_order",
                                     return_value={"order_id": "o1", "filled_avg_price": 100.07})
         runner, _ = _runner(tmp_path, mocker, mock=False, execution_client=mocker.Mock())
 
@@ -188,7 +189,7 @@ class TestEntries:
         assert runner.open_positions()[0].entry_fill_price == Decimal("100.07")
 
     def _live_entry(self, tmp_path, mocker, order, status):
-        mocker.patch.object(runner_module, "place_stock_order", return_value=order)
+        mocker.patch.object(base_runner, "place_stock_order", return_value=order)
         client = mocker.Mock()
         client.order_status.return_value = status
         runner, notes = _runner(tmp_path, mocker, mock=False, execution_client=client)
@@ -293,7 +294,7 @@ class TestExits:
 
 class TestTradesCsv:
     def test_a_live_entry_records_the_fill_and_the_strategys_price(self, tmp_path, mocker):
-        mocker.patch.object(runner_module, "place_stock_order",
+        mocker.patch.object(base_runner, "place_stock_order",
                             return_value={"order_id": "o1", "filled_avg_price": 100.07})
         runner, _ = _runner(tmp_path, mocker, mock=False, execution_client=mocker.Mock())
 
@@ -383,10 +384,10 @@ class TestFailedCloses:
         close = _close_outcomes(mocker, runner, [False] * 4)
         _exit(runner, trade, 99.0)
 
-        for _ in range(runner_module.MAX_CLOSE_RETRIES + 2):
+        for _ in range(base_runner.MAX_CLOSE_RETRIES + 2):
             runner._retry_failed_closes("AMD")
 
-        assert close.call_count == 1 + runner_module.MAX_CLOSE_RETRIES
+        assert close.call_count == 1 + base_runner.MAX_CLOSE_RETRIES
         assert sum("retries failed" in n for n in notes) == 1
 
     def test_a_last_retry_before_the_close_tries_past_the_limit(self, tmp_path, mocker):
@@ -395,7 +396,7 @@ class TestFailedCloses:
         _enter(runner, trade)
         close = _close_outcomes(mocker, runner, [False] * 4 + [True])
         _exit(runner, trade, 99.0)
-        for _ in range(runner_module.MAX_CLOSE_RETRIES):
+        for _ in range(base_runner.MAX_CLOSE_RETRIES):
             runner._retry_failed_closes("AMD")
         mocker.patch.object(runner.feed, "watchdog")
         runner.now.value = _ts("2026-10-06 15:57")
@@ -483,9 +484,9 @@ def _pending_exit(tmp_path, mocker, settle_outcome):
         pos.exit_order_id, pos.exit_fill_pending = "mkt-1", True
 
     def settle(pos):
-        if settle_outcome == runner_module.EXIT_FILLED:
+        if settle_outcome == base_runner.EXIT_FILLED:
             pos.exit_fill_price, pos.exit_fill_pending = Decimal("98.5"), False
-        elif settle_outcome == runner_module.EXIT_UNFILLED:
+        elif settle_outcome == base_runner.EXIT_UNFILLED:
             pos.close_order_failed, pos.exit_fill_pending = True, False
         return settle_outcome
 
@@ -497,7 +498,7 @@ def _pending_exit(tmp_path, mocker, settle_outcome):
 
 class TestPendingExits:
     def test_a_late_fill_is_recorded_with_its_price(self, tmp_path, mocker):
-        runner, _, _ = _pending_exit(tmp_path, mocker, runner_module.EXIT_FILLED)
+        runner, _, _ = _pending_exit(tmp_path, mocker, base_runner.EXIT_FILLED)
 
         runner._settle_pending_exits("AMD")
 
@@ -505,7 +506,7 @@ class TestPendingExits:
             "action": "SELL", "price": "98.5000", "order": "LATE_FILL", "pnl": "-30.00"}
 
     def test_a_late_fill_is_notified(self, tmp_path, mocker):
-        runner, notes, _ = _pending_exit(tmp_path, mocker, runner_module.EXIT_FILLED)
+        runner, notes, _ = _pending_exit(tmp_path, mocker, base_runner.EXIT_FILLED)
 
         runner._settle_pending_exits("AMD")
 
@@ -520,7 +521,7 @@ class TestPendingExits:
         assert len(_rows(tmp_path)) == rows_before
 
     def test_an_order_ended_unfilled_is_alerted_for_the_retry(self, tmp_path, mocker):
-        runner, notes, _ = _pending_exit(tmp_path, mocker, runner_module.EXIT_UNFILLED)
+        runner, notes, _ = _pending_exit(tmp_path, mocker, base_runner.EXIT_UNFILLED)
 
         runner._settle_pending_exits("AMD")
 
@@ -650,7 +651,7 @@ class _SlowBroker:
 
 
 def _parallel_runner(tmp_path, mocker, broker, tickers=("AMD", "NVDA"), **kwargs):
-    mocker.patch.object(runner_module, "place_stock_order", side_effect=broker.place)
+    mocker.patch.object(base_runner, "place_stock_order", side_effect=broker.place)
     return _runner(tmp_path, mocker, tickers=tickers, mock=False, execution_client=mocker.Mock(),
                    parallel_orders=True, **kwargs)
 
@@ -787,7 +788,7 @@ class TestUnexpectedErrors:
             mocker.patch.object(runner, name)
         mocker.patch.object(runner.feed, "start_stream")
         mocker.patch.object(runner.feed, "stop")
-        mocker.patch.object(runner_module.time_module, "sleep")
+        mocker.patch.object(base_runner.time_module, "sleep")
 
         ticks = []
 
@@ -838,7 +839,7 @@ class TestOvernightHolds:
 
         _enter(runner, _hold(), order=MOC)
 
-        assert runner_module.place_stock_order.call_args.kwargs == {"signal_price": 100.0, "limit_attempts": 3,
+        assert base_runner.place_stock_order.call_args.kwargs == {"signal_price": 100.0, "limit_attempts": 3,
                                                                      "market_fallback": False}
 
     def test_the_end_of_the_session_keeps_the_hold_open(self, tmp_path, mocker):
@@ -1103,7 +1104,7 @@ def _sleeve_runner(tmp_path, mocker, qqq_closes=None, qqq_bars=None, now="2026-1
     closes = [400.0] * 199 if qqq_closes is None else qqq_closes
     notes = []
     if live:
-        mocker.patch.object(runner_module, "place_stock_order",
+        mocker.patch.object(base_runner, "place_stock_order",
                             return_value={"order_id": "o1", "filled_avg_price": 500.0})
         kwargs = {"mock": False, "execution_client": mocker.Mock(), **kwargs}
     runner = WaveStrategyRunner(
@@ -1280,13 +1281,13 @@ class TestQqqSleeveBuy:
 
         runner._buy_sleeve()
 
-        assert runner_module.place_stock_order.call_args.args[1:4] == ("QQQ", 40, "BUY_OPEN")
-        assert runner_module.place_stock_order.call_args.kwargs == {"signal_price": 500.0, "limit_attempts": 3,
+        assert base_runner.place_stock_order.call_args.args[1:4] == ("QQQ", 40, "BUY_OPEN")
+        assert base_runner.place_stock_order.call_args.kwargs == {"signal_price": 500.0, "limit_attempts": 3,
                                                                      "market_fallback": False}
 
     def test_a_live_buy_that_fills_nothing_holds_nothing(self, tmp_path, mocker):
         runner, notes = _sleeve_runner(tmp_path, mocker, live=True)
-        runner_module.place_stock_order.return_value = {"order_id": "o1", "total_filled_qty": 0}
+        base_runner.place_stock_order.return_value = {"order_id": "o1", "total_filled_qty": 0}
 
         runner._buy_sleeve()
 

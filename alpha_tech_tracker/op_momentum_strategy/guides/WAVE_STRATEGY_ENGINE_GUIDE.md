@@ -288,8 +288,9 @@ Not built yet: TradeStation execution, protective stop orders at the broker.
 | `cli/args.py` | `--strategy` and the wave flags; refuses `--replay-*`; picks the wave PID file |
 | `cli/wave.py` | `wave_setups` (config + short tickers), `build_wave_runner`, `run_wave_strategy` (SIGTERM = stop) |
 | `op_momentum_trade_engine.py` | Branches `run` / `start` to the wave runner; mock builds no broker client |
-| `wave_strategy_runner.py` | `WaveStrategyRunner`: session loop, intents → positions / orders, state, trades CSV |
-| `strategies/base.py` | The `Strategy` protocol the runner drives |
+| `strategies/runner.py` | `StrategyRunner`, shared with other strategies: session loop, intents → positions / orders, state, trades CSV |
+| `wave_strategy_runner.py` | `WaveStrategyRunner`, its subclass: shared balance, drive gate, overnight holds, QQQ sleeve |
+| `strategies/base.py` | The `Strategy` protocol for new strategies (the wave strategy keeps its own bars and clock) |
 | `wave_strategy/` | The strategy shared with the monitor: `strategy.py`, `feed.py` (`BarFeed`), `intents.py`, `trades.py`, `specs.py`, `session.py`, `bars.py`, `drive_gate.py`, `qqq_sleeve.py` |
 
 Tests: `tests/op_momentum_trade_engine/test_wave_strategy_runner.py`, `test_wave_strategy_cli.py`,

@@ -1,0 +1,826 @@
+"""Runs a strategy: the session loop, bars, positions, orders, failed closes, state and restarts. What the strategy is
+asked and told is in `base.py`. The wave engine is a subclass (`wave_strategy_runner.py`) that also keeps what only it needs.
+
+Mock execution fills at the strategy's own prices. In live mode the broker's fills go on the positions, while the strategy
+is told them in its reports."""
+
+import csv
+import json
+import logging
+import os
+import threading
+import time as time_module
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pandas as pd
+
+from alpha_tech_tracker.op_momentum_strategy.cli.daemon import _LOG_DIR
+from alpha_tech_tracker.op_momentum_strategy.config import _notify
+from alpha_tech_tracker.op_momentum_strategy.models import ActivePosition, _D
+from alpha_tech_tracker.op_momentum_strategy.order_executor import place_stock_order
+from alpha_tech_tracker.op_momentum_strategy.position_monitor import EXIT_FILLED, EXIT_UNFILLED, PositionMonitor
+from alpha_tech_tracker.op_momentum_strategy.strategies.base import (
+    CLOSE_FAILED,
+    CLOSED,
+    ENTRY_FAILED,
+    FILLED,
+    Report,
+    SessionContext,
+)
+from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.feed import BarFeed
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.intents import (
+    BAR_CLOSE,
+    ENTER,
+    EXIT,
+    MOC,
+    MOO,
+    MOVE_STOP,
+    STOP,
+    SYSTEM,
+    TARGET,
+)
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
+    AFTER_CLOSE_MINUTES,
+    BAR_MINUTES,
+    REGULAR_CLOSE,
+    _now_et,
+    is_trading_day,
+    session_close,
+)
+
+
+END_OF_DAY = "end_of_day"
+# price: the fill (the strategy's price in mock); signal_price: the strategy's price, which the monitor alerts
+TRADE_COLUMNS = ["time", "ticker", "setup", "action", "price", "shares", "order", "pnl", "signal_price", "slots"]
+MAX_CLOSE_RETRIES = 3
+FAILED = "FAILED"
+RETRY = "RETRY"
+LATE_FILL = "LATE_FILL"  # the fill of an exit order that was still working when the close returned
+# the last retry of failed closes runs before the close: a market order sent after it waits for the next open
+FINAL_RETRY_LEAD = timedelta(minutes=3)
+
+
+def trade_key(trade):
+    """trade: a strategy's trade object, or an intent that carries its own facts."""
+    return f"{trade.ticker}|{trade.setup}|{trade.entry_time.isoformat()}"
+
+
+class _LatestBars:
+    """The latest-bar lookup PositionMonitor expects from a signal engine, served from the runner's bars."""
+
+    def __init__(self, runner):
+        self._runner = runner
+
+    def get_latest_bar(self, ticker):
+        bars = self._runner.bars.get(ticker)
+        if bars is None or bars.empty:
+            return None
+        row = bars.iloc[-1]
+        return pd.Series({"Open": row["open"], "High": row["high"], "Low": row["low"], "Close": row["close"]},
+                         name=bars.index[-1])
+
+
+def _positive(value):
+    return isinstance(value, (int, float, str, Decimal)) and float(value) > 0
+
+
+class StrategyRunner:
+    """`strategy` implements `base.Strategy`; its `sink` is set to this runner's. Every slot has the same money
+    (`capital` / `slots`), and a slot is taken from the entry order until the position is closed."""
+
+    label = "strategy engine"  # in notifications
+    log_label = "ENGINE"  # in the log
+    file_prefix = "strategy_engine"  # of the trades CSV
+    window_label = "STRATEGY"
+    exit_reasons = {STOP: "stop", TARGET: "target", BAR_CLOSE: "bar_close", MOC: "close", MOO: "open"}
+    other_exit = "exit"
+
+    def __init__(self, strategy, market_data_client, execution_client=None, mock=True, capital=10_000, slots=1,
+                 state_file=None, trades_dir=_LOG_DIR, notify=_notify, now=_now_et, parallel_orders=False,
+                 close_lead_minutes=5):
+        if state_file is None:
+            raise ValueError("a strategy engine needs a state file of its own")
+        self._set_up(execution_client, mock, state_file, trades_dir, notify, now, parallel_orders)
+        self.sizing = EvenSlots(capital, slots)
+        self.close_lead = timedelta(minutes=close_lead_minutes)
+        self.context = None
+        self._bars = {}
+        self.strategy = strategy
+        strategy.sink = self._on_intent
+        self.universe = strategy.universe()
+        self._connect(market_data_client, self.universe.history_days)
+
+    def _set_up(self, execution_client, mock, state_file, trades_dir, notify, now, parallel_orders):
+        """What doesn't need the strategy yet."""
+        if not mock and execution_client is None:
+            raise ValueError("live execution needs an execution client")
+        self.log = logging.getLogger(type(self).__module__)
+        self.mock = mock
+        self.client = execution_client
+        self.state_file = Path(state_file)
+        self.trades_dir = Path(trades_dir)
+        self.notify = notify
+        self.now = now
+        self.lock = threading.RLock()
+        self.errors_alerted = set()
+        # live: each ticker's entry / exit orders go out on its own order thread, so a slow fill on one ticker does
+        # not hold up the others; an entry's slots and cost are reserved until its order returns
+        self.parallel_orders = parallel_orders and not mock
+        self.order_lanes = {}
+        self.order_futures = []
+        self.reserved = {}
+        self.inline_orders = False
+        self.slot_weights = {}
+        self.positions = {}
+        self.reports = deque()
+        self.in_strategy = 0
+        self.acted = False  # the strategy gave an order since this was last cleared
+        self.done = {"final_retry": False}
+
+    def _connect(self, market_data_client, history_days=None):
+        """The feed and the position monitor, once the strategy exists."""
+        options = {} if history_days is None else {"history_days": history_days}
+        self.feed = BarFeed(market_data_client, on_bar=self._on_bar, on_backfill=self._merge_backfill,
+                            alert=self._system_alert, now=self.now, lock=self.lock, **options)
+        self.position_monitor = PositionMonitor(self.client, _LatestBars(self), mock_trade_execution=self.mock)
+
+    # --- the session's facts ------------------------------------------------
+
+    @property
+    def tickers(self):
+        """Every ticker streamed, traded or only read."""
+        return self.universe.traded + self.universe.read
+
+    @property
+    def order_tickers(self):
+        """The tickers this engine sends orders for: at the broker it answers for these only."""
+        return self.universe.traded
+
+    @property
+    def bars(self):
+        return self._bars
+
+    @property
+    def session(self):
+        return self.context.session
+
+    @property
+    def close_time(self):
+        return self.context.close_time
+
+    @property
+    def session_end(self):
+        return (datetime.combine(self.session, self.close_time) + timedelta(minutes=AFTER_CLOSE_MINUTES)).time()
+
+    def last_close(self, ticker):
+        frame = self.bars.get(ticker)
+        if frame is None or frame.empty or frame.index[-1].date() != self.session:
+            return None
+        return float(frame["close"].iloc[-1])
+
+    # --- the strategy ---------------------------------------------------------
+
+    def _start_session(self, now):
+        """Loads the bars and hands the strategy its session. Today's bars are held back for _catch_up."""
+        self._loaded = self.feed.session_bars(self.tickers, now)
+        self._bars = {t: frame[frame.index.date < now.date()] for t, frame in self._loaded.items()}
+        close = session_close(now.date())
+        self.context = SessionContext(
+            session=now.date(), close_time=close, half_day=close < REGULAR_CLOSE,
+            close_orders_at=(datetime.combine(now.date(), close) - self.close_lead).time(), bars=self._bars, now=self.now)
+        self._call(self.strategy.start_session, self.context)
+
+    def _catch_up(self):
+        """After a start during the session: today's bars so far, in order. Those a restored strategy has seen are only
+        put back; the others go to it as if they came in now, late (it sees that from the clock)."""
+        bars = sorted((stamp, i, ticker) for i, ticker in enumerate(self.tickers)
+                      for stamp in self._loaded[ticker].index if stamp.date() == self.session)
+        for stamp, _, ticker in bars:
+            row = self._loaded[ticker].loc[stamp]
+            bar = {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close")}}
+            self._add_bar(ticker, bar)
+            seen = self._seen.get(ticker)
+            if seen is None or stamp > seen:
+                self._strategy_bar(ticker, bar)
+
+    def _strategy_bar(self, ticker, bar):
+        self._call(self.strategy.on_bar, ticker, bar)
+
+    def _on_time(self, now):
+        self.acted = False
+        self._call(self.strategy.on_time, now)
+        if self.acted:
+            self._save_state()
+
+    def _finish_strategy(self):
+        """After the last bar, before what is still open is closed."""
+
+    def _stays_open(self, key, pos):
+        """Whether a position is meant to be held overnight."""
+        return False
+
+    def _call(self, method, *args):
+        """One call into the strategy at a time. Reports of what it does meanwhile wait until the call has returned."""
+        with self.lock:
+            self.in_strategy += 1
+            try:
+                method(*args)
+            finally:
+                self.in_strategy -= 1
+            self._deliver_reports()
+
+    def _report(self, kind, key, pos=None, shares=0, price=None, unconfirmed=False):
+        ticker, setup = key.split("|")[:2]
+        with self.lock:
+            self.reports.append(Report(kind=kind, key=key, ticker=ticker, setup=setup, shares=int(shares),
+                                       price=None if price is None else float(price), unconfirmed=unconfirmed))
+            self._deliver_reports()
+
+    def _deliver_reports(self):
+        while self.reports and not self.in_strategy:
+            self.in_strategy += 1
+            try:
+                self.strategy.on_report(self.reports.popleft())
+            finally:
+                self.in_strategy -= 1
+
+    # --- lifecycle -------------------------------------------------------
+
+    def prepare(self):
+        now = self.now()
+        self._seen = {}
+        self._start_session(now)
+        self._load_state()
+        self._after_load()
+        self._check_broker_flat("before the open")
+        self._catch_up()
+        self.feed.start_session(self.session, self.tickers, self.close_time, now)
+        self._save_state()
+
+    def _after_load(self):
+        pass
+
+    def tick(self):
+        now = self.now()
+        with self.lock:
+            self.feed.flush_due(now)
+            if self.feed.backfill is not None:
+                self.feed.run_backfill(now)
+            self._on_time(now)
+            if not self.done["final_retry"] and now.time() >= self._final_retry_at():
+                self.done["final_retry"] = True
+                self._retry_failed_closes(final=True)
+        self.feed.watchdog(now)
+
+    def finish(self, session_over=True):
+        """End of session: anything still open is closed at its last close, unless it is meant to stay. A stop before
+        the session ends (restart, SIGTERM, crash) only saves the state, so the next process picks the open positions
+        up again."""
+        with self.lock:
+            self.inline_orders = True
+        self.drain_orders()
+        with self.lock:
+            if not session_over:
+                self.log.warning("Stopped before the end of the session; %d open positions kept for the restart",
+                               len(self.open_positions()))
+                self._save_state()
+                return
+            self._finish_strategy()
+            for key, pos in list(self.positions.items()):
+                if pos.is_closed or self._stays_open(key, pos):
+                    continue
+                last = self.last_close(pos.ticker)
+                price = last if last is not None else pos.entry_stock_price
+                self._close(pos, END_OF_DAY, price, "SELL" if pos.signal == "BULLISH" else "COVER", MOC)
+            self._settle_pending_exits()
+            self._alert_unclosed()
+            self._check_broker_flat("after the close")
+            try:
+                self._session_summary()
+            finally:
+                self._save_state()
+
+    def run(self, poll_seconds=1.0):
+        today = self.now().date()
+        if not is_trading_day(today):
+            self.log.info("Market closed today (%s); nothing to trade", today)
+            return
+        self.prepare()
+        self.feed.start_stream()
+        mode = "mock" if self.mock else "live"
+        self._system_alert(f"{self.label} started for {today} ({mode}): {len(self.tickers)} tickers, "
+                           f"{self._money_text()}", logging.INFO)
+        session_over = False
+        try:
+            while self.now().time() < self.session_end:
+                try:
+                    self.tick()
+                except Exception:
+                    self._unexpected_error("tick")
+                time_module.sleep(poll_seconds)
+            session_over = True
+        finally:
+            self.finish(session_over)
+            self.feed.stop()
+            self._shut_down()
+            for lane in self.order_lanes.values():
+                lane.shutdown(wait=False)
+
+    def _money_text(self):
+        return f"${self.sizing.capital:,.0f} in {self.sizing.slots} slots of ${self.sizing.slot_money:,.0f}"
+
+    def _shut_down(self):
+        pass
+
+    # --- bars ------------------------------------------------------------
+
+    def _on_bar(self, ticker, bar):
+        try:
+            self._handle_bar(ticker, bar)
+        except Exception:
+            self._unexpected_error(f"{ticker} bar")
+
+    def _unexpected_error(self, where):
+        """Live: an unexpected error is logged and alerted (once per place) and the session goes on, so the open
+        positions are still managed and closed. Mock (replay, tests) raises it."""
+        if self.mock:
+            raise
+        self.log.exception("%s unexpected error in %s", self.log_label, where)
+        if where not in self.errors_alerted:
+            self.errors_alerted.add(where)
+            self._system_alert(f"ENGINE ERROR in {where}, the session goes on; check the log")
+
+    def _handle_bar(self, ticker, bar):
+        if not self._add_bar(ticker, bar):
+            return
+        self.log.info("5-min %-6s %s O=%.2f H=%.2f L=%.2f C=%.2f (%d min)", ticker, f"{bar['time']:%H:%M}",
+                      bar["open"], bar["high"], bar["low"], bar["close"], bar.get("minutes", BAR_MINUTES))
+        self._strategy_bar(ticker, bar)
+        self._settle_pending_exits(ticker)
+        self._retry_failed_closes(ticker)
+        self._save_state()
+
+    def _add_bar(self, ticker, bar):
+        """Append a closed 5-min bar; False when the ticker already has a bar at that time."""
+        frame = self._bars[ticker]
+        if bar["time"] in frame.index:
+            return False
+        self._bars[ticker] = pd.concat([frame, pd.DataFrame(
+            [[bar["open"], bar["high"], bar["low"], bar["close"]]],
+            columns=["open", "high", "low", "close"], index=pd.DatetimeIndex([bar["time"]]))])
+        return True
+
+    def _merge_backfill(self, gap_start, fetched):
+        if fetched is None:
+            return
+        bars = self.bars
+        for ticker, frame in fetched.items():
+            missing = frame[~frame.index.isin(bars[ticker].index)]
+            if not missing.empty:
+                bars[ticker] = pd.concat([bars[ticker], missing]).sort_index()
+                self._backfilled(ticker, missing)
+                self.log.info("%s: backfilled %d bars from %s", ticker, len(missing), f"{gap_start:%H:%M}")
+        self._save_state()
+
+    def _backfilled(self, ticker, missing):
+        """Bars that came late: the strategy gets them too, in their order."""
+        for stamp, row in missing.iterrows():
+            self._strategy_bar(ticker, {"time": stamp, **{n: float(row[n]) for n in ("open", "high", "low", "close")}})
+
+    # --- intents ---------------------------------------------------------
+
+    def _on_intent(self, intent):
+        """What the strategy wants. An entry that is refused comes back at once as the reason, else None; what becomes of
+        a sent order comes as a report."""
+        self.acted = True
+        if intent.kind == SYSTEM:
+            self._system_alert(intent.message, intent.level)
+        elif intent.kind == ENTER:
+            return self._enter(intent)
+        elif intent.kind == EXIT:
+            self._exit(intent)
+        elif intent.kind == MOVE_STOP:
+            pos = self.positions.get(trade_key(intent.facts))
+            if pos is not None and not pos.is_closed:
+                pos.hard_stop_price = _D(str(intent.price))
+                self.log.info("%s %s", self.log_label, intent.message)
+        else:
+            self.log.info("%s %s", self.log_label, intent.message)
+        return None
+
+    def open_positions(self):
+        return [pos for pos in self.positions.values() if not pos.is_closed]
+
+    def _plan_positions(self):
+        """The open positions that take slots."""
+        return [(key, pos) for key, pos in self.positions.items() if not pos.is_closed]
+
+    def _slots_in_use(self):
+        return (sum(self.slot_weights.get(key, 1) for key, pos in self._plan_positions())
+                + sum(slots for slots, _ in self.reserved.values()))
+
+    def _enter(self, intent):
+        if intent.facts.ticker not in self.order_tickers:
+            raise ValueError(f"{intent.facts.ticker} is not a ticker this strategy trades")
+        if self._slots_in_use() >= self.sizing.slots:
+            return self._skip(intent, f"all {self.sizing.slots} slots in use")
+        shares = self.sizing.shares(intent.price)
+        if shares < 1:
+            why = f"one share costs more than a slot (${self.sizing.slot_money:,.0f})"
+            self._system_alert(f"NOT TRADED {intent.facts.ticker} | {intent.facts.setup} | {why}")
+            return self._skip(intent, why)
+        self._send_entry(intent, _D(str(intent.price)), shares, 1, _D(str(self.sizing.slot_money)))
+        return None
+
+    def _send_entry(self, intent, price, shares, slots, budget, order_options=None, order_name=None):
+        """order_name: the trades CSV's `order` when it isn't the intent's."""
+        trade = intent.facts
+        long = trade.side == 1
+        action = "BUY_OPEN" if long else "SELL_SHORT"
+        key = trade_key(trade)
+        order_name = order_name or intent.order
+        if self.mock:
+            self._open(intent, key, long, f"mock-{key}", price, shares, slots, budget, order_name)
+            return
+        self.reserved[key] = (slots, price * shares)
+        self._dispatch(trade.ticker, lambda: self._place_entry(intent, key, long, action, price, shares, slots,
+                                                               budget, order_options or {}, order_name))
+
+    def _place_order(self, ticker, shares, action, price, **options):
+        return place_stock_order(self.client, ticker, shares, action, signal_price=price, **options)
+
+    def _place_entry(self, intent, key, long, action, price, shares, slots, budget, order_options, order_name):
+        """The entry order (an order thread when parallel); the position is added, and the reservation dropped, in
+        one locked step, so the slots are never counted twice or not at all."""
+        trade = intent.facts
+        order = fill = unresolved = None
+        try:
+            order = self._place_order(trade.ticker, shares, action, float(price), **order_options)
+            filled = int(order.get("total_filled_qty", shares))
+            if filled > 0:
+                fill = self._fill_price(order) or price
+        except Exception as exc:
+            self.log.exception("%s %s order failed for %s", self.log_label, action, trade.ticker)
+            unresolved = getattr(exc, "client_order_id", None)
+        with self.lock:
+            self.reserved.pop(key, None)
+            unconfirmed = bool(unresolved or (order is not None and order.get("still_working")))
+            if unconfirmed:
+                self._system_alert(f"ENTRY UNCONFIRMED {trade.ticker} | {trade.setup} | {action} x{shares}: more may "
+                                   f"fill than the engine tracks; check the broker")
+            if order is None:
+                self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action} x{shares}")
+                self._report(ENTRY_FAILED, key, unconfirmed=unconfirmed)
+                return
+            if fill is None:
+                self._system_alert(f"ENTRY FAILED {trade.ticker} | {trade.setup} | {action}: nothing filled")
+                self._report(ENTRY_FAILED, key, unconfirmed=unconfirmed)
+                return
+            self._open(intent, key, long, order.get("order_id"), fill, filled, slots, budget, order_name,
+                       unconfirmed)
+            self._save_state()
+
+    def _open(self, intent, key, long, order_id, fill, shares, slots, budget, order_name, unconfirmed=False):
+        trade = intent.facts
+        pos = self._add_position(key, trade.ticker, long, order_id, fill, shares, trade.entry_time, budget,
+                                 stop=trade.stop)
+        self.slot_weights[key] = slots
+        self._record(trade.ticker, trade.setup, intent.action, fill, pos.shares,
+                     order_name, signal_price=_D(str(intent.price)), slots=slots)
+        self._notify(f"{'[SIMULATE] ' if self.mock else ''}{intent.action} {trade.ticker} x{pos.shares} "
+                     f"@ {fill:.2f} | {trade.setup}" + (f" | {slots} slots" if slots > 1 else ""))
+        self._report(FILLED, key, shares=pos.shares, price=fill, unconfirmed=unconfirmed)
+
+    # --- order threads -----------------------------------------------------
+
+    def _dispatch(self, ticker, job):
+        """Run an order job: on the ticker's order thread when parallel (one at a time per ticker, so an exit waits
+        for its entry), else here."""
+        if not self.parallel_orders or self.inline_orders:
+            job()
+            return
+        lane = self.order_lanes.get(ticker)
+        if lane is None:
+            lane = self.order_lanes[ticker] = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"orders-{ticker}")
+        self.order_futures = [f for f in self.order_futures if not f.done()]
+        self.order_futures.append(lane.submit(self._run_order_job, ticker, job))
+
+    def _run_order_job(self, ticker, job):
+        try:
+            job()
+        except Exception:
+            with self.lock:
+                self._unexpected_error(f"{ticker} order")
+
+    def drain_orders(self):
+        """Wait for the order threads' jobs (call without the lock: the jobs take it)."""
+        pending, self.order_futures = self.order_futures, []
+        wait(pending)
+
+    def _add_position(self, key, ticker, long, order_id, fill, shares, bar_time, capital, stop=None):
+        pos = ActivePosition(
+            ticker=ticker, signal="BULLISH" if long else "BEARISH", option_symbol="", entry_order_id=order_id,
+            contracts=0, entry_stock_price=fill, or_high=fill, or_low=fill, or_range=_D("0"),
+            hard_stop_price=_D(str(stop)) if stop is not None else _D("0"), fallback_price=_D("0"),
+            trade_type="stock", shares=int(shares), entry_bar_time=bar_time, entry_time=self.now(),
+            window_label=self.window_label, slot_capital=capital,
+            simulated_entry_mid=fill if self.mock else None, entry_fill_price=None if self.mock else fill)
+        self.position_monitor.add_position(pos)
+        self.positions[key] = pos
+        return pos
+
+    def _exit(self, intent):
+        if self.parallel_orders and not self.inline_orders:
+            self._dispatch(intent.facts.ticker, lambda: self._exit_on_order_thread(intent))
+            return
+        pos = self._exit_position(intent)
+        if pos is None:
+            return
+        self._close(pos, self.exit_reasons.get(intent.order, self.other_exit), intent.price, intent.action, intent.order,
+                    setup=intent.facts.setup)
+
+    def _exit_position(self, intent):
+        pos = self.positions.get(trade_key(intent.facts))
+        if pos is None or pos.is_closed:
+            self.log.info("%s no open position for: %s", self.log_label, intent.message)
+            return None
+        return pos
+
+    def _exit_on_order_thread(self, intent):
+        """The exit's order without the lock (after the ticker's entry, on the same order thread); the position is
+        marked closed first, so nothing else closes it meanwhile."""
+        reason = self.exit_reasons.get(intent.order, self.other_exit)
+        with self.lock:
+            pos = self._exit_position(intent)
+            if pos is None:
+                return
+            pos.is_closed = True
+        self._send_close(pos, reason, intent.price)
+        with self.lock:
+            self._record_close(pos, reason, intent.price, intent.action, intent.order, intent.facts.setup)
+            self._save_state()
+
+    def _close(self, pos, reason, price, action, order, setup=None, order_options=None):
+        self._send_close(pos, reason, price, order_options)
+        self._record_close(pos, reason, price, action, order, setup)
+
+    def _send_close(self, pos, reason, price, order_options=None):
+        override = _D(str(price)) if price is not None else None
+        try:
+            self.position_monitor._close_position(pos, reason, exit_stock_price_override=override,
+                                                  order_options=order_options)
+        except Exception:
+            self.log.exception("%s close failed for %s", self.log_label, pos.ticker)
+            pos.is_closed, pos.exit_reason, pos.close_order_failed = True, reason, True
+        if self.mock and override is not None and not pos.close_order_failed:
+            pos.simulated_exit_mid = override  # PositionMonitor rounds its simulated fill to the cent
+
+    def _record_close(self, pos, reason, price, action, order, setup=None):
+        pos.exit_time = self.now()
+        if pos.close_order_failed:
+            self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares} | {reason}: retried on the next bars, then "
+                               f"at the end of the session")
+            self._record(pos.ticker, setup or self._setup_of(pos), action, None, pos.shares, FAILED, signal_price=price)
+            self._report(CLOSE_FAILED, self._key_of(pos), shares=pos.shares)
+            return
+        override = _D(str(price)) if price is not None else None
+        exit_price = pos.simulated_exit_mid if self.mock else (pos.exit_fill_price or override)
+        self._record(pos.ticker, setup or self._setup_of(pos), action, exit_price, pos.shares, order,
+                     pnl=self._pnl(pos, exit_price), signal_price=price)
+        self._report(CLOSED, self._key_of(pos), shares=pos.shares, price=exit_price)
+
+    def _retry_failed_closes(self, ticker=None, final=False):
+        """Close orders that failed: again on each of the ticker's next bars (MAX_CLOSE_RETRIES times), and with a
+        market order at the end of the session whatever the count. Nothing is sent after the last retry or the
+        close: the last bar completes at the close, and an order then would fill at the next open."""
+        if (not final and self.done["final_retry"]) or self.now().time() >= self.close_time:
+            return
+        for key, pos in list(self.positions.items()):
+            if not (pos.is_closed and pos.close_order_failed) or pos.close_order_reconciled:
+                continue
+            if ticker is not None and pos.ticker != ticker:
+                continue
+            if not final and pos.close_retry_count >= MAX_CLOSE_RETRIES:
+                if not pos.close_alert_sent:
+                    pos.close_alert_sent = True
+                    self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: {MAX_CLOSE_RETRIES} retries "
+                                       f"failed, the end of the session tries a market order; close manually now")
+                continue
+            if self.now().time() >= self.close_time:  # the closes before this one can take minutes
+                return
+            pos.close_retry_count += 1
+            try:
+                self.position_monitor._close_stock_position(pos, END_OF_DAY if final else pos.exit_reason)
+            except Exception:
+                self.log.exception("%s close retry failed for %s", self.log_label, pos.ticker)
+                pos.close_order_failed = True
+            if pos.close_order_failed:
+                continue
+            exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
+            self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
+                         pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
+            self._report(CLOSED, key, shares=pos.shares, price=exit_price)
+
+    def _settle_pending_exits(self, ticker=None):
+        """Exit orders left working at the broker (a slow market order): once filled, the exit price over all the
+        exit's fills is recorded (LATE_FILL row); one that ended short of the shares becomes a failed close."""
+        if self.mock:
+            return
+        for key, pos in list(self.positions.items()):
+            if not pos.exit_fill_pending or (ticker is not None and pos.ticker != ticker):
+                continue
+            outcome = self.position_monitor.settle_pending_exit(pos)
+            if outcome == EXIT_FILLED:
+                self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER",
+                             pos.exit_fill_price, pos.shares, LATE_FILL, pnl=self._pnl(pos, pos.exit_fill_price))
+                self._notify(f"LATE FILL {pos.ticker} x{pos.shares} @ {pos.exit_fill_price:.2f} | "
+                             f"{key.split('|')[1]}")
+            elif outcome == EXIT_UNFILLED:
+                self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: the working exit order "
+                                   f"{pos.exit_order_id} ended unfilled; retrying the close")
+                self._report(CLOSE_FAILED, key, shares=pos.shares)
+
+    def _fill_price(self, order):
+        """The average fill price over the escalation's orders, else the broker's for its last order (the placement
+        response comes back before the fill)."""
+        for value in (order.get("avg_fill_price"), order.get("filled_avg_price")):
+            if _positive(value):
+                return _D(str(value))
+        value = self._order_status(order.get("order_id")).get("filled_avg_price")
+        return _D(str(value)) if _positive(value) else None
+
+    def _order_status(self, order_id):
+        try:
+            status = self.client.order_status(order_id)
+        except Exception:
+            self.log.warning("%s could not read the fill price of order %s", self.log_label, order_id, exc_info=True)
+            return {}
+        return status if isinstance(status, dict) else {}
+
+    def _final_retry_at(self):
+        return (datetime.combine(self.now().date(), self.close_time) - FINAL_RETRY_LEAD).time()
+
+    def _alert_unclosed(self):
+        """After the close no order is sent (it would fill at the next open, unseen): each close still failed is
+        alerted for a manual close instead."""
+        for pos in self.positions.values():
+            if pos.is_closed and pos.close_order_failed and not pos.close_order_reconciled:
+                self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares}: still open at the broker after the "
+                                   f"close; close it manually before the next open")
+            elif pos.exit_fill_pending:
+                self._system_alert(f"EXIT STILL WORKING {pos.ticker} x{pos.shares}: order {pos.exit_order_id} not "
+                                   f"filled by the end of the session; check it at the broker")
+
+    def _check_broker_flat(self, when):
+        """Outside the session the broker should hold none of the engine's tickers beyond its open positions (any
+        overnight holds) and the closes it knows failed; anything else (an order that filled unseen) is alerted for a
+        manual close."""
+        if self.mock:
+            return
+        try:
+            held = self.client.get_open_positions()
+        except Exception:
+            self.log.warning("%s could not read the broker's positions %s", self.log_label, when, exc_info=True)
+            return
+        if not isinstance(held, dict):
+            return
+        known = {}
+        for pos in self.positions.values():
+            if not pos.is_closed or (pos.close_order_failed and not pos.close_order_reconciled):
+                known[pos.ticker] = known.get(pos.ticker, 0) + pos.shares * (1 if pos.signal == "BULLISH" else -1)
+        extra = {}
+        for ticker in self.order_tickers:
+            qty = float(held.get(ticker, {}).get("qty") or 0) - known.get(ticker, 0)
+            if qty:
+                extra[ticker] = qty
+        if extra:
+            listed = ", ".join(f"{t} {q:+g}" for t, q in sorted(extra.items()))
+            self._system_alert(f"BROKER NOT FLAT {when}: {listed} shares the engine does not hold; close manually")
+
+    def _key_of(self, pos):
+        return next((key for key, p in self.positions.items() if p is pos), f"{pos.ticker}||")
+
+    def _setup_of(self, pos):
+        return self._key_of(pos).split("|")[1]
+
+    @staticmethod
+    def _pnl(pos, exit_price):
+        if exit_price is None:
+            return None
+        side = 1 if pos.signal == "BULLISH" else -1
+        return (_D(str(exit_price)) - pos.entry_stock_price) * pos.shares * side
+
+    def _skip(self, intent, why):
+        self.log.info("%s skipped (%s): %s", self.log_label, why, intent.message)
+        return why
+
+    # --- output ----------------------------------------------------------
+
+    def _record(self, ticker, setup, action, price, shares, order, pnl=None, signal_price=None, slots=None):
+        path = self.trades_dir / f"{self.file_prefix}_trades_{self.session}.csv"
+        is_new = not path.exists()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", newline="") as handle:
+            writer = csv.writer(handle)
+            if is_new:
+                writer.writerow(TRADE_COLUMNS)
+            writer.writerow([self.now().isoformat(timespec="seconds"), ticker, setup, action,
+                             "" if price is None else f"{float(price):.4f}", shares, order or "",
+                             "" if pnl is None else f"{float(pnl):.2f}",
+                             "" if signal_price is None else f"{float(signal_price):.4f}",
+                             "" if slots is None else slots])
+
+    def _session_summary(self):
+        closed = [p for p in self.positions.values() if p.is_closed and p.exit_time is not None
+                  and p.exit_time.date() == self.session]
+        if closed:
+            self._notify(f"{self.session} {self.label}: {len(closed)} trades closed, ${self._total_pnl(closed):+,.2f}")
+
+    def _total_pnl(self, positions):
+        return sum((self._pnl(p, p.simulated_exit_mid if self.mock else p.exit_fill_price) or Decimal("0")
+                    for p in positions), Decimal("0"))
+
+    def _system_alert(self, message, level=logging.WARNING):
+        self.log.log(level, "SYSTEM %s", message)
+        self._notify(message)
+
+    def _notify(self, message):
+        try:
+            self.notify(f"[{self.label}] {message}")
+        except Exception:
+            self.log.exception("Notification failed")
+
+    # --- state -----------------------------------------------------------
+
+    def _strategy_state(self):
+        return {"session": self.session.isoformat(), "strategy": self.strategy.state(),
+                "bars_seen": {t: frame.index[-1].isoformat() for t, frame in self._bars.items()
+                              if not frame.empty and frame.index[-1].date() == self.session}}
+
+    def _restore_strategy(self, state):
+        """True when the state is today's and the strategy has taken it over."""
+        if state.get("session") != self.session.isoformat():
+            return False
+        self.strategy.restore(state["strategy"])
+        self._seen = {t: pd.Timestamp(stamp) for t, stamp in state["bars_seen"].items()}
+        return True
+
+    def _extra_state(self):
+        return {}
+
+    def _restore_extra_state(self, state):
+        pass
+
+    def _held_keys(self, positions):
+        """The positions of an earlier session that are meant to be still open."""
+        return set()
+
+    def _load_state(self):
+        if not self.state_file.exists():
+            return
+        try:
+            state = json.loads(self.state_file.read_text())
+        except (OSError, ValueError):
+            self.log.warning("Unreadable state file %s; starting fresh", self.state_file)
+            return
+        positions = {key: ActivePosition.from_dict(d) for key, d in state.get("positions", {}).items()}
+        if not self._restore_strategy(state):
+            failed = state.get("failed_closes", {})
+            held = {k for k in self._held_keys(positions) if k not in failed}
+            left = [p for key, p in positions.items() if (not p.is_closed or key in failed) and key not in held]
+            if left:
+                self._system_alert("positions from an earlier session are still open in the state file, check the "
+                                   "broker: " + ", ".join(f"{p.ticker} x{p.shares}" for p in left))
+            self.positions = {key: p for key, p in positions.items() if key in held and not p.is_closed}
+            self.slot_weights = {k: w for k, w in state.get("slot_weights", {}).items() if k in self.positions}
+            for pos in self.positions.values():
+                self.position_monitor.add_position(pos)
+            return
+        self.done.update(state.get("done", {}))
+        self._restore_extra_state(state)
+        self.slot_weights = dict(state.get("slot_weights", {}))
+        for key, retries in state.get("failed_closes", {}).items():
+            if key in positions:
+                positions[key].close_order_failed, positions[key].close_retry_count = True, int(retries)
+        self.positions = positions
+        for pos in positions.values():
+            self.position_monitor.add_position(pos)
+
+    def _save_state(self):
+        with self.lock:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            state = self._strategy_state()
+            state["done"] = self.done
+            state["positions"] = {key: pos.to_dict() for key, pos in self.positions.items()}
+            state["slot_weights"] = {k: w for k, w in self.slot_weights.items() if k in self.positions}
+            state.update(self._extra_state())
+            state["failed_closes"] = {key: pos.close_retry_count for key, pos in self.positions.items()
+                                      if pos.is_closed and pos.close_order_failed}
+            temp = self.state_file.with_name(f"{self.state_file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            temp.write_text(json.dumps(state, indent=1, default=str))
+            temp.replace(self.state_file)

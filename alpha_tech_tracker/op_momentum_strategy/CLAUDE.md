@@ -39,7 +39,8 @@ The same signal logic drives both **live trading** (`trade_engine.py`) and **bac
 | `wave_strategy_runner.py` | `WaveStrategyRunner`: the wave strategy engine (`--strategy wave-setups`). Trades the wave setup monitor's intraday signals with stock orders: $balance / slots a trade, skips when slots or balance are used, closes on the strategy's exit intents through `PositionMonitor._close_position`, mock fills at the strategy's prices; own log, state, PID and trades CSV (`logs/wave_strategy_engine*`). See `guides/WAVE_STRATEGY_ENGINE_GUIDE.md` |
 | `cli/wave.py` | Builds and runs the `WaveStrategyRunner` from the engine's arguments (config + short tickers, SIGTERM = stop with the state kept) |
 | `wave_strategy/` | The wave setup strategy shared by the monitor and the engine: `strategy.py` (`WaveSetupStrategy`, decisions as intents, `state()` / `restore()`), `feed.py` (`BarFeed`: warm-up, 5-min bars, refetch, backfill, watchdog), `intents.py`, `trades.py` (`evaluate_setup`), `specs.py` (config), `session.py`, `bars.py`, `drive_gate.py` (the engine's `--drive-long-gate`: 2-slot drive long on days the picks' drive long made money, Finding 49), `qqq_sleeve.py` (the engine's `--qqq-sleeve`: idle cash in QQQ while it trends up, Finding 50) |
-| `strategies/base.py` | The `Strategy` protocol the wave runner drives |
+| `strategies/runner.py` | `StrategyRunner`: runs any strategy that follows `strategies/base.py` (session loop, bars, even slots, orders, closes and retries, broker checks, state, trades CSV, reports back to the strategy); `WaveStrategyRunner` is a subclass |
+| `strategies/base.py` | The `Strategy` protocol a strategy follows, with `Universe`, `SessionContext` and `Report` |
 
 ### Support Modules
 
@@ -584,6 +585,7 @@ PYTHONPATH=/Users/victorhuang/work/alpha_tech_tracker \
 | `test_trade_engine.py` | `TickerSelector`, `OpMomentumTradeEngine._enter_position()`, signal buffer, rank-weighted sizing, multi-window state; `TestEnterReentry` — `_enter_reentry()` signal direction, hard stop override, trailing arm, rank/window passthrough |
 | `test_parse_windows.py` | `_parse_windows()` — CLI window args → `WindowConfig` objects, morning-split fractions; `--ticker-set` resolution logic and arg parsing |
 | `test_wave_strategy.py`, `test_wave_strategy_feed.py`, `test_wave_strategy_intents.py` | The shared wave setup strategy, `BarFeed` and intents |
+| `test_strategy_runner.py` | `StrategyRunner` with a tiny second strategy: reports, refusals, slots, restart catch-up, half days |
 | `test_wave_strategy_runner.py`, `test_wave_strategy_cli.py` | `WaveStrategyRunner` (slots, balance, sizing, orders, end of day, restart restore) and `--strategy wave-setups` |
 | `test_full_day_simulation.py` | End-to-end fixture-driven simulation: 5-min bar → signal → entry → monitoring bars → exit → P&L |
 

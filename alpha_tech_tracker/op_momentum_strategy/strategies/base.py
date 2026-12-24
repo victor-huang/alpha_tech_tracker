@@ -1,34 +1,79 @@
-"""What a bar-driven strategy offers its runner. Only the wave setup strategy implements it for now; the
-opening-range strategy is not built on it."""
+"""What a strategy and its runner (`runner.py`) tell each other. The strategy decides; it knows no broker, order or file.
 
-from typing import Protocol
+The strategy gives its orders as `Intent`s (`wave_strategy/intents.py`) through `sink`, which the runner sets. An ENTER that
+is refused comes back at once as the reason (a text), None means it was sent. What becomes of a sent order comes back
+through `on_report`, after the call that sent it has returned. The runner makes one call at a time."""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, time
+from typing import Callable, Mapping, Optional, Protocol, Tuple
+
+FILLED = "filled"  # an entry: `shares` can be fewer than asked for
+ENTRY_FAILED = "entry_failed"  # nothing filled
+CLOSED = "closed"
+CLOSE_FAILED = "close_failed"  # the runner goes on trying; CLOSED follows when it succeeds
+REPORTS = (FILLED, ENTRY_FAILED, CLOSED, CLOSE_FAILED)
+
+
+@dataclass(frozen=True)
+class Universe:
+    traded: Tuple[str, ...]
+    read: Tuple[str, ...] = ()  # bars only, no orders
+    history_days: int = 20  # calendar days of 5-min bars before today
+
+    def __post_init__(self):
+        both = set(self.traded) & set(self.read)
+        if both or len(set(self.traded)) < len(self.traded) or len(set(self.read)) < len(self.read):
+            raise ValueError(f"a ticker is listed twice: {self.traded} / {self.read}")
+
+
+@dataclass(frozen=True)
+class SessionContext:
+    """`bars` is the runner's own: {ticker: 5-min bars by start time}, growing during the day, up to the bar of the current
+    on_bar call. At start_session it ends with the previous session."""
+
+    session: date
+    close_time: time
+    half_day: bool
+    close_orders_at: time  # when to give the orders that close the day's positions
+    bars: Mapping = field(repr=False)
+    now: Callable[[], datetime] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Report:
+    kind: str
+    key: str  # ticker|setup|entry time, as in the runner's state
+    ticker: str
+    setup: str
+    shares: int = 0
+    price: Optional[float] = None  # the fill
+    unconfirmed: bool = False  # more may have filled at the broker than the runner knows of: don't use the slot again
+
+    def __post_init__(self):
+        if self.kind not in REPORTS:
+            raise ValueError(f"unknown report {self.kind!r}")
 
 
 class Strategy(Protocol):
-    def start_session(self, session, bars_by_ticker): ...
+    sink: Callable
 
-    def restore(self, state) -> bool: ...
+    def universe(self) -> Universe: ...
 
-    def prepare(self): ...
+    def start_session(self, context: SessionContext): ...
 
-    def catch_up(self): ...
+    def on_bar(self, ticker: str, bar: Mapping):
+        """A finished 5-min bar (time = its start). After a start during the session the day's earlier bars come first, late:
+        compare with context.now()."""
 
-    def add_bar(self, ticker, bar) -> bool: ...
+    def on_time(self, now: datetime):
+        """About once a second, from the start of the engine to the end of the session."""
 
-    def on_bar_exits(self, ticker, bar): ...
+    def on_report(self, report: Report): ...
 
-    def on_bar_shorts(self, ticker, bar): ...
+    def state(self) -> dict:
+        """All it needs to go on after a restart, for JSON."""
 
-    def takes_entries(self, bar_time) -> bool: ...
-
-    def submit_evaluations(self, ticker, bar_time): ...
-
-    def on_pre_open(self): ...
-
-    def on_close_decision(self): ...
-
-    def close_leftovers(self): ...
-
-    def wait_pending(self): ...
-
-    def state(self) -> dict: ...
+    def restore(self, state: dict):
+        """A state() of the same session. Called after start_session and before the first on_bar, which then only gets the
+        bars that came after it."""

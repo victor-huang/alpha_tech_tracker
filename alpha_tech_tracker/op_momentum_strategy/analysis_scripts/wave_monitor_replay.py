@@ -63,7 +63,8 @@ from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.wave_risk_reward i
 from alpha_tech_tracker.op_momentum_strategy.config import disable_notifications, enable_notifications
 from alpha_tech_tracker.op_momentum_strategy.short_setups import GATE_TICKER
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.qqq_sleeve import SLEEVE_SETUP, SLEEVE_TICKER
-from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import LATE_FILL, RETRY, WaveStrategyRunner
+from alpha_tech_tracker.op_momentum_strategy.strategies.runner import LATE_FILL, RETRY
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy_runner import WaveStrategyRunner
 
 logger = logging.getLogger(__name__)
 

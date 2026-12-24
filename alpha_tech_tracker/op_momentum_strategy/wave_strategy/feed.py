@@ -40,7 +40,9 @@ class BarFeed:
     fetch failed; `alert(message)` gets the data outage / restored notices.
     """
 
-    def __init__(self, client, on_bar, on_backfill, alert, now=_now_et, lock=None):
+    def __init__(self, client, on_bar, on_backfill, alert, now=_now_et, lock=None,
+                 history_days=WARMUP_CALENDAR_DAYS):
+        self.history_days = history_days
         self.client = client
         self.on_bar = on_bar
         self.on_backfill = on_backfill
@@ -91,7 +93,7 @@ class BarFeed:
             end = ET.localize(datetime.combine(previous, session_close(previous)))
         else:
             end = now
-        start = end - timedelta(days=WARMUP_CALENDAR_DAYS)
+        start = end - timedelta(days=self.history_days)
         try:
             return self.history("warmup", tickers, start, end)
         except Exception as error:

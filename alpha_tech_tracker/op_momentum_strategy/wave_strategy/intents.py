@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Optional
 
 ENTER = "enter"
@@ -40,9 +41,19 @@ class Intent:
     order: Optional[str] = None
     notify: bool = True
     level: int = logging.WARNING
+    # for a strategy without trade objects: ENTER needs side and entry_time (stop when there is one), EXIT and MOVE_STOP
+    # the entry_time of the entry
+    side: Optional[int] = None
+    stop: Optional[float] = None
+    entry_time: Optional[datetime] = None
 
     def __post_init__(self):
         if self.kind not in KINDS:
             raise ValueError(f"unknown intent kind {self.kind!r}")
         if self.order not in ORDERS:
             raise ValueError(f"unknown order {self.order!r}")
+
+    @property
+    def facts(self):
+        """Whoever knows ticker, setup, side, stop and entry_time: the trade, else the intent itself."""
+        return self if self.trade is None else self.trade

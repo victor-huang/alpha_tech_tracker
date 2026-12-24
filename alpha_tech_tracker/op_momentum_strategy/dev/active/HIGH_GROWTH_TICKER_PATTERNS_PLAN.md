@@ -22,7 +22,8 @@ harness with a simulated broker, and a monitoring report.
    to H10. One commit a step, tests first ("Steps").
    **Status (2026-12-23):** H0 to H3 are built and committed, nothing is deployed. R1 and R3 are done and both ideas
    failed: no automatic crash pause, no puts (`research/findings/hgtp_crash_pause_and_puts_dec_2026.md`). H3b
-   (additions to open positions: sizing, config, replay) is built on the branch `hgtp-additions`. Next: H4.
+   (additions to open positions: sizing, config, replay) and H4 (interface and shared runner) are built on the branch
+   `hgtp-additions`. Next: H5.
 3. **Ask the user first, every time,** before a deploy, anything on the EC2 node or in its crontab, an order on a real
    account, or turning on an option. The user does the pushing, **to a public GitHub repo:** no keys, account numbers or
    live engine settings in code, docs or commit messages.
@@ -328,6 +329,9 @@ G45). The user deploys them; nothing is left to build here:
 
 ## Current architecture (the wave runner)
 
+*As it was before H4, which did the rows on the interface, reports, clock, history and file names; line numbers are from
+then.*
+
 **Reused.** `WaveStrategyRunner` (`wave_strategy_runner.py`, 897 lines) already has the session loop and holidays,
 `BarFeed` (warm-up, stream, 5-min aggregation, refetch, backfill, watchdog), intents → sized positions and orders
 (`PositionSizer`, `order_executor.place_stock_order` with fill escalation, per-ticker order threads), closes through
@@ -386,7 +390,7 @@ class Strategy(Protocol):
     def on_time(self, now): ...           # once a second: entry deadlines, closing orders
     def on_report(self, report): ...      # what became of its orders
     def state(self) -> dict: ...
-    def restore(self, state) -> bool: ...
+    def restore(self, state) -> None: ... # only the same session's state: the runner checks the date
 ```
 
 - **Universe:** orders and the "broker is flat" check cover only the tickers to trade, never QQQ.
@@ -771,7 +775,7 @@ R3 also checked what Alpaca's asset flags show for a stock under SSR: nothing, i
 | H3 | **Rules and book:** `rules.py`, `trades.py`, `book.py`, `ranks.py`, `config.py`, `slots.py`, `hgtp_replay.py book` + unit tests (each rule type both sides, stop on close vs touch, cap, entry-time order, fixed and rolling ranks, ALAB merge, one per ticker, half-day / $10 / missing-prior skips, even slots) | none | `--lab-settings` = the H1 ledger trade for trade; the live settings recorded as the second baseline (1,503 trades, +$94.1k at $30k, +$30.8k at $10k); every rule gives the same signal when the bars after its decision bar are cut off |
 | R1, R3 | Research, on H1–H3 | none | above |
 | H3b | **Additions:** `strategies/additions.py`, its config keys, `hgtp_replay.py book --additions` + unit tests (conditions, share and multiple, short money, `max_position`, shadow) ("Adding to open positions") | none | the replay gives the result table of that section; with `additions` empty the live-settings ledger is unchanged; a third baseline is recorded |
-| H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change |
+| H4 | **Interface and runner:** `strategies/base.py`, `strategies/runner.py`, the wave subclass and adapter, `on_time`, `on_report`, slots, file prefix and label | 🚀 wave engine (Alpaca paper) | wave harness byte-identical: `prod` and `all_on` monitor baselines, engine parity 140 / 140 and 142 / 142, overnight 222 / 222; the tiny test strategy runs without a runner change. **Done 12-23**, and with a scripted broker (partial fills, refusals, lost answers, failed and late closes, restarts) old and new runner give the same orders, logs and files |
 | H5 | **Strategy:** `strategy.py` + tests (lifecycle, waiting for QQQ, deadline with a halted ticker, refused and failed entries, stops, close decision, `state()` / `restore()` round trip, restart mid-trade) | none | strategy-only replay of 2026-10-01..12-18 (2–3 months, the usual replay window) = H3's live-settings ledger |
 | H6a | **Broker side:** `accounts.json` and `--account` (engines and `fetch_broker_pnl.py`), the additions to `ExecutionClient` with Alpaca's side of them | 🚀 shared code; nothing changes without `--account` | each addition by unit test; a client without it raises; missing section, wrong account number and paper / live mix-up (TradeStation without `--live` too) stop the start; existing client tests unchanged |
 | H6b | **Orders:** the `ADD` intent, exit policies, checks, pause, leftover positions, hand-closes, orders saved before sending, session end as a setting, spread limit in %, simulated broker | 🚀 shared code; the wave engine's behaviour unchanged | wave harness byte-identical; each check by a unit test (SSR today and carried over, no fresh bar, split-sized gap, ...); the simulated broker's misbehaviours one by one, a hand-close (full and part, before and after the closing order) and a kill during an order: engine and broker positions equal after each |
