@@ -30,10 +30,10 @@ from .cli import (  # noqa: F401  — re-exported for backward compatibility
     missing_live_flag_error,
     parse_args,
 )
-from .cli.args import WAVE_STRATEGY
-from .cli.wave import run_wave_strategy, wave_log_file
-from .accounts import AccountError, account_client, check_flags, load_account
-from .config import _CONFIG_FILE, _load_config, build_execution_client, disable_notifications
+from .cli.strategies import HGTP_STRATEGY, STRATEGIES, StartRefused
+from .cli.wave import run_wave_strategy
+from .accounts import AccountError, check_flags, load_account, reach_account
+from .config import _CONFIG_FILE, _load_config, _notify, build_execution_client, disable_notifications
 from .op_momentum_selector import ACTIVELY_TRADE_TICKERS, DEFAULT_TICKERS
 from .trade_engine import OpMomentumTradeEngine  # noqa: F401
 
@@ -87,11 +87,41 @@ def _wave_execution_client(args, mock):
     )
 
 
-def _run_foreground(args, windows, log_file):
-    _configure_logging(log_file, args.log_level, to_stream=True)
-    if args.strategy == WAVE_STRATEGY:
+def _run_strategy(args):
+    """A strategy of the table in cli/strategies.py."""
+    if args.strategy == HGTP_STRATEGY:
+        from .cli.hgtp import run_hgtp_engine  # here, so that the other engines start without it
+        run_hgtp_engine(args)
+    else:
         mock = args.mock_trade_execution
         run_wave_strategy(args, _wave_execution_client(args, mock), mock)
+
+
+def _why_not_start(args):
+    """The reason to refuse the start, or None. Asks the broker now, while the refusal still reaches the caller."""
+    is_hgtp = args.strategy == HGTP_STRATEGY
+    if is_hgtp:
+        from .cli import hgtp
+    try:
+        if is_hgtp:
+            hgtp.name_the_account(args)
+        error = missing_live_flag_error(args)
+        if error or args.account is None:
+            return error
+        args.broker_account = load_account(args.account)
+        check_flags(args.broker_account, live_flag=args.live, broker_flag=args.execution_broker)
+        client = reach_account(args.broker_account)
+        if is_hgtp and not args.mock_trade_execution:
+            hgtp.check_start(args, client, hgtp.quote_client())
+    except (AccountError, StartRefused) as exc:
+        return f"Refusing to start: {exc}"
+    return None
+
+
+def _run_foreground(args, windows, log_file):
+    _configure_logging(log_file, args.log_level, to_stream=True)
+    if args.strategy in STRATEGIES:
+        _run_strategy(args)
         return
     is_replay = bool(args.replay_date) or bool(args.replay_start and args.replay_end)
     mock_trade_execution = args.mock_trade_execution or is_replay
@@ -168,9 +198,8 @@ def _run_daemon(args, windows, log_file):
     )
 
     try:
-        if args.strategy == WAVE_STRATEGY:
-            mock = args.mock_trade_execution
-            run_wave_strategy(args, _wave_execution_client(args, mock), mock)
+        if args.strategy in STRATEGIES:
+            _run_strategy(args)
             return
         is_paper = _resolve_is_paper(args)
         sip_quote_client = _build_sip_quote_client(args)
@@ -198,26 +227,23 @@ def main():
     args.tickers = args.tickers or _TICKER_SETS.get(args.ticker_set)
     _load_config()
 
-    # before anything else, so that a refused restart leaves the running engine alone
-    if args.action in ("run", "start", "restart"):
-        error = missing_live_flag_error(args)
-        if error:
-            sys.exit(error)
-        if args.account is not None:
-            try:
-                args.broker_account = load_account(args.account)
-                check_flags(args.broker_account, live_flag=args.live, broker_flag=args.execution_broker)
-                account_client(args.broker_account)  # asks the broker now, while the refusal still reaches the caller
-            except AccountError as exc:
-                sys.exit(f"Refusing to start: {exc}")
-
     if args.no_notify:
         disable_notifications()
 
-    log_file = args.log_file or (wave_log_file() if args.strategy == WAVE_STRATEGY else _dated_log_file())
+    strategy = STRATEGIES.get(args.strategy)
+    # before anything else, so that a refused restart leaves the running engine alone
+    if args.action in ("run", "start", "restart"):
+        error = _why_not_start(args)
+        if error:
+            if strategy is not None and strategy.alerts:
+                _notify(f"{strategy.alerts} did not start ({args.action}) | {error}")
+            sys.exit(error)
+
+    log_file = args.log_file or (_dated_log_file() if strategy is None else strategy.log_file(args))
     os.makedirs(os.path.dirname(os.path.abspath(log_file)), exist_ok=True)
 
     windows = _parse_windows(args)
+    wait = () if strategy is None else (strategy.stop_seconds,)
 
     if args.action == "run":
         _run_foreground(args, windows, log_file)
@@ -232,11 +258,11 @@ def main():
         sys.exit(0)
 
     if args.action == "stop":
-        _daemon_stop(args.pid_file, log_file)
+        _daemon_stop(args.pid_file, log_file, *wait)
         sys.exit(0)
 
     if args.action == "restart":
-        _daemon_stop(args.pid_file, log_file)
+        _daemon_stop(args.pid_file, log_file, *wait)
 
     # start / restart — check not already running
     existing_pid = _read_pid(args.pid_file)

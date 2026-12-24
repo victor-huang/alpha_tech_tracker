@@ -7,6 +7,7 @@ from alpha_tech_tracker.op_momentum_strategy import op_momentum_trade_engine as 
 from alpha_tech_tracker.op_momentum_strategy.cli import wave as wave_cli
 from alpha_tech_tracker.op_momentum_strategy.cli.args import WAVE_PID_FILE, parse_args
 from alpha_tech_tracker.op_momentum_strategy.cli.daemon import _PID_FILE
+from alpha_tech_tracker.op_momentum_strategy.cli.strategies import STRATEGIES
 
 
 @pytest.fixture
@@ -234,4 +235,4 @@ class TestEngineEntryPoint:
         run_wave.assert_not_called()
 
     def test_wave_setups_logs_to_its_own_file(self):
-        assert "wave_strategy_engine_" in wave_cli.wave_log_file()
+        assert "wave_strategy_engine_" in STRATEGIES["wave-setups"].log_file(None)

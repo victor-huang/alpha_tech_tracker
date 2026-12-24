@@ -1,8 +1,4 @@
-"""Argument parsing for the OpMomentum trade engine CLI.
-
-`parse_args` is extracted verbatim from op_momentum_trade_engine.py — the flag
-set, defaults, help text, and cross-flag validation are unchanged.
-"""
+"""Argument parsing for the OpMomentum trade engine CLI."""
 import argparse
 import os
 
@@ -26,14 +22,13 @@ from ..op_momentum_selector import ROLLING_LOOKBACK_DAYS as _DEFAULT_LOOKBACK_DA
 from ..short_setups import DEFAULT_SHORT_SETUPS, GATES as SHORT_GATES, SHORT_SETUPS
 from ..trend_filters import TREND_FILTERS
 from .daemon import _LOG_DIR, _PID_FILE
+from .strategies import HGTP_CONFIG, HGTP_STRATEGY, OR_STRATEGY, STRATEGIES, WAVE_PID_FILE, WAVE_STRATEGY  # noqa: F401
 
-OR_STRATEGY = "or"
-WAVE_STRATEGY = "wave-setups"
-WAVE_PID_FILE = os.path.join(_LOG_DIR, "wave_strategy_engine.pid")
 WAVE_CONFIG = os.path.join(_LOG_DIR, "wave_setup_monitor_config.json")
 WAVE_STATE = os.path.join(_LOG_DIR, "wave_strategy_engine_state.json")
 
-def parse_args(argv=None):
+
+def _build_parser():
     parser = argparse.ArgumentParser(description="OpMomentum live trade engine")
     parser.add_argument(
         "action",
@@ -750,16 +745,39 @@ def parse_args(argv=None):
         ),
     )
     _add_wave_arguments(parser)
+    _add_hgtp_arguments(parser)
+    return parser
+
+
+def _typed(argv):
+    """{dest: the flag's name} of what the command line says itself; the rest are defaults."""
+    parser = _build_parser()
+    names = {}
+    for action in parser._actions:
+        action.default = argparse.SUPPRESS
+        names[action.dest] = action.option_strings[0] if action.option_strings else action.dest
+    return {dest: names[dest] for dest in vars(parser.parse_args(argv))}
+
+
+def parse_args(argv=None):
+    parser = _build_parser()
     args = parser.parse_args(argv)
     args.broker_account = None  # --account's section, once main() has read it
+    strategy = STRATEGIES.get(args.strategy)
+    typed = _typed(argv)
+    if strategy is not None and strategy.flags is not None:
+        unused = sorted(name for dest, name in typed.items() if dest not in strategy.flags)
+        if unused:
+            parser.error(f"--strategy {args.strategy} does not use {', '.join(unused)}")
+    elif any(dest.startswith("hgtp_") for dest in typed):
+        parser.error(f"--hgtp-* is for --strategy {HGTP_STRATEGY}")
     if args.account is not None and (args.replay_date or args.replay_start or args.replay_end):
         parser.error("--account is for trading; a replay has no broker account")
-    if args.strategy == WAVE_STRATEGY:
+    if strategy is not None:
         if args.replay_date or args.replay_start or args.replay_end:
-            parser.error("--strategy wave-setups has no --replay-*; replay it with analysis_scripts/"
-                         "wave_monitor_replay.py run --engine")
+            parser.error(f"--strategy {args.strategy} has no --replay-*; replay it with {strategy.replay}")
         if args.pid_file == _PID_FILE:
-            args.pid_file = WAVE_PID_FILE
+            args.pid_file = strategy.pid_file(args)
     if args.rank_weighted_sizing and len(args.rank_weighted_sizing) != args.top:
         parser.error(
             f"--rank-weighted-sizing requires exactly --top weights "
@@ -771,12 +789,14 @@ def parse_args(argv=None):
 def _add_wave_arguments(parser):
     parser.add_argument(
         "--strategy",
-        choices=[OR_STRATEGY, WAVE_STRATEGY],
+        choices=[OR_STRATEGY, *STRATEGIES],
         default=OR_STRATEGY,
         help="or: the opening-range engine (default). wave-setups: trade the wave setup monitor's intraday "
         "signals (drive long, pullback long, drive short + re-entry) with stock orders; overnight setups only "
         "with --overnight-holds. Own PID file (logs/wave_strategy_engine.pid), log, state and trades CSV, so it runs "
-        "beside the OR engine. Paper / live / --mock-trade-execution and --market-data-source apply as usual.",
+        "beside the OR engine. Paper / live / --mock-trade-execution and --market-data-source apply as usual. "
+        "high-growth-ticker-patterns: the intraday book of --hgtp-config, on the account the config names; refuses "
+        "every flag it does not use.",
     )
     wave = parser.add_argument_group("wave-setups strategy (--strategy wave-setups only; same names as the monitor)")
     wave.add_argument("--wave-config", default=WAVE_CONFIG,
@@ -826,3 +846,11 @@ def _add_wave_arguments(parser):
     wave.add_argument("--overnight-limit-attempts", type=int, default=2,
                       help="Limit orders per overnight buy / sell: the first at the mid, the rest at the ask / bid "
                       "(default: 2); an unfilled buy is not held, an unfilled sell ends with a market order")
+
+
+def _add_hgtp_arguments(parser):
+    hgtp = parser.add_argument_group(f"high-growth ticker patterns (--strategy {HGTP_STRATEGY} only)")
+    hgtp.add_argument("--hgtp-config", default=HGTP_CONFIG,
+                      help=f"The book: account, capital, slots, rules, additions (default: {HGTP_CONFIG})")
+    hgtp.add_argument("--hgtp-capital", type=float, help="Instead of the config's capital")
+    hgtp.add_argument("--hgtp-slots", type=int, help="Instead of the config's slots")

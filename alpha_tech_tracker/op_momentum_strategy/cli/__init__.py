@@ -3,6 +3,8 @@
 Split out of the former single-file op_momentum_trade_engine.py:
 
   args.py            argparse definition (`parse_args`)
+  strategies.py      table of the other engines (`--strategy`): files, flags, how long `stop` waits
+  wave.py, hgtp.py   build and run the wave / high-growth ticker patterns engine
   windows.py         `_parse_windows`, `_resolve_is_paper`, `missing_live_flag_error`
   clients.py         market-data / quote / contract-selector construction
   daemon.py          daemonize, PID file, log rotation

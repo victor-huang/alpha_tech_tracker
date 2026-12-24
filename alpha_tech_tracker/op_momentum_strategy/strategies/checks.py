@@ -42,8 +42,10 @@ def entry_refusal(side: int, ctx, open_today: float, low_today: float) -> Option
 class BrokerChecks:
     """The pause file and the broker's flags of each stock. An unknown flag is no reason to skip a trade."""
 
-    def __init__(self, client=None, pause_file=None):
+    def __init__(self, client=None, pause_file=None, blocked=None):
+        """blocked: why this engine sends no entries at all; it still closes what is open."""
         self.client = client
+        self.blocked = blocked
         self.pause_file = None if pause_file is None else Path(pause_file)
         self.flags = {}
 
@@ -54,7 +56,7 @@ class BrokerChecks:
 
     def refusal(self, ticker: str, side: int) -> Optional[str]:
         """Why no money goes into this stock now, or None."""
-        paused = self._paused()
+        paused = self.blocked or self._paused()
         if paused is not None or self.client is None:
             return paused
         self._read(ticker)

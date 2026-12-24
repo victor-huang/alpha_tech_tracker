@@ -7,6 +7,7 @@ An entry time is decided once every ticker that has a rule then (and the ticker 
 after the bar's end with those that have. Later than a minute after that, as after a restart, it is only reported as missed."""
 
 import logging
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from typing import Optional
 
@@ -15,7 +16,7 @@ import pandas as pd
 from ..strategies.additions import Additions, Position
 from ..strategies.base import ADDED, ALREADY_SENT, CLOSED, ENTRY_FAILED, FILLED, Universe
 from ..strategies.checks import entry_refusal
-from ..strategies.daily_context import daily_bars, day_context
+from ..strategies.daily_context import daily_bars, day_context, last_sessions
 from ..wave_strategy.intents import ADD, BAR_CLOSE, ENTER, EXIT, INFO, MOC, SKIP, SYSTEM, Intent
 from ..wave_strategy.intents import STOP as STOP_ORDER
 from ..wave_strategy.session import BAR_MINUTES, ET, MARKET_OPEN
@@ -25,9 +26,12 @@ from .ranks import FixedRanks
 from .rules import LONG, RULE_TYPES, can_fire, evaluate
 from .trades import PatternTrade
 
+logger = logging.getLogger(__name__)
+
 HISTORY_DAYS = 110  # calendar days: more than the 61 sessions the moving-average stage needs, with a data gap or two
 BAR_WAIT = timedelta(seconds=30)  # after the decision bar's end, for a ticker whose bar hasn't come
 MAX_LATE = timedelta(seconds=60)  # after that wait
+MAX_CLOSE_DIFFERENCE = 0.01  # between the last 5-min bar's close and the official one, from the closing auction
 MISSED = "missed: too late"
 ADD_WITHIN = timedelta(minutes=5)  # of the entry time; the prices have moved on after that
 SENT, OPEN, CLOSING, DONE = "sent", "open", "closing", "done"  # what became of a trade's orders
@@ -36,9 +40,11 @@ SENT, OPEN, CLOSING, DONE = "sent", "open", "closing", "done"  # what became of 
 class HighGrowthTickerPatternsStrategy:
     sink = None  # set by the runner
 
-    def __init__(self, config: BookConfig):
-        """The bars have to be split-adjusted as of the session."""
+    def __init__(self, config: BookConfig, official_closes=None):
+        """The bars have to be split-adjusted as of the session, and so do official_closes(tickers, day) -> {ticker: close},
+        with which the history's last session is checked."""
         self.config = config
+        self.official_closes = official_closes
         self.entry_times = sorted({r.entry for r in config.active_rules})
 
     # --- the runner's calls -----------------------------------------------------
@@ -62,6 +68,7 @@ class HighGrowthTickerPatternsStrategy:
         self.pending = []  # additions decided but not sent yet
         self.added = []  # all additions of the day, shadow ones too, with what became of them
         self.day = {t: self._day_context(t) for t in self.config.tickers}
+        self._check_closes()
         self._report_blocked()
 
     def on_bar(self, ticker, bar):
@@ -124,6 +131,27 @@ class HighGrowthTickerPatternsStrategy:
         frame = self.context.bars[ticker]
         sessions = {pd.Timestamp(day): bars for day, bars in frame.groupby(frame.index.date)} if len(frame) else {}
         return day_context(ticker, daily_bars(sessions), self.context.session)
+
+    def _check_closes(self):
+        """A ticker whose prior close is not the official one isn't traded: its history may miss a split or bars."""
+        tickers = [t for t, ctx in self.day.items() if ctx.tradable]
+        if self.official_closes is None or not tickers:
+            return
+        day = last_sessions(self.context.session, 1)[0]
+        try:
+            official = self.official_closes(tickers, day)
+        except Exception as exc:
+            logger.warning("no official closes of %s", day, exc_info=True)
+            self._say(SYSTEM, f"the prior closes were not checked, no official ones ({type(exc).__name__})")
+            return
+        unknown = [t for t in tickers if not official.get(t)]
+        if unknown:
+            self._say(SYSTEM, "the prior close was not checked, no official one: " + ", ".join(unknown))
+        for ticker in set(tickers) - set(unknown):
+            ours = self.day[ticker].prior_close
+            if abs(ours / official[ticker] - 1) > MAX_CLOSE_DIFFERENCE:
+                self.day[ticker] = replace(self.day[ticker], tradable=False, skip_reason=(
+                    f"prior close {ours:.2f}, officially {official[ticker]:.2f}"))
 
     def _report_blocked(self):
         if self.context.half_day:

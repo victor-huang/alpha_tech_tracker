@@ -880,6 +880,24 @@ def test_an_order_worth_more_than_its_slot_is_refused(desk, mocker):
 # --- more money into an open position -------------------------------------------------------------------------------
 
 
+def test_an_engine_that_only_closes(desk):
+    d = desk(blocked="no quotes").bar("09:55")
+    assert d.broker.held() == {} and d.noted("NOT TRADED AAA") and d.noted("no quotes")
+
+
+def test_a_state_file_of_another_account(desk):
+    d = desk(account="one").bar("09:55")
+    d.options["account"] = "two"
+    with pytest.raises(RuntimeError, match="is of account one and has AAA open"):
+        d.restart()
+    d.options["account"] = "one"
+    d.restart().to_the_end()
+    assert d.broker.held() == {}
+    d.options["account"] = "two"
+    d.restart()
+    assert not d.runner.positions and not d.runner.entered, "another account's day"
+
+
 def _more(money=10_000, side=1, name="idle", price=100.0):
     return Intent(ADD, "ADD AAA", "BUY" if side == 1 else "SHORT", ticker="AAA", setup="ten", price=price, side=side,
                   entry_time=_at("09:55"), money=money, name=name)

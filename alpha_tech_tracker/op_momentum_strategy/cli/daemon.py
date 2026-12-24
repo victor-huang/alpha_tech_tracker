@@ -92,7 +92,8 @@ def _daemonize(log_file: str):
     log_fd.close()
 
 
-def _daemon_stop(pid_file: str, log_file: str):
+def _daemon_stop(pid_file: str, log_file: str, wait_seconds: int = 10):
+    """wait_seconds: how long it may finish what it is doing before it is killed."""
     pid = _read_pid(pid_file)
     if pid is None or not _is_running(pid):
         print("Daemon is not running.")
@@ -102,7 +103,7 @@ def _daemon_stop(pid_file: str, log_file: str):
     print(f"Stopping daemon (PID {pid})...")
     os.kill(pid, signal.SIGTERM)
 
-    for _ in range(20):
+    for _ in range(wait_seconds * 2):
         time.sleep(0.5)
         if not _is_running(pid):
             break

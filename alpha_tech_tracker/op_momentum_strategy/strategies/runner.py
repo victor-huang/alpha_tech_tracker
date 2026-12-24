@@ -102,6 +102,14 @@ def trade_key(trade):
     return f"{trade.ticker}|{trade.setup}|{trade.entry_time.isoformat()}"
 
 
+def open_in_state(state):
+    """The tickers a state file has shares or orders in."""
+    failed = state.get("failed_closes", {})
+    keys = [key for key, pos in state.get("positions", {}).items()
+            if not pos.get("is_closed") or pos.get("exit_fill_pending") or key in failed]
+    return sorted({key.split("|")[0] for key in (*keys, *state.get("orders_out", {}))})
+
+
 class _LatestBars:
     """The latest-bar lookup PositionMonitor expects from a signal engine, served from the runner's bars."""
 
@@ -139,7 +147,8 @@ class StrategyRunner:
 
     Live, the state file has every order's ID before the order goes out, so that a restart finds out what became of it; and
     the broker's positions are read every two minutes, for shares the user has sold by hand. pause_file: while it exists no
-    entry is sent (its text is the reason). max_shares: the most one order may have."""
+    entry is sent (its text is the reason). blocked: a reason to send none all day. max_shares: the most one order may have.
+    account: the name of the account (None: not kept); a state file with another account's open positions stops the start."""
 
     label = "strategy engine"  # in notifications
     log_label = "ENGINE"  # in the log
@@ -152,20 +161,22 @@ class StrategyRunner:
     final_retry_lead = exits.LAST_LOOK_LEAD
     after_close = timedelta(minutes=AFTER_CLOSE_MINUTES)
     exit_mode = exits.ESCALATE
+    account = None
 
     def __init__(self, strategy, market_data_client, execution_client=None, mock=True, capital=10_000, slots=1,
                  state_file=None, trades_dir=_LOG_DIR, notify=_notify, now=_now_et, parallel_orders=False,
                  close_lead_minutes=5, exit_mode=exits.ESCALATE, after_close_minutes=AFTER_CLOSE_MINUTES,
-                 pause_file=None, max_shares=None):
+                 pause_file=None, max_shares=None, blocked=None, account=None):
         if state_file is None:
             raise ValueError("a strategy engine needs a state file of its own")
         if exit_mode not in exits.EXIT_MODES:
             raise ValueError(f"exit mode {exit_mode!r}: only {', '.join(exits.EXIT_MODES)} are built")
         self.exit_mode = exit_mode
+        self.account = account
         self.after_close = timedelta(minutes=after_close_minutes)
         self._set_up(execution_client, mock, state_file, trades_dir, notify, now, parallel_orders)
         self.sizing = EvenSlots(capital, slots, max_shares)
-        self.checks = BrokerChecks(None if mock else execution_client, pause_file)
+        self.checks = BrokerChecks(None if mock else execution_client, pause_file, blocked)
         self.close_lead = timedelta(minutes=close_lead_minutes)
         self.context = None
         self._bars = {}
@@ -1502,7 +1513,7 @@ class StrategyRunner:
     # --- state -----------------------------------------------------------
 
     def _strategy_state(self):
-        return {"session": self.session.isoformat(), "strategy": self.strategy.state(),
+        return {**({} if self.account is None else {"account": self.account}), "session": self.session.isoformat(), "strategy": self.strategy.state(),
                 "bars_seen": {t: stamp.isoformat() for t, stamp in self._seen.items()},
                 "bars_late": [(t, stamp.isoformat()) for t, stamp in sorted(self._late)],
                 "entered": list(self.entered), "added": list(self.added), "orders_out": self.orders_out, "left_over": sorted(self.left_over),
@@ -1547,6 +1558,8 @@ class StrategyRunner:
         except (OSError, ValueError):
             self.log.warning("Unreadable state file %s; starting fresh", self.state_file)
             return
+        if self._of_another_account(state):
+            return
         positions = {key: ActivePosition.from_dict(d) for key, d in state.get("positions", {}).items()}
         if not self._restore_strategy(state):
             failed = state.get("failed_closes", {})
@@ -1572,6 +1585,16 @@ class StrategyRunner:
         self.positions = positions
         for pos in positions.values():
             self.position_monitor.add_position(pos)
+
+    def _of_another_account(self, state):
+        """Such a state is left alone, and stops the start while it has something open."""
+        if self.account is None or state.get("account") == self.account:
+            return False
+        still_open = open_in_state(state)
+        if still_open:
+            raise RuntimeError(f"{self.state_file} is of account {state.get('account')} and has {', '.join(still_open)} open")
+        self.log.info("%s is of account %s; starting fresh", self.state_file, state.get("account"))
+        return True
 
     def _take_left_over(self, state, positions, failed):
         """What an earlier session couldn't close, also entries whose orders were out when the engine stopped."""

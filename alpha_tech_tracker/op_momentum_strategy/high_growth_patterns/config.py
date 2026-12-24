@@ -57,9 +57,13 @@ class BookConfig:
         return tuple(dict.fromkeys(r.ticker for r in self.active_rules))
 
 
-def load_config(path) -> BookConfig:
+def load_config(path, **changes) -> BookConfig:
+    """changes: values of the command line that replace the file's; None leaves the file's."""
     try:
-        return parse_config(json.loads(Path(path).read_text(), object_pairs_hook=_no_key_twice))
+        raw = json.loads(Path(path).read_text(), object_pairs_hook=_no_key_twice)
+        if isinstance(raw, dict):
+            raw.update({key: value for key, value in changes.items() if value is not None})
+        return parse_config(raw)
     except (ConfigError, json.JSONDecodeError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
 

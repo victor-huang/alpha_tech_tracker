@@ -12,16 +12,22 @@
   run    the live strategy itself, day by day through the shared runner (mock fills, a fake clock, the tickers' bars in random
          order), then every signal, trade and addition compared with `book`. --restart HH:MM[:SS] kills the engine then and starts a
          new one from its state file; no value = no restart
+         --broker sim  the same with the real order code and a simulated broker that fills at the last bar's close: the timed exit
+                       instead of the closing auction; after each day the broker has to be flat and its cash the P&L of the CSV
 
 P&L is after the study's cost: 15 bps a round trip, or 1 cent + 5 bps when that is more. Exits are at the last bar's close.
 usage: hgtp_replay.py book [--config FILE] [--start 2020-01-01] [--end 2026-12-18] [--lab-settings] [--capital N ...]
                            [--out CSV] [--additions] [--additions-out CSV]
-       hgtp_replay.py run [--config FILE] [--start 2026-10-01] [--end 2026-12-18] [--restart HH:MM:SS ...]"""
+       hgtp_replay.py run [--config FILE] [--start 2026-10-01] [--end 2026-12-18] [--restart HH:MM:SS ...]
+                          [--broker mock|sim]"""
 import argparse
+import csv
+import math
 import random
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
@@ -43,6 +49,7 @@ from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import (  
     FULL_SESSION_BARS, context_at, context_table, daily_bars,
 )
 from alpha_tech_tracker.op_momentum_strategy.strategies.runner import StrategyRunner  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.strategies.sim_broker import SimBroker, SimClock, simulated  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET  # noqa: E402
 
@@ -250,19 +257,45 @@ def _bars_until(ticker, start, end):
     return ticker, frame.tz_localize(ET) if frame.index.tz is None else frame.tz_convert(ET)
 
 
-def run_day(config, day, frames, restarts=(), seed=0):
+def _last_close(today, clock):
+    """The quote of the simulated broker: the close of the last bar that has ended; from 15:55 on the day's last one, at which
+    the ledger's trades end."""
+    def quote(ticker):
+        frame = today[ticker]
+        if clock.now.time() < time(15, 55):
+            frame = frame[frame.index <= clock.now - timedelta(minutes=5)]
+        cents = round(float(frame.Close.iloc[-1]) * 100, 4)  # some closes have fractions of a cent, orders can't
+        return math.floor(cents) / 100, math.ceil(cents) / 100
+    return quote
+
+
+def _rows_match_cash(folder, broker):
+    """What is wrong with the broker's side of a day, or None."""
+    rows = [r for path in Path(folder).glob("*_trades_*.csv") for r in csv.DictReader(open(path, newline=""))]
+    pnl = sum(float(r["pnl"]) for r in rows if r["action"] in ("SELL", "COVER") and r["order"] != "FAILED")
+    if broker.held() or broker.working():
+        return f"the broker still has {broker.held()} and {len(broker.working())} working orders"
+    if abs(pnl - broker.cash) > 0.02 * max(len(rows), 1):
+        return f"P&L {pnl:.2f}, cash at the broker {broker.cash:.2f}"
+    return None
+
+
+def run_day(config, day, frames, restarts=(), seed=0, sim=False):
     """One session of the strategy in the shared runner: (the strategy at the end, its decisions, its positions, those it left open).
     frames: each ticker's bars up to the session, split-adjusted as of it."""
-    shuffle, clock = random.Random(seed), [ET.localize(datetime.combine(day, time(9)))]
+    shuffle, clock = random.Random(seed), SimClock(ET.localize(datetime.combine(day, time(9))))
     today = {t: f[f.index.date == day] for t, f in frames.items()}
     decisions = {}
+    broker = SimBroker(clock, _last_close(today, clock)) if sim else None
+    # mock: the closing orders at 16:00, at the last bar's close: the closing auction the ledger assumes
+    options = (dict(mock=False, execution_client=broker, exit_mode="timed", after_close_minutes=15) if sim
+               else dict(close_lead_minutes=0))
 
     def engine(folder):
         strategy = HighGrowthTickerPatternsStrategy(config)
-        # the closing orders at 16:00, at the last bar's close: the closing auction the ledger assumes
         runner = StrategyRunner(strategy, _History(frames), capital=config.capital, slots=config.slots,
                                 state_file=Path(folder) / "state.json", trades_dir=folder, notify=lambda message: None,
-                                now=lambda: clock[0], close_lead_minutes=0)
+                                now=clock, **options)
         runner.prepare()
         return runner
 
@@ -271,16 +304,16 @@ def run_day(config, day, frames, restarts=(), seed=0):
             decisions[d.signal.key] = d
 
     stops = [ET.localize(datetime.combine(day, t)) for t in restarts]
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, simulated(clock) if sim else nullcontext():
         runner = engine(folder)
 
         def move(to):
             nonlocal runner
             while stops and stops[0] <= to:  # killed: nothing is saved on the way out
-                clock[0] = max(stops.pop(0), clock[0])
+                clock.now = max(stops.pop(0), clock.now)
                 keep(runner)
                 runner = engine(folder)
-            clock[0] = to
+            clock.now = max(to, clock.now)  # orders take time
 
         for minute in range(5, 391, 5):
             end = ET.localize(datetime.combine(day, time(9, 30))) + timedelta(minutes=minute)
@@ -288,7 +321,7 @@ def run_day(config, day, frames, restarts=(), seed=0):
             order = [t for t in frames if stamp in today[t].index]
             shuffle.shuffle(order)
             for i, ticker in enumerate(order):
-                move(max(clock[0], end + timedelta(seconds=i)))
+                move(max(clock.now, end + timedelta(seconds=i)))
                 row = today[ticker].loc[stamp]
                 runner._on_bar(ticker, dict(time=stamp, open=float(row.Open), high=float(row.High), low=float(row.Low),
                                             close=float(row.Close)))
@@ -300,17 +333,19 @@ def run_day(config, day, frames, restarts=(), seed=0):
         left = runner.open_positions()
         keep(runner)
         runner.finish()
+        wrong = _rows_match_cash(folder, broker) if sim else None
+        assert not wrong, f"{day}: {wrong}"
     return runner.strategy, decisions, runner.positions, left
 
 
-def _run_days(config, days, frames, factors, restarts):
+def _run_days(config, days, frames, factors, restarts, sim):
     signals, trades, added = [], [], []
     for day in days:
         first, last = (ET.localize(datetime.combine(d, time(0))) for d in (day - timedelta(days=HISTORY_DAYS + 5),
                                                                            day + timedelta(days=1)))
         near = {t: f[(f.index >= first) & (f.index < last)][["Open", "High", "Low", "Close"]] * factors[day][t]
                 for t, f in frames.items()}
-        strategy, decisions, positions, left = run_day(config, day, near, restarts, seed=day.toordinal())
+        strategy, decisions, positions, left = run_day(config, day, near, restarts, day.toordinal(), sim)
         assert not left, f"{day}: still open after the closing orders: {left}"
         signals += [dict(day=day, key=key, side=d.signal.side, score=d.score, outcome=d.outcome) for key, d in decisions.items()]
         for key, p in positions.items():
@@ -320,40 +355,47 @@ def _run_days(config, days, frames, factors, restarts):
             assert p.shares == shares + sum(r["filled"] for r in more), f"{day} {key}: {p.shares} shares"
             trades.append(dict(day=day, key=f"{ticker}:{rule}", side=1 if p.signal == "BULLISH" else -1,
                                entry_bar=_bar_number(datetime.fromisoformat(stamp)), shares=shares,
-                               entry=price, exit=float(p.simulated_exit_mid),
+                               entry=price, exit=float(p.exit_fill_price if sim else p.simulated_exit_mid),
                                stopped=p.exit_reason == "stop"))
         added += [dict(r, day=day, key=f"{r['ticker']}:{r['name']}") for r in strategy.added]
     return signals, trades, added
 
 
-def run_engine(config, start, end, restarts=(), workers=6):
+def run_engine(config, start, end, restarts=(), workers=6, sim=False):
     """(every decision, every trade, every addition) of the strategy in the runner, as data frames"""
     with ProcessPoolExecutor(workers) as pool:
         frames = dict(pool.map(_bars_until, *zip(*[(t, start, end) for t in config.tickers + config.reference_tickers])))
         days = [d for d in sorted(set(frames["QQQ"].index.date)) if start <= d <= end]
         splits = _lab(DATA_END).sp.SPLITS
         factors = {d: {t: _raw_factor(pd.Timestamp(d), splits.get(t, [])) for t in frames} for d in days}
-        jobs = [pool.submit(_run_days, config, days[i::workers], frames, factors, restarts) for i in range(workers)]
+        jobs = [pool.submit(_run_days, config, days[i::workers], frames, factors, restarts, sim) for i in range(workers)]
         parts = [j.result() for j in jobs]
     return tuple(pd.DataFrame([row for part in parts for row in part[i]] or None, columns=None if any(p[i] for p in parts) else
                               ["day", "key"]).sort_values(["day", "key"]).reset_index(drop=True) for i in (0, 1, 2))
 
 
-def addition_differences(ledger, added):
-    """What the strategy added otherwise than the ledger, one text each. An addition below one share isn't sent."""
+def addition_differences(ledger, added, cents=0):
+    """What the strategy added otherwise than the ledger, one text each. An addition below one share isn't sent. cents: by which
+    the fills may differ; an addition is as large as what its position cost."""
     def rows(frame, time_column, name):
         return {(pd.Timestamp(r["day"]).date(), r[name], r["ticker"]): (r["mode"], r[time_column], int(r["shares"]),
                                                                        round(r["money"], 4), round(r["price"], 6))
                 for r in frame.to_dict("records")}
     want, got = rows(ledger, "time", "addition"), rows(added, "entry", "name")
+
+    def same(a, b):
+        if a is None or b is None or not cents:
+            return a == b
+        return (a[:2] == b[:2] and a[4] == b[4] and abs(a[3] - b[3]) <= cents / 100 * (a[2] + 1) and abs(a[2] - b[2]) <= 1)
+
     out = [f"{at}: ledger {want.get(at)}, strategy {got.get(at)}" for at in sorted(set(want) | set(got))
-           if want.get(at) != got.get(at)]
+           if not same(want.get(at), got.get(at))]
     refused = [r for r in added.to_dict("records") if r["outcome"] not in ("sent", SHADOW) and r["shares"]]
     return out + [f"{r['day']} {r['key']}: {r['outcome']}" for r in refused]
 
 
-def differences(ledger, signals, trades, config):
-    """What the strategy did otherwise than the ledger, one text each."""
+def differences(ledger, signals, trades, config, cents=0):
+    """What the strategy did otherwise than the ledger, one text each. cents: by which its fills may differ."""
     slot, out = EvenSlots(config.capital, config.slots), []
     expected = {(row.day.date(), f"{row.ticker}:{row.rule}"): row for row in ledger.itertuples()}
     got = {(row.day, row.key): row for row in signals.itertuples()}
@@ -369,7 +411,7 @@ def differences(ledger, signals, trades, config):
         elif trade is not None and not (
                 (trade.side, trade.entry_bar, trade.stopped, trade.shares) == (want.side, want.entry_bar, want.stopped,
                                                                               slot.shares(want.entry))
-                and abs(trade.entry - want.entry) < 1e-6 and abs(trade.exit - want.exit) < 1e-6):
+                and max(abs(trade.entry - want.entry), abs(trade.exit - want.exit)) < cents / 100 + 1e-6):
             out.append(f"{at}: ledger {want.entry} -> {want.exit} x{slot.shares(want.entry)} stopped {want.stopped}, strategy "
                        f"{trade.entry} -> {trade.exit} x{trade.shares} stopped {trade.stopped}")
     return out
@@ -428,15 +470,17 @@ def main():
     run.add_argument("--start", type=date.fromisoformat, default=date(2026, 10, 1))
     run.add_argument("--end", type=date.fromisoformat, default=DATA_END)
     run.add_argument("--restart", type=time.fromisoformat, nargs="*", default=[])
+    run.add_argument("--broker", choices=["mock", "sim"], default="mock")
     args = parser.parse_args()
     if args.command == "run":
         if args.end > DATA_END:
             parser.error(f"the study's bars end on {DATA_END}")
         config = load_config(args.config)
-        signals, trades, more = run_engine(config, args.start, args.end, sorted(args.restart))
+        signals, trades, more = run_engine(config, args.start, args.end, sorted(args.restart), sim=args.broker == "sim")
         ledger, added = run_with_additions(config, args.start, DATA_END)
         ledger, added = (f[f.day <= pd.Timestamp(args.end)] for f in (ledger, added))
-        wrong = differences(ledger, signals, trades, config) + addition_differences(added, more)
+        cents = int(args.broker == "sim")
+        wrong = differences(ledger, signals, trades, config, cents) + addition_differences(added, more, cents)
         print(f"{len(ledger)} signals and {int(ledger.taken.sum())} trades in the ledger, {len(signals)} and {len(trades)} by the "
               f"strategy, {len(added)} and {len(more)} additions: {'MATCH' if not wrong else f'{len(wrong)} DIFFERENT'}")
         print("\n".join(wrong[:20]))

@@ -7,16 +7,25 @@ the keys in config.json.
 Nothing here falls back to other keys: orders in the wrong account are worse than an engine that doesn't start."""
 
 import json
+import logging
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
 ACCOUNTS_FILE = Path(__file__).with_name("accounts.json")
 BROKERS = ("alpaca",)
+TRIES, WAIT_SECONDS = 6, 10  # at a broker that can't be reached for a moment
 _TEXTS = ("broker", "account_number", "api_key", "secret_key")
 
 
 class AccountError(Exception):
     """The account can't be used; the message says why, without keys."""
+
+
+class AccountUnreachable(AccountError):
+    """The broker gave no answer, or none that says anything about the account."""
 
 
 @dataclass(frozen=True)
@@ -75,18 +84,32 @@ def account_client(account: Account, sip_quote_client=None):
     try:
         number = client.get_accounts()["account_id"]
     except Exception as exc:  # without its text and without the exception itself: they can hold the request's headers
-        raise AccountError(f"account {account.name}: the broker did not say which account it is "
-                           f"({type(exc).__name__}{_status_code(exc)})") from None
+        status = _status_code(exc)
+        kind = AccountUnreachable if status is None or status == 429 or status >= 500 else AccountError
+        raise kind(f"account {account.name}: the broker did not say which account it is "
+                   f"({type(exc).__name__}{'' if status is None else f' {status}'})") from None
     if str(number) != account.account_number:
         raise AccountError(f"account {account.name}: its keys belong to another account than its account_number")
     return client
 
 
+def reach_account(account: Account, sip_quote_client=None, tries=TRIES, sleep=time.sleep):
+    """account_client, asked again when the broker can't be reached. Wrong keys or another account are refused at once."""
+    for left in reversed(range(tries)):
+        try:
+            return account_client(account, sip_quote_client)
+        except AccountUnreachable as exc:
+            if not left:
+                raise
+            logger.warning("%s; asking again in %d s", exc, WAIT_SECONDS)
+            sleep(WAIT_SECONDS)
+
+
 def _status_code(exc):
     try:
-        return f" {int(exc.status_code)}"
+        return int(exc.status_code)
     except Exception:
-        return ""
+        return None
 
 
 def _no_key_twice(pairs):

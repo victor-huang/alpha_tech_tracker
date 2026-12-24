@@ -117,7 +117,7 @@ def _skip_reason(before, session, row, raw, min_price) -> Optional[str]:
         return "early close"
     if len(before) < PRIOR_SESSIONS:
         return f"{len(before)} sessions of history, {PRIOR_SESSIONS} needed"
-    last, second = _last_sessions(session, 2)
+    last, second = last_sessions(session, 2)
     for i, day in ((-1, last), (-2, second)):
         if before.index[i].date() != day:
             return f"no daily bar for {day}, one of the last two sessions"
@@ -131,7 +131,7 @@ def _skip_reason(before, session, row, raw, min_price) -> Optional[str]:
     return None
 
 
-def _last_sessions(session: date, count: int) -> list:
+def last_sessions(session: date, count: int) -> list:
     """The trading days before `session`, the latest first. The shared calendar takes a Friday 12-31 for a holiday when New
     Year's Day is a Saturday; the exchange is open then."""
     days, day = [], session

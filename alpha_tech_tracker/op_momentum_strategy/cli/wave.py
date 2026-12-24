@@ -4,18 +4,11 @@ The runner trades the wave setup monitor's intraday signals, and its overnight s
 monitor keeps running on its own (separate process, state, CSV).
 """
 import logging
-import os
 import signal
 from concurrent.futures import ProcessPoolExecutor
-from datetime import date, datetime
-
-from .daemon import _LOG_DIR
+from datetime import datetime
 
 logger = logging.getLogger(__name__)
-
-
-def wave_log_file():
-    return os.path.join(_LOG_DIR, f"wave_strategy_engine_{date.today()}.log")
 
 
 def wave_setups(args):

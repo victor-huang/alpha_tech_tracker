@@ -525,3 +525,35 @@ def test_in_the_runner_with_real_prior_values_and_a_restart(tmp_path):
     assert again.open_positions() == []
     assert again.positions[f"AA|gap_follow|{_at('09:55').isoformat()}"].exit_reason == "stop"
     assert again.strategy.status == {"AA": "done"}
+
+
+class TestOfficialCloses:
+    """The day's helper has a prior close of 100 for every ticker."""
+
+    def _start(self, day, answer):
+        d = day(_rule("AA", FADE), _rule("BB", FADE))
+        d.strategy = HighGrowthTickerPatternsStrategy(d.config, answer)
+        d.strategy.sink = d.take
+        d.intents.clear()
+        d.strategy.start_session(SessionContext(DAY, time(16), False, time(15, 55), d.bars, lambda: d.clock))
+        return d, [i.message for i in d.of(SYSTEM)]
+
+    def test_a_close_that_is_too_far_off_stops_the_ticker(self, day):
+        asked = []
+        d, said = self._start(day, lambda tickers, on: asked.append((tuple(tickers), on)) or {"AA": 102.0, "BB": 100.9})
+        prior = d.strategy.day["BB"].prior_close
+        assert prior == 100 and not d.strategy.day["AA"].tradable and d.strategy.day["BB"].tradable
+        assert said == ["not traded today: AA (prior close 100.00, officially 102.00)"]
+        (tickers, on), = asked
+        assert tickers == ("AA", "BB") and on < DAY
+
+    def test_without_an_answer_the_book_trades(self, day):
+        def fails(tickers, on):
+            raise ConnectionError("secret")
+        d, said = self._start(day, fails)
+        assert all(ctx.tradable for ctx in d.strategy.day.values())
+        assert said == ["the prior closes were not checked, no official ones (ConnectionError)"]
+
+    def test_one_that_is_missing_is_named(self, day):
+        d, said = self._start(day, lambda tickers, on: {"AA": 100.0})
+        assert d.strategy.day["BB"].tradable and said == ["the prior close was not checked, no official one: BB"]
