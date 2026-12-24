@@ -5,6 +5,7 @@ from datetime import datetime, time
 from typing import Optional
 
 STOP, CLOSE = "stop", "close"
+LAST_STOP_BAR = time(15, 40)  # after its close the position is already on its way out: the closing order goes at 15:48
 
 
 @dataclass
@@ -15,7 +16,7 @@ class PatternTrade:
     entry_time: datetime  # start of the decision bar
     entry_price: float
     stop: Optional[float] = None
-    last_stop_bar: Optional[time] = None  # stops are not checked on bars that start later
+    last_stop_bar: Optional[time] = LAST_STOP_BAR  # stops are not checked on bars that start later; None: until the close
     exit_time: Optional[datetime] = None  # start of the bar at whose close it ended
     exit_price: Optional[float] = None
     exit_reason: Optional[str] = None

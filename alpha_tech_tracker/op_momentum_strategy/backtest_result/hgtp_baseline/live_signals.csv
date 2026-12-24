@@ -16,6 +16,9 @@ day,ticker,rule,side,entry_bar,exit_bar,stopped,entry,exit,pct,score,taken,outco
 2020-03-04,MRNA,qqq_catchup_long,1,11,77,False,27.4002,27.46,0.06824658214173454,0.67,True,taken
 2020-03-05,MRNA,qqq_catchup_long,1,11,77,False,27.1572,28.0001,2.953780949435131,0.67,True,taken
 2020-03-06,CRWD,gap_down_bounce,1,0,77,False,54.33,51.96,-4.512230811706236,0.8,True,taken
+2020-03-09,CRWD,gap_down_bounce,1,0,77,False,46.85,45.725,-2.5512806830309485,0.8,True,taken
+2020-03-09,MRNA,qqq_catchup_long,1,11,77,False,27.4,24.28,-11.536861313868602,0.67,True,taken
+2020-03-18,CRWD,gap_down_bounce,1,0,77,False,37.245,38.72,3.798406299300568,0.8,True,taken
 2020-03-24,MRNA,qqq_catchup_long,1,11,77,False,25.3001,25.82,1.9049325891992432,0.67,True,taken
 2020-03-30,MRNA,qqq_catchup_long,1,11,77,False,29.96,30.47,1.5522696929238857,0.67,True,taken
 2020-03-31,MRNA,qqq_catchup_long,1,11,77,False,29.96,29.95,-0.18337783711615527,0.67,True,taken

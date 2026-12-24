@@ -170,14 +170,22 @@ def probe_ticker(client, ticker: str, dry_run: bool = False) -> dict:
         if dry_run:
             return result
 
-        order_result = client.place_option_order(
-            symbol=ticker,
-            price=test_price,
-            price_type="LIMIT",
-            order_action="BUY_OPEN",
-            quantity=1,
-            _option_symbol_override=occ_symbol,
-        )
+        try:
+            order_result = client.place_option_order(
+                symbol=ticker,
+                price=test_price,
+                price_type="LIMIT",
+                order_action="BUY_OPEN",
+                quantity=1,
+                _option_symbol_override=occ_symbol,
+            )
+        except Exception as exc:
+            tick = _parse_tick_from_error(str(exc))
+            if tick is None:
+                raise
+            # refused when sent, instead of rejected afterwards
+            result.update(reject_reason=str(exc), tick=tick, classification=_classify_from_tick(tick, mid))
+            return result
 
         order_id = order_result.get("order_id")
         if order_id:

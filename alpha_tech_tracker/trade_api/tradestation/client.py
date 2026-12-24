@@ -609,6 +609,20 @@ class TradeStationAPIClient(ExecutionClient):
 
         return contracts
 
+    def _accepted_order_id(self, data: dict) -> str:
+        """The OrderID in the answer to a new order. A refused order gets status 200 and an OrderID too: APIError."""
+        order_data = _extract_v3_order(data)
+        order_id = str(order_data.get("OrderID") or "")
+        if not order_id:
+            raise APIError(
+                code="ORDER_NOT_ACCEPTED",
+                message=str(order_data.get("Message") or data),
+            )
+        if str(order_data.get("Error") or "OK").upper() != "OK":
+            self._order_ids[order_id] = "refused"  # find_order must not take it for the one sent
+            raise APIError(code="400", message=str(order_data.get("Message") or data))
+        return order_id
+
     def place_option_order(
         self,
         symbol,
@@ -665,14 +679,14 @@ class TradeStationAPIClient(ExecutionClient):
                 self._v3_base_url + "/orderexecution/orders", json=body
             )
             data = self._parse(response)
+            order_id = self._accepted_order_id(data)
         except APIError as exc:
             if _is_ts_insufficient_funds(exc):
                 raise InsufficientFundsError(str(exc)) from exc
             raise
-        order_data = _extract_v3_order(data)
 
         return {
-            "order_id": str(order_data.get("OrderID", "")),
+            "order_id": order_id,
             "symbol": occ_symbol,
             "quantity": float(quantity),
             "filled_qty": 0.0,
@@ -737,17 +751,7 @@ class TradeStationAPIClient(ExecutionClient):
                 self._v3_base_url + "/orderexecution/orders", json=body
             )
             data = self._parse(response)
-            order_data = _extract_v3_order(data)
-            order_id = str(order_data.get("OrderID") or "")
-            if not order_id:
-                raise APIError(
-                    code="ORDER_NOT_ACCEPTED",
-                    message=str(order_data.get("Message") or data),
-                )
-            if str(order_data.get("Error") or "OK").upper() != "OK":
-                # a refused order gets status 200 and an OrderID too; it must not be found as the one sent
-                self._order_ids[order_id] = "refused"
-                raise APIError(code="400", message=str(order_data.get("Message") or data))
+            order_id = self._accepted_order_id(data)
         except APIError as exc:
             if _is_ts_insufficient_funds(exc):
                 raise InsufficientFundsError(str(exc)) from exc

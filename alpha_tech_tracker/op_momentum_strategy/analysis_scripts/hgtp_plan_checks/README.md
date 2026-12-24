@@ -60,6 +60,7 @@ cd $W/book; python $C/option_bars.py
 | `late_stops.py` | no stop checks after 15:45: 2 trades, −$26; sessions blocked by a data gap |
 | `near.py` | 20 of 640 gap signals within 0.01 ADR of their cutoff |
 | `ssr.py` | restricted shorts (50 in the recount, 48 since Feb 2024), how many a put fits |
+| `ssr_flags.py` | Alpaca's shortable / easy-to-borrow flags of stocks under a short-sale restriction (R3; reads today's flags) |
 | `option_bars.py` | option minute bars exist for the 48 days (R3) |
 | `stoprule.py`, `stoprule2.py` | how often the whole-book stop rule fires |
 | `draft3_study.py` | exits at 16:00 / 15:55 / 15:50, 51 restricted shorts, "Idle cash", "Crash pause", QQQ's 20 worst days |

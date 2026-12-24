@@ -153,10 +153,23 @@ def _place_with_fill_escalation(
 
     def _place_limit(price) -> dict:
         rounded = _quantize_option_price(price, penny_pilot=penny_pilot)
+        try:
+            return _send_limit(rounded)
+        except Exception as exc:
+            tick = _parse_tick_from_reject_reason(str(exc))
+            if tick is None:
+                raise
+            logger.warning(
+                "FILL_ESC %s %s: price %s refused (tick %s), sending it again at the tick",
+                order_action, option_symbol, rounded, tick,
+            )
+            return _send_limit((_D(str(price)) / tick).to_integral_value(rounding=ROUND_HALF_UP) * tick)
+
+    def _send_limit(price) -> dict:
         return client.place_option_order(
             symbol=ticker,
             option_key=None,
-            price=float(rounded),
+            price=float(price),
             price_type="LIMIT",
             option_type=option_type,
             order_action=order_action,
@@ -229,6 +242,7 @@ def _place_with_fill_escalation(
                                        # streak >= 2 → use anchor half_spread, not compressed current
     _contracts_remaining = [contracts] # decremented on each confirmed partial fill
     _confirmed_filled = [0]            # running total of contracts confirmed filled; returned to caller
+    _partly_filled = [{}]              # the last order with a partial fill; returned when a later one can't be placed
 
     # --- Step 0: quick-exit entry-price protection ---
     if entry_fill_price is not None:
@@ -265,6 +279,7 @@ def _place_with_fill_escalation(
             if filled_qty > 0:
                 partial = min(filled_qty, _contracts_remaining[0])
                 _confirmed_filled[0] += partial
+                _partly_filled[0] = order
                 _contracts_remaining[0] -= partial
                 logger.info(
                     "FILL_ESC step0 %s %s: partial fill %d contracts, %d remaining, escalating",
@@ -376,7 +391,7 @@ def _place_with_fill_escalation(
                     " — aborting escalation",
                     step_num, order_action, option_symbol,
                 )
-                return {}, 0
+                return _partly_filled[0], _confirmed_filled[0]
             logger.warning(
                 "FILL_ESC loop step%d %s %s: placement failed, escalating",
                 step_num, order_action, option_symbol, exc_info=True,
@@ -403,6 +418,7 @@ def _place_with_fill_escalation(
             if filled_qty > 0:
                 partial = min(filled_qty, _contracts_remaining[0])
                 _confirmed_filled[0] += partial
+                _partly_filled[0] = order
                 _contracts_remaining[0] -= partial
                 logger.info(
                     "FILL_ESC loop step%d %s %s: partial fill %d contracts, %d remaining",
@@ -435,7 +451,7 @@ def _place_with_fill_escalation(
                             " — aborting escalation",
                             step_num, order_action, option_symbol,
                         )
-                        return {}, 0
+                        return _partly_filled[0], _confirmed_filled[0]
                     logger.warning(
                         "FILL_ESC loop step%d %s %s: tick-retry placement failed",
                         step_num, order_action, option_symbol, exc_info=True,
@@ -466,6 +482,7 @@ def _place_with_fill_escalation(
                     if filled_qty > 0:
                         partial = min(filled_qty, _contracts_remaining[0])
                         _confirmed_filled[0] += partial
+                        _partly_filled[0] = order
                         _contracts_remaining[0] -= partial
                         logger.info(
                             "FILL_ESC loop step%d tick-retry %s %s: partial fill %d contracts,"
@@ -541,7 +558,7 @@ def _place_with_fill_escalation(
                 "FILL_ESC %s %s: market order failed — manual intervention required",
                 order_action, option_symbol, exc_info=True,
             )
-            return {}, 0
+            return _partly_filled[0], _confirmed_filled[0]
         order_id = order.get("order_id")
         logger.info("FILL_ESC market fallback order placed: id=%s", order_id)
         _confirmed_filled[0] += _contracts_remaining[0]
@@ -560,7 +577,7 @@ def _place_with_fill_escalation(
                 "FILL_ESC step3 %s %s: insufficient options buying power — aborting",
                 order_action, option_symbol,
             )
-            return {}, 0
+            return _partly_filled[0], _confirmed_filled[0]
         logger.warning(
             "FILL_ESC step3 %s %s: limit placement failed",
             order_action, option_symbol, exc_info=True,
@@ -569,7 +586,7 @@ def _place_with_fill_escalation(
             "FILL_ESC MISS %s %s: all steps exhausted — manual intervention required",
             order_action, option_symbol,
         )
-        return {}, 0
+        return _partly_filled[0], _confirmed_filled[0]
     order_id = order.get("order_id")
     logger.info("FILL_ESC step3 order placed: id=%s", order_id)
     time.sleep(60 if not is_buy else 30)
@@ -588,6 +605,7 @@ def _place_with_fill_escalation(
     if filled_qty > 0:
         partial = min(filled_qty, _contracts_remaining[0])
         _confirmed_filled[0] += partial
+        _partly_filled[0] = order
         _contracts_remaining[0] -= partial
         logger.warning(
             "FILL_ESC step3 %s %s: partial fill %d contracts, %d still open"
@@ -642,6 +660,7 @@ def _place_with_fill_escalation(
             if filled_qty > 0:
                 partial = min(filled_qty, _contracts_remaining[0])
                 _confirmed_filled[0] += partial
+                _partly_filled[0] = order
                 _contracts_remaining[0] -= partial
                 logger.warning(
                     "FILL_ESC step3 tick-retry %s %s: partial fill %d contracts,"
@@ -657,7 +676,7 @@ def _place_with_fill_escalation(
         "FILL_ESC MISS %s %s: all steps exhausted, order %s cancelled — manual intervention required",
         order_action, option_symbol, order_id,
     )
-    return order, _confirmed_filled[0]
+    return _partly_filled[0] or order, _confirmed_filled[0]
 
 
 def place_option_order_in_tranches(
@@ -684,7 +703,8 @@ def place_option_order_in_tranches(
 
     Returns:
         (last_order, filled_so_far)
-        last_order    — order dict from the last attempted tranche ({} on MISS)
+        last_order    — order dict from the last tranche that filled contracts; when none did, from the
+                        attempted one ({} when no order could be placed)
         filled_so_far — total contracts confirmed filled across all tranches
     """
     penny_pilot = ticker_is_penny_pilot(ticker)
@@ -731,7 +751,8 @@ def place_option_order_in_tranches(
             feed=feed,
             penny_pilot=penny_pilot,
         )
-        last_order = order
+        if confirmed_filled > 0 or not filled_so_far:
+            last_order = order  # a later tranche that fills nothing must not hide the order that did
         if confirmed_filled == 0:
             logger.warning(
                 "TRANCHE %d/%d %s %s: MISS — stopping, %d/%d contracts filled",

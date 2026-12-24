@@ -199,3 +199,33 @@ def test_tradestation_repeated_id_finds_the_first_order(status, filled):
     with pytest.raises(APIError):
         client.place_stock_order("BE", 5, "BUY", "LIMIT", limit_price=10.0, trade_action="BUY_OPEN", client_order_id="abc")
     assert client.find_order("abc")["order_id"] == "7"
+
+
+def _option_order(client):
+    return client.place_option_order("BE", price=2.5, quantity=2, _option_symbol_override="BE260116C00100000")
+
+
+@pytest.mark.parametrize("message,error", [
+    ("Order failed. Not enough buying power.", APIError),
+    ("Order failed. Insufficient buying power.", InsufficientFundsError),
+])
+def test_tradestation_refused_option_order_is_not_a_placed_one(message, error):
+    client = _tradestation()
+    client._session.post.return_value = _response({"Orders": [{"Error": "FAILED", "OrderID": "9", "Message": message}]})
+    with pytest.raises(error, match="Order failed"):
+        _option_order(client)
+
+
+@pytest.mark.parametrize("answer", [{"Orders": []}, {"Orders": [{"Error": "FAILED", "Message": "x"}]}, {}])
+def test_tradestation_option_order_without_an_id_is_not_a_placed_one(answer):
+    client = _tradestation()
+    client._session.post.return_value = _response(answer)
+    with pytest.raises(APIError):
+        _option_order(client)
+
+
+@pytest.mark.parametrize("extra", [{}, {"Error": "OK"}, {"Error": None}])
+def test_tradestation_accepted_option_order(extra):
+    client = _tradestation()
+    client._session.post.return_value = _response({"Orders": [dict(OrderID="9", Message="Sent order", **extra)]})
+    assert _option_order(client)["order_id"] == "9"

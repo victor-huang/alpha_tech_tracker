@@ -21,6 +21,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hgtp_replay as h  # noqa: E402
+from alpha_tech_tracker.op_momentum_strategy.strategies.checks import short_sale_restricted  # noqa: E402
 
 AT_1000, AT_1030 = 5, 11
 SLOT, CAPITAL = 10_000, 30_000
@@ -46,7 +47,7 @@ class Prices:
         if trade.side == -1 and self.restricted_shorts_skipped:
             row = self.context[trade.ticker].loc[trade.day]
             low = min(b["low"] for n, b in bars.items() if n <= bar)
-            if h.short_sale_restricted(low, row.prior_close, row.prior_low, row.close_before_prior):
+            if short_sale_restricted(low, row.prior_close, row.prior_low, row.close_before_prior):
                 return None
         price = bars[bar]["close"]
         pct = trade.side * (bars[trade.exit_bar]["close"] / price - 1) * 100 - max(0.15, 1 / bars[0]["open"] + 0.05)

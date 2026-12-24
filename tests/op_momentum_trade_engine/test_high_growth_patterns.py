@@ -14,8 +14,10 @@ from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.book import Da
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import ConfigError, load_config, parse_config
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.ranks import FixedRanks, RollingRanks
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.rules import RuleSpec, Signal, evaluate
-from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import PatternTrade
-from alpha_tech_tracker.op_momentum_strategy.strategies.checks import short_sale_restricted
+from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.trades import LAST_STOP_BAR, PatternTrade
+from alpha_tech_tracker.op_momentum_strategy.strategies.checks import (
+    RESTRICTED, SPLIT, entry_refusal, short_sale_restricted, split_suspected,
+)
 from alpha_tech_tracker.op_momentum_strategy.strategies.daily_context import DOWN, FLAT, UP, DayContext
 from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots
 
@@ -132,6 +134,12 @@ def test_bars_after_the_decision_bar_change_nothing(spec):
 # --- trades ---------------------------------------------------------------
 
 
+def test_the_last_stop_check_is_the_1540_bar_unless_told_otherwise():
+    assert LAST_STOP_BAR == time(15, 40) == _trade().last_stop_bar
+    assert not _trade().on_bar(datetime(2026, 12, 1, 15, 45), 50)
+    assert _trade(last_stop_bar=None).on_bar(datetime(2026, 12, 1, 15, 45), 50)
+
+
 def _trade(side=1, stop=97.0, **more):
     return PatternTrade("SNDK", "gap_follow", side, datetime(2026, 12, 1, 9, 55), 100.0, stop, **more)
 
@@ -175,8 +183,8 @@ def test_trade_round_trip(trade):
 # --- book and ranks -------------------------------------------------------
 
 
-def _signal(ticker, rank=0.0, side=1, rule="gap_fade", price=100.0, stop=None):
-    return Signal(RuleSpec(ticker, rule, time(9, 35), rank=rank), side, price, stop)
+def _signal(ticker, rank=0.0, side=1, rule="gap_fade", price=100.0, stop=None, mode="live"):
+    return Signal(RuleSpec(ticker, rule, time(9, 35), rank=rank, mode=mode), side, price, stop)
 
 
 def _outcomes(decisions):
@@ -205,9 +213,46 @@ def test_a_refused_signal_leaves_its_slot_to_the_next():
 def test_a_failed_entry_frees_the_slot_but_not_the_ticker():
     book = DailyBook(1, FixedRanks())
     book.select([_signal("A")], lambda s: None)
-    book.free_slot()
+    book.free_slot("A")
+    book.free_slot("A")  # reported twice
     assert book.select([_signal("A")], lambda s: None)[0].outcome == book_module.TICKER_TRADED
     assert book.select([_signal("B")], lambda s: None)[0].taken
+    book.free_slot("A")
+    assert book.select([_signal("C")], lambda s: None)[0].outcome == book_module.CAPPED
+
+
+def test_a_shadow_rule_is_reported_but_never_entered():
+    sent = []
+    signals = [_signal("A", 0.9, mode="shadow"), _signal("A", 0.1, rule="other"), _signal("B", 0.2)]
+    decisions = DailyBook(2, FixedRanks()).select(signals, lambda s: sent.append(s.key))
+    assert sent == ["B:gap_fade", "A:other"]  # the same trade as the shadow rule's, and still a trade of its own
+    assert _outcomes(decisions) == {"A:gap_fade": book_module.SHADOW, "A:other": "taken", "B:gap_fade": "taken"}
+
+
+def test_an_entry_on_its_way_counts_as_entered():
+    book, seen = DailyBook(2, FixedRanks()), []
+
+    def crash(signal):
+        seen.append(book.state())
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        book.select([_signal("A")], crash)
+    assert seen == [{"holders": ["A"], "traded": ["A"]}] and book.state() == seen[0]
+    assert book.select([_signal("A")], lambda s: None)[0].outcome == book_module.TICKER_TRADED
+    assert book.select([_signal("B")], lambda s: "refused")[0].outcome == "refused"
+    assert book.state() == seen[0]
+
+
+def test_a_book_goes_on_after_a_restart():
+    book = DailyBook(3, FixedRanks())
+    book.select([_signal("A"), _signal("B")], lambda s: None)
+    book.free_slot("B")
+    after = DailyBook(3, FixedRanks())
+    after.restore(json.loads(json.dumps(book.state())))
+    assert after.used == 1
+    decisions = after.select([_signal(t) for t in "ABCDE"], lambda s: None)
+    assert [d.outcome for d in decisions] == [book_module.TICKER_TRADED] * 2 + ["taken"] * 2 + [book_module.CAPPED]
 
 
 def test_two_rules_with_the_same_trade_count_once():
@@ -273,6 +318,30 @@ def _edited(edit):
     (lambda c: c["rules"][0].update(mode="on"), "mode"),
     (lambda c: c["rules"][0].update(rank=None), "rank"),
     (lambda c: c["rules"][0].update(enabled=True), "unknown enabled"),
+    (lambda c: c.update(exit=None), "exit has to be an object"),
+    (lambda c: c.update(restrictions=[]), "restrictions has to be an object"),
+    (lambda c: c.update(account=""), "account"),
+    (lambda c: c.update(account=None), "account"),
+    (lambda c: c.update(capital=float("nan")), "capital"),
+    (lambda c: c.update(capital=float("inf")), "capital"),
+    (lambda c: c.update(reference_tickers="QQQ"), "list"),
+    (lambda c: c.update(reference_tickers=["qqq"]), "capitals"),
+    (lambda c: c.update(rules=None), "list"),
+    (lambda c: c.update(rules=["BE"]), "object"),
+    (lambda c: c.update(rules=[]), "none is live"),
+    (lambda c: c["rules"][0].update(side=["long"]), "side"),
+    (lambda c: c["rules"][5].update(params={"range_share": 1.01}), "share"),
+    (lambda c: c["rules"][6].update(side="short"), "only ever buys"),
+    (lambda c: c["rules"][0].update(ticker="qbts"), "capitals"),
+    (lambda c: c["rules"][0].update(ticker=" QBTS"), "capitals"),
+    (lambda c: c["rules"][0].update(rule=["gap_fade"]), "no such rule type"),
+    (lambda c: c["rules"][0].update(params=None), "params"),
+    (lambda c: c["rules"][0].update(params={"gap_adr": -0.16}), "positive"),
+    (lambda c: c["rules"][0].update(params={"gap_adr": float("nan")}), "positive"),
+    (lambda c: c["rules"][0].update(stop_adr=float("inf")), "stop_adr"),
+    (lambda c: c["rules"][0].update(rank=float("nan")), "rank"),
+    (lambda c: c["rules"][0].update(entry="10:00:00.5"), "entry"),
+    (lambda c: c["rules"][0].update(entry="10:00+00:00"), "entry"),
 ])
 def test_a_wrong_config_is_refused(edit, message):
     with pytest.raises(ConfigError, match=message):
@@ -306,3 +375,32 @@ def test_even_slots(capital, price, shares):
 def test_short_sale_restricted(low_today, prior_low, restricted):
     close_before_prior = 200 if prior_low > 100 else 100
     assert short_sale_restricted(low_today, 100, prior_low, close_before_prior) is restricted
+
+
+@pytest.mark.parametrize("prior_close", [33.3, 71.13, 12.7, 1040.1, 0.7])
+def test_a_drop_of_exactly_10_percent_is_restricted(prior_close):
+    low = float(f"{prior_close * 0.9:.6f}")
+    assert short_sale_restricted(low, prior_close, prior_close, prior_close)
+    assert not short_sale_restricted(low * 1.0001, prior_close, prior_close, prior_close)
+
+
+@pytest.mark.parametrize("open_today,suspected", [
+    (100, False), (63.5, False), (55.01, False), (54.9, True), (50, True), (144.9, False), (200, True),
+    (float("nan"), True),
+])
+def test_split_suspected(open_today, suspected):
+    assert split_suspected(open_today, 100) is suspected
+
+
+def test_a_key_written_twice_is_an_error(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(CONFIG_FILE.read_text().replace('"slots": 3,', '"slots": 3, "capital": 90000,'))
+    with pytest.raises(ConfigError, match="twice.*capital"):
+        load_config(path)
+
+
+@pytest.mark.parametrize("side,open_today,low_today,refusal", [
+    (-1, 95, 91, None), (-1, 95, 90, RESTRICTED), (1, 95, 80, None), (1, 50, 50, SPLIT), (-1, 50, 50, SPLIT),
+])
+def test_entry_refusal(side, open_today, low_today, refusal):
+    assert entry_refusal(side, _ctx(), open_today, low_today) == refusal

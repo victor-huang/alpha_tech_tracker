@@ -332,7 +332,14 @@ unresolved close is lost over a restart.
 **Tried on Alpaca paper and the TradeStation simulator (2026-12-23, market closed, one-share limits, all cancelled):** both
 refuse a repeated ID, also after the first order was cancelled, and a lost answer led to one order only. TradeStation's field
 name `OrderConfirmID` is right and a cancelled order ends as `OUT`. It refuses an order with status 200, `"Error": "FAILED"`
-and an OrderID, which the client took for a placed order: now an error for stock orders, and the refused repeat is never
-found in place of the first order. Option orders still take such an answer for a placed order.
+and an OrderID, which the client took for a placed order: now an error, for stock and option orders, and the refused repeat
+is never found in place of the first order. An option entry or exit whose later order can't be placed also keeps the
+contracts filled before; it used to report 0. Still open for option entries: a cancelled order that was partly filled counts
+as never opened (`_entry_confirmed_filled_no_manual_close`), and a lost answer is not looked up.
 
-**Not tried yet:** fills, part fills (`FLP`) and market orders at the brokers; they need an open market.
+**Tried with fills (2026-12-23, market open, one share, both test accounts):** a limit buy whose answer was lost was found and
+counted once at its fill price; an end-of-day close found and cancelled a resting limit whose answer was lost, then sold the
+share at market. Both accounts ended flat.
+
+**Not tried yet:** part fills (`FLP`), which one share can't show, and a real lost connection (the answers were dropped after
+the broker had accepted the order).
