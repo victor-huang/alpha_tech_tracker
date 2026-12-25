@@ -893,7 +893,7 @@ merged into `open_market_momentum_stategy` and pushed on 12-24. The strategy its
 |---|---|---|
 | a. ✅ Push the order fixes | user | done 2026-12-24 |
 | b. Check that session, the first live one on the new order code: all three engines, from the logs | agent | Mon 2026-12-28, after the open and after the close |
-| c. Stage 1 below, mock on EC2, from a checkout of its own (next paragraph) | the user pushes the branch `hgtp-additions` and OKs the changes on the node; the agent sets it up | from Mon 2026-12-28, about 2 weeks |
+| c. Stage 1 below, mock on EC2, from a checkout of its own (next paragraph) | the user pushes the branch `hgtp-additions` and OKs the changes on the node; the agent sets it up | installed 2026-12-24; first session Mon 2026-12-28, about 2 weeks |
 | d. Merge `hgtp-additions` into the live branch and run all checks again: test suite, ledgers, wave harness, both opening-range engines ("How to run the checks") | agent; the user pushes | after a clean step b, before paper |
 | e. Stage 2, paper | the user creates the paper account and adds its keys to `accounts.json` | 4–6 weeks |
 | f. Stages 3 and 4, live | the user decides at each one | after paper |
@@ -902,9 +902,13 @@ merged into `open_market_momentum_stategy` and pushed on 12-24. The strategy its
 engines never load the new code. Shared with them: the machine and the broadcaster, which needs six more tickers (QBTS, RGTI,
 ASTS, BE, ALAB, CRWD).
 
-**Memory is the limit on that machine** (905 MB; about 50 MB free during the session of 12-24, the rest in swap). Loading the
-history took 600 MB at once and takes 160 MB since 2026-12-24 (one ticker at a time), at 04:00 ET. A larger machine (2 GB) is
-the safe way; without it watch the free memory and the live engines' logs on the first days.
+**Installed 2026-12-24:** the checkout, the six tickers and the cron lines (New York time): start 04:05, heartbeat 09:20, 09:41
+and 10:15, report 16:30. All go through `~/hgtp_mock.sh start|stop|status|heartbeat|report`; `start` pulls the branch first.
+Tried with the market closed: the start as cron does it (it ends by itself when there is no broadcaster), history load (21 s,
+193 MB), report, heartbeat, TradeStation's bars for the six tickers. Not yet seen: a session with the live feed.
+
+**Memory:** the machine was upgraded on 2026-12-24 from 905 MB to 1.9 GB (about 1.4 GB available with no engine running).
+Watch it on the first days all the same.
 
 Before step d the user's own uncommitted change to `op_momentum_strategy/CLAUDE.md` has to be committed: the branch edits that
 file too, and git refuses the merge otherwise.
