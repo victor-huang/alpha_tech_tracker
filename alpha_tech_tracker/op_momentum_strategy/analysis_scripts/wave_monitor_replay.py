@@ -517,12 +517,21 @@ def _trade_rows(path, overnight=False):
             yield (row["time"][:10], row["ticker"], row["setup"], row["action"], round(float(price), 4))
 
 
+def _engine_files(folder):
+    """One engine's trades CSVs (an --account engine has the name in them)."""
+    files = sorted(Path(folder).glob("wave_strategy_engine*_trades_*.csv"))
+    engines = sorted({path.name.split("_trades_")[0] for path in files})
+    if len(engines) > 1:
+        raise ValueError(f"{folder} has the trades of several engines: {', '.join(engines)}")
+    return files
+
+
 def engine_parity(monitor_dir, engine_dir, overnight=False):
     """Entries / exits the monitor alerted vs the ones the engine traded (intraday; overnight holds too with
     `overnight`); returns the differences."""
     monitor = sorted((r for p in sorted(Path(monitor_dir).glob("wave_setup_alerts_*.csv"))
                       for r in _trade_rows(p, overnight)), key=str)
-    engine = sorted((r for p in sorted(Path(engine_dir).glob("wave_strategy_engine_trades_*.csv"))
+    engine = sorted((r for p in _engine_files(engine_dir)
                      for r in _trade_rows(p, overnight)), key=str)
     problems = [f"only in the monitor: {r}" for r in monitor if r not in engine]
     problems += [f"only in the engine: {r}" for r in engine if r not in monitor]
@@ -532,7 +541,7 @@ def engine_parity(monitor_dir, engine_dir, overnight=False):
 def engine_pnl(engine_dir):
     """(plan P&L, QQQ sleeve P&L) summed over an engine run's trades CSVs."""
     plan = sleeve = 0.0
-    for path in sorted(Path(engine_dir).glob("wave_strategy_engine_trades_*.csv")):
+    for path in _engine_files(engine_dir):
         with open(path, newline="") as handle:
             for row in csv.DictReader(handle):
                 if not row.get("pnl"):

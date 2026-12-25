@@ -31,7 +31,7 @@ from .daemon import (
     _write_pid,
 )
 from .engine_builder import build_engine
-from .windows import _parse_windows, _resolve_is_paper, missing_live_flag_error
+from .windows import _parse_windows, _resolve_is_paper, missing_live_flag_error, unnamed_tradestation_error
 
 __all__ = [
     "parse_args",
@@ -39,6 +39,7 @@ __all__ = [
     "_parse_windows",
     "_resolve_is_paper",
     "missing_live_flag_error",
+    "unnamed_tradestation_error",
     "_build_contract_selector",
     "_build_market_data_client",
     "_build_option_price_monitor",

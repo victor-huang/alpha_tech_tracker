@@ -181,24 +181,15 @@ def fetch_tradestation_daily_pnl(config: dict, start: date, end: date) -> dict:
         selected_account_key=ts_cfg.get("account_key"),
     )
     client.restore_session(config["tradestation_session"])
-    account_key = client._get_account_key()
 
     since_str = datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     all_orders = {}
-    resp = client._session.get(
-        client._v3_base_url + f"/brokerage/accounts/{account_key}/historicalorders",
-        params={"since": since_str, "pageSize": 600},
-    )
-    data = resp.json()
+    data = client.fetch_orders("historicalorders", since=since_str)
     for o in (data if isinstance(data, list) else data.get("Orders", [])):
         all_orders[o.get("OrderID")] = o
 
-    resp2 = client._session.get(
-        client._v3_base_url + f"/brokerage/accounts/{account_key}/orders",
-        params={"pageSize": 600},
-    )
-    data2 = resp2.json()
+    data2 = client.fetch_orders("orders")
     for o in (data2 if isinstance(data2, list) else data2.get("Orders", [])):
         all_orders[o.get("OrderID")] = o
 
@@ -294,14 +285,20 @@ def main():
             parser.error(str(exc))
         config = {"alpaca": {"api_key": account.api_key, "secret_key": account.secret_key,
                              "base_url": _ALPACA_URL if account.live else _ALPACA_PAPER_URL}}
-    else:
+    at_tradestation = args.account and account.broker == "tradestation"
+    if not args.account or at_tradestation:
         with open(args.config) as f:
             config = json.load(f)
+    if at_tradestation:
+        config["tradestation"] = {"environment": "live" if account.live else "sim", "account_key": account.account_number}
 
     start = date.fromisoformat(args.start)
     end = date.fromisoformat(args.end)
 
-    if args.account:
+    if at_tradestation:
+        daily = fetch_tradestation_daily_pnl(config, start, end)
+        label = f"TradeStation account {account.name} ({'live' if account.live else 'simulator'})"
+    elif args.account:
         daily = fetch_alpaca_daily_pnl(config, start, end)
         label = f"Alpaca account {account.name} ({'live' if account.live else 'paper'})"
     elif args.broker == "alpaca":

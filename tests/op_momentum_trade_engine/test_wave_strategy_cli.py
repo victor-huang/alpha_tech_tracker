@@ -235,4 +235,4 @@ class TestEngineEntryPoint:
         run_wave.assert_not_called()
 
     def test_wave_setups_logs_to_its_own_file(self):
-        assert "wave_strategy_engine_" in STRATEGIES["wave-setups"].log_file(None)
+        assert "wave_strategy_engine_" in STRATEGIES["wave-setups"].log_file(parse_args(["run", "--strategy", "wave-setups"]))

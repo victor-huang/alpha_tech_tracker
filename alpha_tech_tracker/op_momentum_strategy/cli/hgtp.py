@@ -5,14 +5,13 @@ the same files. The checks run before a restart stops the running engine, and ag
 
 import argparse
 import fcntl
-import hashlib
 import json
 import logging
 import signal
 from contextlib import contextmanager
 from pathlib import Path
 
-from ..accounts import AccountError, reach_account
+from ..accounts import AccountError, account_id, reach_account
 from ..config import _notify
 from ..high_growth_patterns.config import ConfigError, load_config
 from ..strategies.exits import EXIT_MODES
@@ -54,11 +53,6 @@ def name_the_account(args):
         raise StartRefused(f"--account says {args.account}, the config {account}")
     if not args.mock_trade_execution:
         args.account = account
-
-
-def account_id(account) -> str:
-    """For the state file: the name, and the account it stands for in a form that isn't its number."""
-    return f"{account.name}/{hashlib.sha256(account.account_number.encode()).hexdigest()[:8]}"
 
 
 def market_data(args):

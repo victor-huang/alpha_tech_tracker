@@ -1,6 +1,8 @@
 import logging
 import os
 import re
+import threading
+import time
 import webbrowser
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -20,6 +22,7 @@ _SCOPES = "openid offline_access profile MarketData ReadAccount Trade OptionSpre
 _REQUEST_TIMEOUT = (10, 30)  # connect, read seconds
 # how much earlier than our clock TradeStation may stamp an order we sent
 _ORDER_CLOCK_SLACK = timedelta(seconds=5)
+_ORDERS_PER_PAGE, _MOST_PAGES = 600, 20
 
 _BASE_URLS = {
     "live": "https://api.tradestation.com",
@@ -211,6 +214,12 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         pass  # suppress request logging
 
 
+def first_active_account(accounts: list) -> str:
+    """The account a client without selected_account_key trades."""
+    active = [a for a in accounts if a.get("Status") == "Active"]
+    return str((active or accounts)[0]["AccountID"])
+
+
 class TradeStationAPIClient(ExecutionClient):
     def __init__(
         self,
@@ -231,6 +240,9 @@ class TradeStationAPIClient(ExecutionClient):
         self._user_id = None
         self._sent_orders = {}  # client order ID -> what was sent under it, for find_order()
         self._order_ids = {}  # OrderID -> client order ID
+        self._orders_lock = threading.Lock()
+        self._orders_asked_at = None  # when the request behind _orders_answer went out
+        self._orders_answer = None  # (orders, None) or (None, the error)
 
     # ------------------------------------------------------------------
     # Auth
@@ -347,13 +359,13 @@ class TradeStationAPIClient(ExecutionClient):
     def _get_account_key(self) -> str:
         if self._account_key is not None:
             return str(self._account_key)
-        response = self._session.get(self._v3_base_url + "/brokerage/accounts")
-        data = self._parse(response)
-        accounts = data if isinstance(data, list) else data.get("Accounts", [])
-        active = [a for a in accounts if a.get("Status") == "Active"]
-        account = active[0] if active else accounts[0]
-        self._account_key = str(account["AccountID"])
+        self._account_key = first_active_account(self.list_accounts())
         return self._account_key
+
+    def list_accounts(self) -> list:
+        """The login's accounts in this environment, as TradeStation describes them (AccountID, AccountType, Status)."""
+        data = self._parse(self._session.get(self._v3_base_url + "/brokerage/accounts"))
+        return data if isinstance(data, list) else data["Accounts"]
 
     def _normalize_order(self, raw: dict, order_id: str = None) -> dict:
         status_code = raw.get("Status", "OPN")
@@ -774,12 +786,38 @@ class TradeStationAPIClient(ExecutionClient):
         }
 
     def _todays_orders(self) -> dict:
-        account_key = self._get_account_key()
-        response = self._session.get(
-            self._v3_base_url + f"/brokerage/accounts/{account_key}/orders",
-            params={"pageSize": 200},
-        )
-        return self._parse(response)
+        """The day's orders. The order threads ask at the same time and TradeStation counts requests (320 in 5 minutes
+        for all engines of the login), so those who wait for a running request share the next one's answer: never one
+        whose request went out before they asked. They share its error too: one after the other they would wait for a
+        timeout each."""
+        asked_at = time.monotonic()
+        with self._orders_lock:
+            if self._orders_asked_at is None or self._orders_asked_at <= asked_at:
+                self._orders_asked_at = time.monotonic()
+                try:
+                    self._orders_answer = self.fetch_orders("orders"), None
+                except Exception as exc:
+                    self._orders_answer = None, exc
+            orders, error = self._orders_answer
+        if error is not None:
+            raise error
+        return orders
+
+    def fetch_orders(self, kind: str, **params):
+        """All pages of the account's "orders" (today) or "historicalorders"."""
+        url = self._v3_base_url + f"/brokerage/accounts/{self._get_account_key()}/{kind}"
+        params = {"pageSize": _ORDERS_PER_PAGE, **params}
+        data = self._parse(self._session.get(url, params=params))
+        if isinstance(data, list):
+            return data
+        page = data
+        for _ in range(_MOST_PAGES):
+            if not page.get("NextToken"):
+                return data
+            page = self._parse(self._session.get(url, params={**params, "nextToken": page["NextToken"]}))
+            data = {**data, "Orders": data.get("Orders", []) + page.get("Orders", []),
+                    "Errors": (data.get("Errors") or []) + (page.get("Errors") or [])}
+        raise APIError(code="ORDERS_FAILED", message=f"more than {_MOST_PAGES} pages of orders")
 
     def find_order(self, client_order_id: str):
         """TradeStation doesn't return the client order ID, so the day's orders are searched for what this client sent
@@ -867,6 +905,8 @@ class TradeStationAPIClient(ExecutionClient):
             qty = float(p.get("Quantity", 0))
             if qty == 0:
                 continue
+            if p.get("LongShort") == "Short":
+                qty = -abs(qty)
             ts_symbol = p.get("Symbol", "")
             try:
                 occ = _ts_to_occ(ts_symbol)
@@ -909,11 +949,7 @@ class TradeStationAPIClient(ExecutionClient):
         # make historicalorders non-empty and skip the old fallback-only path).
         today_orders: list = []
         try:
-            resp2 = self._session.get(
-                self._v3_base_url + f"/brokerage/accounts/{account_key}/orders",
-                params={"pageSize": 200},
-            )
-            data2 = self._parse(resp2)
+            data2 = self._todays_orders()
             all_today = data2 if isinstance(data2, list) else data2.get("Orders", [])
             today_orders = [o for o in all_today if ts_symbol in (
                 (o.get("Legs") or [{}])[0].get("Symbol", "")
@@ -941,11 +977,9 @@ class TradeStationAPIClient(ExecutionClient):
 
             leg = raw.get("Legs", [{}])[0] if raw.get("Legs") else {}
 
-            # Normalize side to "buy" or "sell"
-            buy_or_sell = leg.get("BuyOrSell", "").lower()
-            if not buy_or_sell:
-                trade_action = leg.get("TradeAction", "").lower()
-                buy_or_sell = "buy" if "buy" in trade_action else "sell"
+            # "buy" or "sell"; a stock leg says SellShort / BuyToCover too
+            side = leg.get("BuyOrSell") or leg.get("TradeAction") or ""
+            buy_or_sell = "buy" if "buy" in side.lower() else "sell"
 
             filled_qty_raw = leg.get("ExecQuantity") or raw.get("ExecuteQuantity") or 0
 
@@ -968,10 +1002,9 @@ class TradeStationAPIClient(ExecutionClient):
                 "filled_at": filled_at,
             })
 
-            if len(result) >= limit:
-                break
-
-        return result
+        # today's fills come from another list than the older ones
+        never = datetime.min.replace(tzinfo=timezone.utc)
+        return sorted(result, key=lambda fill: fill["filled_at"] or never, reverse=True)[:limit]
 
     def cancel_order(self, order_id: str) -> dict:
         response = self._session.delete(

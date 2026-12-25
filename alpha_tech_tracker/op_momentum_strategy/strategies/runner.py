@@ -1526,7 +1526,7 @@ class StrategyRunner:
     # --- state -----------------------------------------------------------
 
     def _strategy_state(self):
-        return {**({} if self.account is None else {"account": self.account}), "session": self.session.isoformat(), "strategy": self.strategy.state(),
+        return {"session": self.session.isoformat(), "strategy": self.strategy.state(),
                 "bars_seen": {t: stamp.isoformat() for t, stamp in self._seen.items()},
                 "bars_late": [(t, stamp.isoformat()) for t, stamp in sorted(self._late)],
                 "entered": list(self.entered), "added": list(self.added), "orders_out": self.orders_out, "left_over": sorted(self.left_over),
@@ -1628,6 +1628,8 @@ class StrategyRunner:
         with self.lock:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             state = self._strategy_state()
+            if self.account is not None:
+                state["account"] = self.account
             state["done"] = self.done
             state["positions"] = {key: pos.to_dict() for key, pos in self.positions.items()}
             state["slot_weights"] = {k: w for k, w in self.slot_weights.items() if k in self.positions}

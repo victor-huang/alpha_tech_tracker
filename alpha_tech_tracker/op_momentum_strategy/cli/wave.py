@@ -8,6 +8,9 @@ import signal
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 
+from ..accounts import account_id
+from .strategies import wave_prefix
+
 logger = logging.getLogger(__name__)
 
 
@@ -60,7 +63,8 @@ def build_wave_runner(args, execution_client, mock):
         overnight_limit_attempts=args.overnight_limit_attempts, overnight_short_gate=args.overnight_short_gate,
         max_overfill=args.wave_max_overfill, drive_long_gate=args.drive_long_gate,
         drive_long_gate_sessions=args.drive_long_gate_sessions, drive_long_slots=args.drive_long_slots,
-        qqq_sleeve_mode=args.qqq_sleeve, parallel_orders=not args.wave_serial_orders)
+        qqq_sleeve_mode=args.qqq_sleeve, parallel_orders=not args.wave_serial_orders, file_prefix=wave_prefix(args),
+        account=None if mock or args.broker_account is None else account_id(args.broker_account))
 
 
 def run_wave_strategy(args, execution_client, mock):

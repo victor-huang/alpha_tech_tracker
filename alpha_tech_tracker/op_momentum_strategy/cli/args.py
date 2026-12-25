@@ -22,7 +22,7 @@ from ..op_momentum_selector import ROLLING_LOOKBACK_DAYS as _DEFAULT_LOOKBACK_DA
 from ..short_setups import DEFAULT_SHORT_SETUPS, GATES as SHORT_GATES, SHORT_SETUPS
 from ..trend_filters import TREND_FILTERS
 from .daemon import _LOG_DIR, _PID_FILE
-from .strategies import HGTP_CONFIG, HGTP_STRATEGY, OR_STRATEGY, STRATEGIES, WAVE_PID_FILE, WAVE_STRATEGY  # noqa: F401
+from .strategies import HGTP_CONFIG, HGTP_STRATEGY, OR_STRATEGY, STRATEGIES, WAVE_PID_FILE, WAVE_STRATEGY, wave_prefix  # noqa: F401
 
 WAVE_CONFIG = os.path.join(_LOG_DIR, "wave_setup_monitor_config.json")
 WAVE_STATE = os.path.join(_LOG_DIR, "wave_strategy_engine_state.json")
@@ -778,6 +778,8 @@ def parse_args(argv=None):
             parser.error(f"--strategy {args.strategy} has no --replay-*; replay it with {strategy.replay}")
         if args.pid_file == _PID_FILE:
             args.pid_file = strategy.pid_file(args)
+    if args.wave_state_file is None:
+        args.wave_state_file = os.path.join(_LOG_DIR, f"{wave_prefix(args)}_state.json")
     if args.rank_weighted_sizing and len(args.rank_weighted_sizing) != args.top:
         parser.error(
             f"--rank-weighted-sizing requires exactly --top weights "
@@ -822,7 +824,7 @@ def _add_wave_arguments(parser):
     wave.add_argument("--wave-serial-orders", action="store_true",
                       help="Place live orders one at a time in the bar's thread, as before 2026-12-19 (default: each "
                       "ticker's orders on its own order thread, so a slow fill does not hold up the other tickers)")
-    wave.add_argument("--wave-state-file", default=WAVE_STATE, help=f"Default: {WAVE_STATE}")
+    wave.add_argument("--wave-state-file", help=f"Default: {WAVE_STATE}, with --account's name in it")
     wave.add_argument("--workers", type=int, default=0,
                       help="Processes evaluating setups (default: 0 = in the main process)")
     wave.add_argument("--close-decision-bar", default="15:45", choices=["15:40", "15:45"],

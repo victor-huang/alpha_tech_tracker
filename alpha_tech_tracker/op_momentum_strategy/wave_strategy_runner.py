@@ -82,7 +82,9 @@ class WaveStrategyRunner(StrategyRunner):
                  max_overfill=DEFAULT_MAX_OVERFILL, drive_long_gate=drive_gate.OFF,
                  drive_long_gate_sessions=drive_gate.DEFAULT_GATE_SESSIONS,
                  drive_long_slots=drive_gate.DEFAULT_DRIVE_LONG_SLOTS, qqq_sleeve_mode=qqq_sleeve.OFF,
-                 parallel_orders=False):
+                 parallel_orders=False, file_prefix=None, account=None):
+        self.file_prefix = file_prefix or self.file_prefix
+        self.account = account
         self._set_up(execution_client, mock, state_file, trades_dir, notify, now, parallel_orders)
         self.balance = _D(str(balance))
         self.slots = int(slots)

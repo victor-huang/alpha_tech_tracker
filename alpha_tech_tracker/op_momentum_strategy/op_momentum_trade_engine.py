@@ -28,6 +28,7 @@ from .cli import (  # noqa: F401  — re-exported for backward compatibility
     _write_pid,
     build_engine,
     missing_live_flag_error,
+    unnamed_tradestation_error,
     parse_args,
 )
 from .cli.strategies import HGTP_STRATEGY, STRATEGIES, StartRefused
@@ -106,10 +107,12 @@ def _why_not_start(args):
         if is_hgtp:
             hgtp.name_the_account(args)
             hgtp.market_data(args)  # the engine builds its own; here only to see that it can
-        error = missing_live_flag_error(args)
+        error = missing_live_flag_error(args) or unnamed_tradestation_error(args)
         if error or args.account is None:
             return error
         args.broker_account = load_account(args.account)
+        if is_hgtp and args.broker_account.broker != "alpaca":
+            raise StartRefused("the high-growth engine trades at Alpaca only")
         check_flags(args.broker_account, live_flag=args.live, broker_flag=args.execution_broker)
         client = reach_account(args.broker_account)
         if is_hgtp and not args.mock_trade_execution:

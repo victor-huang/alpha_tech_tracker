@@ -4,6 +4,7 @@ Extracted verbatim from op_momentum_trade_engine.py.
 """
 from .. import config
 from ..models import WindowConfig
+from .strategies import WAVE_STRATEGY
 
 
 def _parse_windows(args) -> list:
@@ -95,3 +96,13 @@ def missing_live_flag_error(args):
         "Add --live to trade real money, --mock-trade-execution to simulate fills, or "
         "--execution-broker alpaca for the Alpaca paper account."
     )
+
+
+def unnamed_tradestation_error(args):
+    """The wave engine trades TradeStation by --account only: config.json's account and its sim / live switch belong to the
+    opening-range engine there."""
+    broker = args.execution_broker or config.EXECUTION_BROKER
+    if args.strategy != WAVE_STRATEGY or broker != "tradestation" or args.account is not None or not _places_orders(args):
+        return None
+    return ("Refusing to start: the wave engine needs --account NAME (a TradeStation section of accounts.json) to trade at "
+            "TradeStation; or --execution-broker alpaca, or --mock-trade-execution.")

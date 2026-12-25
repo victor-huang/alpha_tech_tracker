@@ -38,9 +38,18 @@ def hgtp_prefix(args) -> str:
     return "hgtp_engine_mock" if args.mock_trade_execution else "hgtp_engine"
 
 
+def wave_prefix(args) -> str:
+    """Of all its files. With --account they carry its name, so it runs beside the engine of another account; a mock run of
+    the account has its own again, and never stops the engine that trades or touches its state."""
+    if args.account is None:
+        return "wave_strategy_engine"
+    return f"wave_strategy_engine_{args.account}{'_mock' if args.mock_trade_execution else ''}"
+
+
 STRATEGIES = {
     WAVE_STRATEGY: EngineStrategy(
-        pid_file=lambda args: WAVE_PID_FILE, log_file=lambda args: _in_logs(f"wave_strategy_engine_{date.today()}.log"),
+        pid_file=lambda args: _in_logs(f"{wave_prefix(args)}.pid"),
+        log_file=lambda args: _in_logs(f"{wave_prefix(args)}_{date.today()}.log"),
         replay="analysis_scripts/wave_monitor_replay.py run --engine"),
     HGTP_STRATEGY: EngineStrategy(
         pid_file=lambda args: _in_logs(f"{hgtp_prefix(args)}.pid"),

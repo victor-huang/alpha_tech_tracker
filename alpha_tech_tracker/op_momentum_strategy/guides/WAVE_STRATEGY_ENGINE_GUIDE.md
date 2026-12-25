@@ -279,7 +279,35 @@ the day, sold down for plan entries) is paused:
   next 09:30 open, sleeve −$445.93 (a falling week) beside the plan's +$756.74; every buy, sale and P&L equals a
   recompute from the bundle's bars, and parity with the monitor still matches (78 / 78 rows).
 
-Not built yet: TradeStation execution, protective stop orders at the broker.
+## Trading at TradeStation
+
+The engine trades a TradeStation account only by name. `accounts.json` (never in git, next to `accounts.py`):
+
+```json
+{"wave_sim": {"broker": "tradestation", "live": false, "account_number": "SIM..."}}
+```
+
+```bash
+$E restart --strategy wave-setups --account wave_sim --market-data-source local_ts_broadcast --wave-balance 10000 ...
+```
+
+- **Simulator or live** comes from the section's `live`, not from `tradestation.environment` in `config.json`, which the
+  opening-range engine uses. A live section needs `--live` as well, and `--live` with a simulator section is refused.
+- **The login** is the one in `config.json` (`tradestation_auth.py`); it reaches the simulator and all live accounts.
+- **An account of its own:** an account that `config.json` names too is refused, because two engines in one account share
+  its buying power, and a ticker both trade is one position. `"shared": true` in the section allows it, for a test on
+  the only simulator account: check first that the engines have no ticker in common.
+- **Margin accounts only:** a cash account can't short, and money from its sales settles a day later.
+- **Files:** PID, log, state and trades CSV have the name in them (`wave_strategy_engine_wave_sim_trades_<date>.csv`), so
+  it can run beside the Alpaca engine. For the parity check, copy one engine's trades CSV at a time.
+- **Requests:** TradeStation allows 320 order and account requests in 5 minutes for all engines of the login. The order
+  threads share their status requests; `429` in the log means that wasn't enough (`--wave-serial-orders` sends fewer).
+- **Day's P&L:** `fetch_broker_pnl.py --account wave_sim --start D --end D`. In a shared account it counts the other
+  engine's trades too.
+- **Not tested with real orders yet:** the simulator's fills and its supply of shares to borrow say little about a live
+  account.
+
+Not built yet: protective stop orders at the broker.
 
 ## Code map
 
