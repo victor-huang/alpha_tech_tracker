@@ -2577,3 +2577,19 @@ class TestRunBacktestBearCtpPassthrough:
             result_baseline[self._TICKER].reset_index(drop=True),
             result_explicit_none[self._TICKER].reset_index(drop=True),
         )
+
+
+# ---------------------------------------------------------------------------
+# Fresh checkout: market_data/cache does not exist yet
+# ---------------------------------------------------------------------------
+
+
+class TestMissingCacheFolder:
+    def test_cache_lookups_find_nothing_instead_of_failing(self, tmp_path):
+        from alpha_tech_tracker.op_momentum_strategy import op_momentum_backtest as m
+
+        start, end = date(2025, 1, 2), date(2025, 1, 31)
+        with patch.object(m, "_CACHE_DIR", tmp_path / "market_data" / "cache"):
+            assert m._stitch_cache("AMD", start, end, "alpaca") is None
+            assert m._partial_stitch_cache("AMD", start, end, "alpaca") == (None, None)
+            m._evict_contained_cache_pieces("AMD", start, end, "alpaca", "5min")

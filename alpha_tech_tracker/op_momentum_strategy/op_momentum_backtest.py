@@ -87,7 +87,7 @@ def _evict_contained_cache_pieces(
         rf"^{re.escape(source)}_{re.escape(timeframe)}_{re.escape(ticker)}"
         rf"_(\d{{4}}-\d{{2}}-\d{{2}})_(\d{{4}}-\d{{2}}-\d{{2}})\.json$"
     )
-    for f in list(_CACHE_DIR.iterdir()):
+    for f in list(_CACHE_DIR.glob("*.json")):
         m = pattern.match(f.name)
         if not m:
             continue
@@ -1647,7 +1647,7 @@ def _stitch_cache(
         rf"^{re.escape(source)}_5min_{re.escape(ticker)}_(\d{{4}}-\d{{2}}-\d{{2}})_(\d{{4}}-\d{{2}}-\d{{2}})\.json$"
     )
     pieces = []
-    for f in _CACHE_DIR.iterdir():
+    for f in _CACHE_DIR.glob("*.json"):
         m = pattern.match(f.name)
         if not m:
             continue
@@ -1696,7 +1696,7 @@ def _partial_stitch_cache(
         rf"^{re.escape(source)}_5min_{re.escape(ticker)}_(\d{{4}}-\d{{2}}-\d{{2}})_(\d{{4}}-\d{{2}}-\d{{2}})\.json$"
     )
     pieces = []
-    for f in _CACHE_DIR.iterdir():
+    for f in _CACHE_DIR.glob("*.json"):
         m = pattern.match(f.name)
         if not m:
             continue

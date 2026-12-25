@@ -101,6 +101,7 @@ op_momentum_strategy/
 | `guides/WAVE_SETUP_MONITOR_GUIDE.md` | How to configure and run `wave_setup_monitor.py`: config from a setup report, alerts and their timing (MOC cutoffs), data sources, state/restarts, differences from the backtest |
 | `guides/WAVE_STRATEGY_ENGINE_GUIDE.md` | How to run the wave strategy engine (`op_momentum_trade_engine --strategy wave-setups`): mock / paper / live, flags, sizing and exits, files, restarts, the EC2 mock cron and daily parity check, differences from the monitor |
 | `guides/WAVE_RISK_REWARD_GUIDE.md` | How to run `wave_risk_reward.py`: waves, consolidation boxes, breakout/fade signals, R/R and regime switch; every option, chart and console output. Findings in `research/findings/WAVE_RISK_REWARD_FINDINGS.md` |
+| `guides/NEW_NODE_SETUP_GUIDE.md` | How to set up a server that runs the engines from cron: move a running node or build a fresh one, tests that cannot trade, the switch, first session, going back, private backup |
 | `guides/BACKTEST_VS_LIVE.md` | Structural differences between backtest and live engine |
 | `research/params/overview.md` | When/how to re-tune params & scoring: 5-step protocol, validation gates |
 | `research/ticker_selection/WIN_RATE_SELECTOR_BACKTEST.md` | Full 2018–2026 backtest results for win-rate selector |
