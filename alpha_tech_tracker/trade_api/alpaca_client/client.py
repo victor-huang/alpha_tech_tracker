@@ -31,6 +31,16 @@ from alpha_tech_tracker.trade_api.execution_client import (
 
 logger = logging.getLogger("trade_api.alpaca")
 
+OCC_SUFFIX_LENGTH = 15  # YYMMDD + C/P + 8-digit strike
+
+
+def is_standard_contract(contract, underlying_symbol):
+    """False for adjusted contracts left behind by a corporate action, e.g.
+    `1COIN261218C00201000`: their root is not the ticker, their deliverable is not
+    100 shares, and Alpaca's bar endpoints reject the symbol.
+    """
+    return contract["symbol"][:-OCC_SUFFIX_LENGTH] == underlying_symbol
+
 
 def main_monthly_expiry(reference_date=None):
     """Return the standard monthly option expiry (3rd Friday) at or after reference_date.
@@ -413,6 +423,27 @@ class AlpacaAPIClient(ExecutionClient):
                 volumes[symbol] = {bar.timestamp.date(): int(bar.volume) for bar in rows}
         return volumes
 
+    def _open_interest_chain(self, underlying_symbol, expiration_date):
+        active, inactive = (
+            self.get_options_contracts(
+                underlying_symbol,
+                expiration_date=expiration_date,
+                limit=500,
+                fetch_all_pages=True,
+                status=status,
+            )
+            for status in (None, AssetStatus.INACTIVE)
+        )
+        oi_dates = [c["open_interest_date"] for c in active + inactive if c["open_interest_date"]]
+        latest_oi_date = max(oi_dates) if oi_dates else None
+        chain, seen = [], set()
+        for contract in active + [c for c in inactive if c["open_interest_date"] == latest_oi_date]:
+            if contract["symbol"] in seen or not is_standard_contract(contract, underlying_symbol):
+                continue
+            seen.add(contract["symbol"])
+            chain.append(contract)
+        return chain
+
     def get_options_open_interest(
         self,
         underlying_symbol,
@@ -431,16 +462,16 @@ class AlpacaAPIClient(ExecutionClient):
 
         Open interest is the prior session's OCC figure (see open_interest_date),
         not an intraday value.
+
+        Inactive contracts carrying the latest OI date are included: around a split
+        Alpaca marks the pre-split strikes inactive while they still trade, and an
+        active-only chain then has no strikes near the money. Adjusted contracts
+        (see is_standard_contract) are left out.
         """
         if expiration_date is None:
             expiration_date = main_monthly_expiry()
 
-        contracts = self.get_options_contracts(
-            underlying_symbol,
-            expiration_date=expiration_date,
-            limit=500,
-            fetch_all_pages=True,
-        )
+        contracts = self._open_interest_chain(underlying_symbol, expiration_date)
         if not contracts:
             raise ClientError(
                 f"No option contracts found for {underlying_symbol} {expiration_date}"

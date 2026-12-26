@@ -5,6 +5,7 @@ import pytest
 from alpha_tech_tracker.trade_api.alpaca_client.client import (
     AlpacaAPIClient,
     ClientError,
+    is_standard_contract,
     main_monthly_expiry,
 )
 
@@ -300,3 +301,54 @@ class TestGetOptionsContracts:
         client.get_options_contracts("AAPL")
 
         assert client._trading_client.get_option_contracts.call_count == 1
+
+
+class TestOpenInterestChain:
+    @staticmethod
+    def _by_status(active, inactive):
+        return lambda *args, status=None, **kwargs: inactive if status is not None else active
+
+    def test_includes_inactive_contracts_with_the_latest_oi_date(self, client, mocker):
+        mocker.patch.object(client, "get_options_contracts", side_effect=self._by_status(
+            _chain([(100.0, 10, 1)]), _chain([(105.0, 20, 2)]),
+        ))
+
+        result = client.get_options_open_interest("AAPL", reference_price=105.0)
+
+        assert result["call_open_interest"] == 30
+
+    def test_skips_inactive_contracts_with_stale_oi(self, client, mocker):
+        stale = [_contract(105.0, "call", 20, oi_date="2026-08-10")]
+        mocker.patch.object(client, "get_options_contracts", side_effect=self._by_status(
+            _chain([(100.0, 10, 1)]), stale,
+        ))
+
+        result = client.get_options_open_interest("AAPL", reference_price=105.0)
+
+        assert result["call_open_interest"] == 10
+
+    def test_counts_a_contract_listed_under_both_statuses_once(self, client, mocker):
+        chain = _chain([(100.0, 10, 1)])
+        mocker.patch.object(client, "get_options_contracts", side_effect=self._by_status(chain, chain))
+
+        result = client.get_options_open_interest("AAPL", reference_price=100.0)
+
+        assert result["call_open_interest"] == 10
+
+    def test_skips_adjusted_contracts(self, client, mocker):
+        adjusted = dict(_contract(100.0, "call", 50), symbol="1AAPL260918C00100000")
+        mocker.patch.object(client, "get_options_contracts", side_effect=self._by_status(
+            _chain([(100.0, 10, 1)]) + [adjusted], [],
+        ))
+
+        result = client.get_options_open_interest("AAPL", reference_price=100.0)
+
+        assert result["call_open_interest"] == 10
+
+
+class TestIsStandardContract:
+    def test_true_when_root_is_the_ticker(self):
+        assert is_standard_contract({"symbol": "COIN261218C00201000"}, "COIN") is True
+
+    def test_false_for_an_adjusted_contract(self):
+        assert is_standard_contract({"symbol": "1COIN261218C00201000"}, "COIN") is False
