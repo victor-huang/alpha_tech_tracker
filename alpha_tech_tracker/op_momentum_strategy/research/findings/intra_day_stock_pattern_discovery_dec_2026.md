@@ -10,7 +10,7 @@ Follow-ups 2026-12-19: does the method find patterns on MRNA (before / after its
 open-to-close long on MRNA be improved (section 15).
 Follow-up 2026-12-19: APP's intraday moves, a direction model, the opening range, and QQQ's direction as a lead (section 16).
 Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17); ANT since its 2026-11-19
-listing (section 18).
+listing (section 18). Follow-up 2026-12-26: VLO in 2026 (section 19).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -92,6 +92,8 @@ short availability before sizing.
 - **ANT: buy 09:35, sell the close is the default, on paper** (section 18). +$5.7k on 20 trades since its November listing, positive on both
   the recent and the earlier sessions, because it recovers from its dips. No refinement helps; it loses on 53 other tickers and most other new listings.
   No live money until it has been through a consolidation.
+- **VLO: no intraday rule** (section 19). The last three months' rules lost earlier in 2026, switching at the MA20 / MA50 fails, and the best fifth of
+  January – June did not last. Not in the book; a small gap down, buy 09:35, is the only one to watch on paper.
 
 ## Common settings
 
@@ -1415,6 +1417,78 @@ User's call: ANT has run hard, so no live money until it has consolidated; paper
   recovery habit is gone). These limits are judgment, not tested.
 - Rerun `ipo_weeks.py` and `ant_book.py` in mid January, with about 35 sessions. Paper only, outside the book's slots; no engine trades it yet.
 
+## 19. VLO in 2026: no intraday rule
+
+Asked 2026-12-26: VLO's intraday and overnight gains and range; do the patterns of the last three months hold earlier in 2026; does
+switching rules at the daily MA20 / MA50 work; do the best rules of January – June last. SIP 5-min bars to 2026-12-24, half-days not
+traded, $10k a trade, 15 bps, dividends left out.
+
+**Nothing holds: VLO stays out of the book.** One rule to watch on paper: a small gap down, buy 09:35, sell the close.
+
+| Script (`analysis_scripts/intraday_pattern_dec_2026/`) | What it does | Output (`logs/stock_pattern_20261212/`) |
+| --- | --- | --- |
+| `ticker_character.py VLO` | overnight / intraday / range by month, the session since Sep 25 against earlier | `ticker_character_VLO_out.txt` |
+| `ipo_weeks.py VLO 2025-12-29 2026-09-25 --min 10 [--cost 5]` | 4,664 rules picked on the recent sessions, tested on the earlier ones | `ipo_weeks_VLO_out.txt`, `ipo_weeks_VLO_5bps_out.txt` |
+| `ma_switch.py VLO` | a rule for each side of the MA20 / MA50 | `ma_switch_VLO_out.txt` |
+| `top_fifth_rules.py VLO` | the best fifth of January – June, later and in 2020–25 | `top_fifth_rules_VLO_out.txt` |
+
+### 19.1 How VLO moves
+
+| 2026 | VLO | QQQ |
+| --- | --- | --- |
+| Total | +124.5% ($162.79 → $365.53) | +10.8% |
+| Open → close, compounded | +62.0% (54% of days up) | −3.2% |
+| Close → open, compounded | +38.6% (58% up; January alone +29.2%) | +14.5% |
+| ADR, year / last 20 sessions | 3.55% / 2.90% | 1.56% / 1.88% |
+
+- The intraday gain was positive in 9 of 12 months, February to September in a row. It is not strong statistically (t 1.6): buying every
+  open and selling every close made about +$5,400 before costs, +$1,700 after.
+- The range is small next to the book's names (BE about 8%), which leaves little after costs.
+
+### 19.2 The last three months against earlier in 2026
+
+- Since Sep 25 (62 sessions) the intraday gain stopped (+0.5% summed, +53.5% before) at about the same range (3.75% against 3.50%).
+- **VLO began to move with QQQ in October:** daily correlation −0.15 before, +0.35 since.
+
+| | Recent (Sep 25 – Dec 23) | Earlier (Jan 2 – Sep 24) |
+| --- | --- | --- |
+| QQQ's first-bar direction, 09:35 to the close (best recent rule) | +$2,969 / 62 | −$7,855 / 182 |
+| 15 best recent rules, average | +$2,150 | −$3,116, 1 of 15 positive |
+| 15 best earlier rules, average | −$920, 1 of 15 positive | +$3,314 |
+
+- Following QQQ lost in 8 of the first 9 months and made about $1,000 in each of October, November and December.
+- Rank correlation of the rules between the two periods +0.05; 7% of rules made money in both, luck gives 6%. At 5 bps the same.
+
+### 19.3 Switching at the daily MA20 / MA50 fails
+
+Side = yesterday's close against the average; 14 rules and "no trade" on each side, picked on one period and traded on the next.
+
+| Picked on → traded on | MA20 | MA50 | Best single rule, no switch |
+| --- | --- | --- | --- |
+| Jan 2 – Sep 24 → recent | −$3,598 | −$95 | −$95 |
+| 2020–25 → 2026 | −$1,903 | −$2,489 | $0 (no trade) |
+| Re-picked every year, 2021–26 | −$15,470 | −$15,058 | −$11,751 |
+
+- The same labels moved to random dates did as well or better in most runs. Monthly re-picking lost $16–31k; MA20 against MA50 −$13,157.
+- **The averages missed the change:** VLO broke its MA20 on Oct 26 and its MA50 on Oct 28, weeks after it began to follow QQQ. It crosses the
+  MA20 about 26 times a year and the MA50 15 times.
+- Buying below the MA20 made +$2,955 on 36 trades to Sep 24, then −$530 recently and −$7,585 over 2020–25.
+
+### 19.4 The best fifth of January – June does not last
+
+4,760 rules with 15+ trades in each half; the best fifth by $ a trade = 952 rules, +$23 a trade in January – June.
+
+| Those 952 rules | Jul–Sep | Oct–Dec | Jul–Dec | Luck, Jul–Dec (5–95%) |
+| --- | --- | --- | --- | --- |
+| Still in the best fifth | 39% | 20% | 30% | 24% (14–36%) |
+| Made money | 48% | 28% | 34% | 25% (14–42%) |
+| $ a trade (all rules −$15) | −$2 | −$22 | −$12 | |
+
+- 90 rules were in the best fifth in all three periods (luck: about 55; 90 or more in 13% of draws). Only 3% of them made money over 2020–25.
+- **The one to watch: gap down of at most 0.25 ADR, buy 09:35, sell the close.** +$69 / +$51 / +$40 a trade in the three periods, +$3,190 on 57
+  trades in 2026; 2020–25 +$912 on 369 trades (+$2 a trade, 2 of 6 years positive), so about breakeven outside 2026's rally.
+- Buying after a strong close on an up day also lasted (+$2,907 / 87) but lost $12,672 over 2020–25: dropped.
+
 ## Caveats
 
 - Fills at exact 5-min closes. Market orders at 09:35 and stops on SNDK / CRWV / MRNA will slip; the 20 bps rows are the
@@ -1445,4 +1519,5 @@ User's call: ANT has run hard, so no live money until it has consolidated; paper
 - [ ] After that report, decide whether SPCX joins the ten-ticker book (section 17).
 - [ ] Paper-trade ANT's default (buy 09:35, sell the close; section 18) from Dec 28 with its stop limits, outside the ten-ticker book; rerun `ipo_weeks.py` mid January.
 - [ ] Go live with ANT only after a consolidation with positive paper trades (section 18), then on a 4th slot.
+- [ ] Optional: does a daily trend rule (hold VLO above its MA50) keep most of its 2026 gain with a smaller drop (section 19)?
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).

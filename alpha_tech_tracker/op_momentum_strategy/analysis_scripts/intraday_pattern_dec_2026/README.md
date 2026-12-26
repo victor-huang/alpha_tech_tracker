@@ -62,5 +62,8 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `ipo_buy_the_session.py` | 18 | fresh SIP bars | stdout |
 | `buy_the_session_tickers.py` `run OUT.pkl TICKER ...` / `report IN.pkl ...` | 18 | fresh SIP bars + QQQ | the named `.pkl` |
 | `buy_the_session_refine.py TICKER ...` | 18 | fresh SIP bars + QQQ | stdout |
+| `ticker_character.py TICKER [--split] [--end]` (from the repo root) | 19 | the ten-ticker lab's bars + QQQ | stdout |
+| `ma_switch.py TICKER [--split] [--end]` (from the repo root) | 19 | the ten-ticker lab's bars + QQQ, 2019-06 on | stdout |
+| `top_fifth_rules.py TICKER` (from the repo root) | 19 | fresh SIP bars + QQQ, 2019-11 on; the rules of `ipo_weeks.py` | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

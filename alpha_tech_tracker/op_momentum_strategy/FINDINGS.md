@@ -107,6 +107,8 @@
 > ANT (section 18, listed 2026-11-19): default = buy 09:35, sell the close, every session: +$5.7k on 20 trades (80% won, 15 bps), paper only:
 > five weeks of a rising stock; stops and filters make it worse, and it loses −$11 a trade on 53 other tickers and −$706 a month on 18 other listings.
 > In the ten-ticker book it would have added +$4.3k in those 20 sessions (hindsight) but takes a slot every day; no live money until ANT has consolidated.
+> VLO (section 19): +124.5% in 2026 (open to close +62%, overnight +39%, ADR 3.55%) but no intraday rule: recent rules lose earlier in the year,
+> switching at the daily MA20 / MA50 does no better than random dates, and the best fifth of January – June rules averaged −$12 a trade after.
 >
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),
