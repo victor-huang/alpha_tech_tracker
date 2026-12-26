@@ -1,12 +1,13 @@
 # Intraday Leg Analysis Guide
 
-Two analysis scripts that study *when* in the session a ticker makes its big moves, measured on
+Three analysis scripts that study *when* in the session a ticker makes its big moves, measured on
 5-min bars:
 
 | Script | Question it answers | View |
 |---|---|---|
 | `analysis_scripts/daily_longest_leg.py` | When does each day's largest clean leg start and end? Which tickers had the strongest up/down leg on a given day, and how does that compare with their recent legs? | Hindsight — the whole day is known |
 | `analysis_scripts/intraday_leg_timing.py` | If I enter a fast move after it confirms, which time of day actually pays? | Tradeable — entry at the close of the confirming bar |
+| `analysis_scripts/best_entry_window.py` | Best window to buy or short each ticker over the last N days, its success rate, and how the ticker moves with QQQ | Every bar entered, with a walk-forward check |
 
 Use `daily_longest_leg.py` for the daily review. Use `intraday_leg_timing.py` when evaluating
 entry windows.
@@ -181,6 +182,32 @@ python alpha_tech_tracker/op_momentum_strategy/analysis_scripts/intraday_leg_tim
 
 ---
 
+## best_entry_window.py
+
+Best time of day to buy or short each ticker over the last N sessions, and how each ticker moves
+with QQQ.
+
+```bash
+python alpha_tech_tracker/op_momentum_strategy/analysis_scripts/best_entry_window.py \
+  --tickers AMD APP LLY META QQQ SPCX MDB CRWV MSTR OKTA --sessions 20
+```
+
+- **Entries:** every 5-min bar, long and short, at its open. Target `--target-adr` (0.5), stop
+  `--stop-adr` (0.25), else the close; `--cost-bps` 2. A bar touching both counts as a stop.
+- **Best window:** highest average P&L among windows whose run beats that side's all-day average.
+  It is not always the window with the highest success rate; the grids show every window.
+- **QQQ table:** daily correlation and beta, average move on QQQ up / down days, how often the ticker
+  went the other way, 30-min correlation and beta, and the drift left after beta.
+- **Hold-up check:** picks each day's window from the prior N sessions and scores it that day
+  (`--check-sessions`, default 120, 0 to skip).
+- Half days and sessions under 60 bars are skipped.
+
+Result on 2026-12-16 (10 tickers): the picked window kept a higher success rate than a random time
+(17% vs 10% at N=20 over 250 days, 18% vs 10% at N=60 over 200 days) but made nothing: -0.003x and
++0.003x ADR a trade (t -0.5 / 0.4). Use it to time a trade chosen for another reason, not as a signal.
+
+---
+
 ## Caveats
 
 - **`daily_longest_leg.py` is hindsight.** It shows when the main move usually starts, not that it
@@ -195,5 +222,6 @@ python alpha_tech_tracker/op_momentum_strategy/analysis_scripts/intraday_leg_tim
 ```bash
 PYTHONPATH=$PWD python -m pytest \
   tests/op_momentum_trade_engine/test_daily_longest_leg.py \
-  tests/op_momentum_trade_engine/test_intraday_leg_timing.py -v
+  tests/op_momentum_trade_engine/test_intraday_leg_timing.py \
+  tests/op_momentum_trade_engine/test_best_entry_window.py -v
 ```
