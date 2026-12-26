@@ -16,6 +16,7 @@ from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import (
 )
 from alpha_tech_tracker.trade_api.alpaca_client.client import (
     AlpacaAPIClient,
+    is_standard_contract,
     main_monthly_expiry,
 )
 
@@ -46,6 +47,7 @@ OPTION_VOLUME_BASELINE = 10
 OPTION_VOLUME_MAX_DTE = 45
 OPTION_VOLUME_STRIKES = 20
 OPTION_VOLUME_SPIKE = 2.0
+SPLIT_FACTOR_TOLERANCE = 0.05
 
 
 def _fmt_ratio(value):
@@ -540,13 +542,41 @@ def compute_session_snapshot(bars: pd.DataFrame, or_bars: int, session: date, ch
     }
 
 
-def compute_opening_volume_stats(bars: pd.DataFrame, or_bars: int, baseline_sessions: int):
+def session_split_factors(bars: pd.DataFrame, daily: pd.DataFrame):
+    """{session: raw price / split-adjusted price}: 1.0 except on sessions before a
+    split (8.0 before an 8-for-1). The 5-min bars are raw and the daily bars are
+    split-adjusted, so comparing their closes finds the factor without another fetch.
+    Gaps under SPLIT_FACTOR_TOLERANCE are the closing auction, not a split.
+    """
+    if bars.empty or daily.empty:
+        return {}
+    adjusted = {
+        (stamp.date() if hasattr(stamp, "date") else stamp): float(close)
+        for stamp, close in daily["Close"].items()
+    }
+    factors = {}
+    for session_date, frame in _session_frames(bars):
+        regular = frame[(frame.index.time >= MARKET_OPEN) & (frame.index.time < SESSION_END)]
+        if regular.empty or not adjusted.get(session_date):
+            continue
+        ratio = float(regular["Close"].iloc[-1]) / adjusted[session_date]
+        factors[session_date] = ratio if abs(ratio - 1) > SPLIT_FACTOR_TOLERANCE else 1.0
+    return factors
+
+
+def compute_opening_volume_stats(bars: pd.DataFrame, or_bars: int, baseline_sessions: int,
+                                 split_factors=None):
+    """Opening-window volume against its own baseline. Pre-split sessions are scaled
+    by `split_factors` so their raw share counts compare with post-split ones.
+    """
+    split_factors = split_factors or {}
     opening_volumes = []
     for session_date, frame in _session_frames(bars):
         regular = frame[frame.index.time >= MARKET_OPEN]
         if len(regular) < or_bars:
             continue
-        opening_volumes.append((session_date, float(regular.iloc[:or_bars]["Volume"].sum())))
+        volume = float(regular.iloc[:or_bars]["Volume"].sum()) * split_factors.get(session_date, 1.0)
+        opening_volumes.append((session_date, volume))
 
     if len(opening_volumes) < 2:
         return None
@@ -739,20 +769,32 @@ def compute_option_volume_stats(per_session, session_date, baseline_sessions=OPT
 
 
 def fetch_option_volume_stats(client, ticker, daily, session_date, baseline_sessions,
-                              max_dte, strikes_around, spike_mult):
-    """Options-volume spike stats for one ticker, or {"error": ...}."""
+                              max_dte, strikes_around, spike_mult, split_factors=None):
+    """Options-volume spike stats for one ticker, or {"error": ...}.
+
+    Contract strikes are raw, so each session's strike window is centred on its raw
+    close (adjusted close x split factor), and pre-split volume is scaled by the
+    factor because each old contract became `factor` new ones.
+    """
     if daily.empty:
         return {"error": "no daily bars"}
+    split_factors = split_factors or {}
     start = session_date - timedelta(days=max(21, baseline_sessions * 2 + 1))
     closes = {
         (stamp.date() if hasattr(stamp, "date") else stamp): float(close)
         for stamp, close in daily["Close"].items()
     }
-    closes = {d: c for d, c in closes.items() if start <= d <= session_date}
+    closes = {
+        d: c * split_factors.get(d, 1.0) for d, c in closes.items() if start <= d <= session_date
+    }
     try:
-        contracts = client.get_option_contracts_in_window(
-            ticker, start, session_date + timedelta(days=max_dte)
-        )
+        contracts = [
+            contract
+            for contract in client.get_option_contracts_in_window(
+                ticker, start, session_date + timedelta(days=max_dte)
+            )
+            if is_standard_contract(contract, ticker)
+        ]
         strikes_by_expiry = _strikes_by_expiry(contracts)
         window_cache = {}
         counted = [
@@ -768,6 +810,12 @@ def fetch_option_volume_stats(client, ticker, daily, session_date, baseline_sess
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
     per_session = aggregate_option_volume(contracts, volumes, closes, max_dte, strikes_around)
+    per_session = {
+        session: {
+            side: round(count * split_factors.get(session, 1.0)) for side, count in sides.items()
+        }
+        for session, sides in per_session.items()
+    }
     return compute_option_volume_stats(per_session, session_date, baseline_sessions, spike_mult) \
         or {"error": "not enough sessions with option volume"}
 
@@ -1217,6 +1265,7 @@ def collect_results(args):
     for ticker in args.tickers:
         bars = intraday.get(ticker, pd.DataFrame())
         daily_bars = daily.get(ticker, pd.DataFrame())
+        split_factors = session_split_factors(bars, daily_bars)
         spot, spot_source = reference_price(client, ticker, daily_bars)
         pin_price, pin_asof = compute_week_pin_price(daily_bars, end_date)
         movement = (
@@ -1240,7 +1289,7 @@ def collect_results(args):
                 for week_count in sorted(args.weeks)
             } if not bars.empty else {},
             "volume": compute_opening_volume_stats(
-                bars, args.or_bars, DAILY_STATS_SESSIONS
+                bars, args.or_bars, DAILY_STATS_SESSIONS, split_factors
             ) if not bars.empty else None,
             "session_snapshot": compute_session_snapshot(
                 bars, args.or_bars, end_date, checkpoints
@@ -1270,6 +1319,7 @@ def collect_results(args):
                 getattr(args, "option_volume_dte", OPTION_VOLUME_MAX_DTE),
                 getattr(args, "option_volume_strikes", OPTION_VOLUME_STRIKES),
                 getattr(args, "option_volume_spike", OPTION_VOLUME_SPIKE),
+                split_factors,
             ),
         }
 

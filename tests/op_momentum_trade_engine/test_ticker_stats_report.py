@@ -8,11 +8,13 @@ from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_stats_repor
     aggregate_option_volume,
     clamp_end_for_sip,
     classify_daily_trend,
+    compute_opening_volume_stats,
     compute_option_volume_stats,
     compute_week_pin_price,
     fetch_option_volume_stats,
     latest_sip_date,
     resolve_followthrough_threshold,
+    session_split_factors,
 )
 
 MARKET_TZ = "America/New_York"
@@ -202,6 +204,10 @@ class TestComputeWeekPinPrice:
         assert pin_price == pytest.approx(last_three.mean())
 
 
+def _occ(root, strike, expiry="261016", side="C"):
+    return f"{root}{expiry}{side}{int(strike * 1000):08d}"
+
+
 def _contract(symbol, expiry, strike, option_type="call"):
     return {"symbol": symbol, "expiration_date": expiry, "strike_price": strike, "option_type": option_type}
 
@@ -304,7 +310,7 @@ class TestFetchOptionVolumeStats:
     def client(self, mocker):
         client = mocker.Mock()
         client.get_option_contracts_in_window.return_value = [
-            _contract(f"C{k}", "2026-10-16", float(k)) for k in range(90, 111)
+            _contract(_occ("TSLA", k), "2026-10-16", float(k)) for k in range(90, 111)
         ]
         client.get_option_daily_volumes.side_effect = lambda symbols, start, end: {
             symbol: {d: 100 for d in pd.bdate_range(start, end).date} for symbol in symbols
@@ -315,7 +321,7 @@ class TestFetchOptionVolumeStats:
         fetch_option_volume_stats(client, "TSLA", daily, date(2026, 10, 9), 5, 45, 2, 2.0)
 
         symbols = client.get_option_daily_volumes.call_args.args[0]
-        assert sorted(symbols) == ["C100", "C101", "C102", "C98", "C99"]
+        assert sorted(symbols) == sorted(_occ("TSLA", k) for k in range(98, 103))
 
     def test_sums_the_band_for_the_session(self, client, daily):
         stats = fetch_option_volume_stats(client, "TSLA", daily, date(2026, 10, 9), 5, 45, 2, 2.0)
@@ -336,3 +342,68 @@ class TestFetchOptionVolumeStats:
         )
 
         assert stats == {"error": "no daily bars"}
+
+    def test_skips_adjusted_contracts(self, client, daily):
+        client.get_option_contracts_in_window.return_value += [
+            _contract(_occ("1TSLA", 100), "2026-10-16", 100.0)
+        ]
+
+        fetch_option_volume_stats(client, "TSLA", daily, date(2026, 10, 9), 5, 45, 2, 2.0)
+
+        symbols = client.get_option_daily_volumes.call_args.args[0]
+        assert _occ("1TSLA", 100) not in symbols
+
+    def test_centres_pre_split_windows_on_the_raw_close(self, client):
+        index = pd.bdate_range("2026-09-28", "2026-10-09")
+        daily = pd.DataFrame({"Close": [50.0] * (len(index) - 1) + [100.0]}, index=index)
+        factors = {d: 2.0 for d in index.date[:-1]}
+
+        stats = fetch_option_volume_stats(
+            client, "TSLA", daily, date(2026, 10, 9), 5, 45, 2, 2.0, factors
+        )
+
+        assert stats["call_avg"] == pytest.approx(1000)
+        assert stats["call_ratio"] == pytest.approx(0.5)
+
+
+def _five_min_sessions(sessions, close=100.0, volume=100):
+    stamps = [
+        pd.Timestamp(f"{session} {clock}", tz=MARKET_TZ)
+        for session in sessions
+        for clock in ("09:30", "09:35", "09:40", "15:55")
+    ]
+    return pd.DataFrame({"Close": close, "Volume": volume}, index=pd.DatetimeIndex(stamps))
+
+
+class TestSessionSplitFactors:
+    def test_raw_over_adjusted_close_before_a_split(self):
+        bars = _five_min_sessions(["2026-11-19"], close=800.0)
+        daily = pd.DataFrame({"Close": [100.0]}, index=pd.to_datetime(["2026-11-19"]))
+
+        assert session_split_factors(bars, daily) == {date(2026, 11, 19): pytest.approx(8.0)}
+
+    def test_closing_auction_gap_is_not_a_split(self):
+        bars = _five_min_sessions(["2026-11-19"], close=101.0)
+        daily = pd.DataFrame({"Close": [100.0]}, index=pd.to_datetime(["2026-11-19"]))
+
+        assert session_split_factors(bars, daily) == {date(2026, 11, 19): 1.0}
+
+    def test_empty_without_daily_bars(self):
+        assert session_split_factors(_five_min_sessions(["2026-11-19"]), pd.DataFrame()) == {}
+
+
+class TestComputeOpeningVolumeStats:
+    SESSIONS = ["2026-11-18", "2026-11-19", "2026-11-20"]
+
+    def test_ratio_against_prior_sessions(self):
+        stats = compute_opening_volume_stats(_five_min_sessions(self.SESSIONS), 3, 20)
+
+        assert stats["ratio"] == pytest.approx(1.0)
+
+    def test_scales_pre_split_volume_by_the_factor(self):
+        factors = {date(2026, 11, 18): 8.0, date(2026, 11, 19): 8.0}
+
+        stats = compute_opening_volume_stats(_five_min_sessions(self.SESSIONS), 3, 20, factors)
+
+        assert stats["baseline_avg"] == pytest.approx(2400)
+        assert stats["ratio"] == pytest.approx(0.125)
