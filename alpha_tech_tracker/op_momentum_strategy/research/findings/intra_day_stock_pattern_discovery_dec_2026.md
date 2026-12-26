@@ -9,7 +9,8 @@ help; are the SNDK / CRWV patterns still working; when does the 10:00 gap follow
 Follow-ups 2026-12-19: does the method find patterns on MRNA (before / after its 2026-08-19 gap) and LLY; can the
 open-to-close long on MRNA be improved (section 15).
 Follow-up 2026-12-19: APP's intraday moves, a direction model, the opening range, and QQQ's direction as a lead (section 16).
-Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17).
+Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17); ANT since its 2026-11-19
+listing (section 18).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -88,6 +89,9 @@ each, small size, with a stop on the paper book (about −$2k per ticker); a sec
 open drive is optional. Over Oct–Dec 2026 only the 10:00 leg made money, so if the drive keeps losing, fall back to the gap
 follow alone. Drop MRNA; AMD's 10:00 volume + gap follow can run alongside at small size. Measure real 09:35 / 10:00 fills and
 short availability before sizing.
+- **ANT: buy 09:35, sell the close is the default, on paper** (section 18). +$5.7k on 20 trades since its November listing, positive on both
+  the recent and the earlier sessions, because it recovers from its dips. No refinement helps; it loses on 53 other tickers and most other new listings.
+  No live money until it has been through a consolidation.
 
 ## Common settings
 
@@ -1276,6 +1280,137 @@ Script: `analysis_scripts/ten_ticker_intraday_dec_2026/spcx_book.py`, output `lo
   lose money overall.
 - No engine trades this rule yet.
 
+## 18. ANT since its listing: buy the session
+
+Asked 2026-12-25: find the pattern that works on ANT (Anthropic, listed 2026-11-19), picked on the recent weeks and tested on the
+earlier ones. Data to 2026-12-24: 25 sessions, 20 tradable (from Nov 24, once the daily range has three days of history; the
+half-days Nov 27 and Dec 24 are not traded). $10k a trade, not compounded, net of 15 bps. ADR = mean daily range of up to 20 prior sessions.
+(The study was run by Claude, which Anthropic makes.)
+
+**Default (user's choice): buy 09:35, sell the close, on paper only.**
+- **Trade:** every full session, buy at the 09:35 close and sell at the close. Long only, no stop, never overnight.
+- **Result:** +$5,654 on 20 trades, +$283 a trade, 80% won, t 2.9, worst day −$571.
+- **Status:** not proven. Five weeks of a rising stock, and it loses on other tickers and other new listings.
+
+Scripts (in `analysis_scripts/intraday_pattern_dec_2026/`) and outputs (`logs/stock_pattern_20261212/`):
+
+| Script | What it does | Output |
+| --- | --- | --- |
+| `ipo_weeks.py ANT 2026-11-19 2026-12-14` | profile, rules of other tickers, 740-rule search picked on the recent sessions | `ipo_weeks_ANT*_out.txt` |
+| `ipo_buy_the_session.py` | stress test, the first weeks of 18 other listings | `ipo_buy_the_session_out.txt` |
+| `buy_the_session_tickers.py` | 53 other tickers, hot streaks | `buy_the_session_tickers_out.txt` |
+| `buy_the_session_refine.py` | up / flat / down days, 21 refinements | `buy_the_session_refine_out.txt` |
+
+### How ANT moves
+
+- First open $111.50, low near $74 on Nov 25, last close $157.05. Session moves add up to +47%, overnight gaps to −7%.
+- Nearly all of the session gain comes after 10:00 (+48%; the first 30 minutes −1%). The daily range is mostly 6–14%.
+- The first bar says nothing about the rest of the day (rank correlation 0.00 earlier, +0.02 recent).
+
+### Picked on the recent sessions, tested on the earlier ones
+
+| Rule | Recent (Dec 14–23) | Earlier (Nov 24 – Dec 11) | All |
+| --- | --- | --- | --- |
+| **Buy 09:35, sell the close** | +$2,043 / 8 | +$3,611 / 12 | **+$5,654 / 20** |
+| The same, only if QQQ is up at 09:35 | +$1,077 / 5 | +$1,758 / 8 | +$2,835 / 13 |
+| Gap's way, 09:35 to the close | +$1,569 / 8 | −$2,332 / 12 | −$764 / 20 |
+| QQQ's way, 09:45 to the close | +$1,823 / 8 | −$1,781 / 12 | +$42 / 20 |
+| SPCX's default (section 17) | +$563 / 2 | +$34 / 1 | +$596 / 3 |
+
+- The 15 best recent rules made +$1,676 each there and +$160 on the earlier sessions. Picked on the last week only (Dec 17–23), the
+  15 best lost $386 each earlier; buying the session held up either way.
+- **Luck:** with each day's direction made random, the best of the 740 rules does as well 5% of the time. Borderline.
+
+### Stress test
+
+- **Robust to details:** +$4,439 without Dec 18 (its biggest day), +$2,700 without the best three, +$5,154 at 40 bps. Buying at 09:45
+  made +$5,421, at 10:00 +$4,674, at 12:00 +$3,577.
+- **Buy and hold made more** over the same span: about +$8,900 on $10k.
+
+### Up, flat and down days
+
+Flat = the close within 0.25 ADR of the 09:35 fill. Averages from the fill, before costs; $ net.
+
+| Day | Days | $ a trade | Total | 10:30 | 12:00 | Close | Worst point |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Up | 12 | +$521 | +$6,248 | +2.5% | +3.1% | +5.4% | −0.9% |
+| Flat | 6 | +$77 | +$464 | −0.8% | −1.6% | +0.9% | −3.8% |
+| Down (Dec 10, 22) | 2 | −$529 | −$1,058 | −1.4% | −3.3% | −5.1% | −6.1% |
+
+- **The edge is that ANT recovers from its dips.** Below the fill at 10:30 it closed below it on 3 of 9 days, at 12:00 on 4 of 8. On the
+  53 other tickers it is 74% and 81%. Above the fill at 12:00 ANT never closed below it (12 days).
+- Selling at noon when below still cost money: from there to the close it gained $194 on average.
+- Two down days are too few to learn from, and the rule has not been through a real decline.
+
+### Refinements: none beats the plain rule
+
+| Change | ANT | Worst day | 53 others, $ a session against the plain rule |
+| --- | --- | --- | --- |
+| **Plain rule** | **+$5,654** | −$571 | |
+| Take profit at 0.5 ADR | +$5,601 | −$571 | −$5 |
+| Out at 12:00 if down > 0.25 ADR | +$5,105 | −$555 | +$1 |
+| Stop at the entry once up 0.3 ADR | +$5,018 | −$571 | −$1 |
+| Stop 0.5 ADR | +$4,020 | −$769 | $0 |
+| Out at 10:30 if below the entry | +$3,107 | −$625 | $0 |
+| Skip if QQQ is down at 09:35 | +$2,835 | −$487 | +$8 |
+| Stop at the first bar's low | +$2,224 | −$414 | +$2 |
+| Skip if the first bar is red | +$2,180 | −$571 | +$12 (−$11 → +$2 a trade, t 2.1) |
+
+Stops sell the dips ANT recovers from, so risk is set by size: the worst dip was −8.6% on a 5-min close (Dec 4, closed +2.7%).
+
+### Other tickers: it doesn't carry over
+
+53 others (the 52 of section 17 and SPCX), Nov 2024 – Dec 23 2026, and 18 other listings:
+
+| | ANT | 53 others | Others positive | Both periods | t > 2 |
+| --- | --- | --- | --- | --- | --- |
+| Every day | +$283 a trade | −$11 (26,236 trades) | 10 | 4 (CRWD, SNDK, ALAB, APP) | 0 |
+| Only if QQQ is up at 09:35 | +$218 a trade | −$5 (12,673 trades) | 21 | 9 | 0 |
+
+- Nearest to a lead with QQQ up: CRDO +$53 a trade (t 1.9), SNDK +$50, ALAB +$40. A few this good are expected by luck in 53 tickers.
+- **Hot streaks don't last:** after 20 sessions like ANT's (above +$4,000, 70%+ won) the next one made +$25 (135 trades, 48% won, t 0.3;
+  −$8 in 2026).
+- **Other listings:** sessions 4–25 lost $706 on average, 4 of 18 were positive and none matched ANT. The two above +$1,500 (CRCL,
+  CAVA) both lost over their next 20 sessions.
+
+### In the ten-ticker book
+
+`ten_ticker_intraday_dec_2026/ant_book.py` (output `ant_book_out.txt`): the current 12 rules, 20 sessions Nov 24 – Dec 23, 3 slots of
+$10k, % of $30k. These are the sessions the rule was found on, so the gains are hindsight.
+
+| | ANT trades | P&L | Return | Change | Max drawdown | Worst day |
+| --- | --- | --- | --- | --- | --- | --- |
+| Book | | +$4,696 | +15.7% | | −$1,169 | −$657 |
+| 10:30, no book trade that day | 1 | +$4,690 | +15.6% | −$5 | −$1,169 | −$657 |
+| 10:30, 0 or 1 book trades | 9 | +$5,841 | +19.5% | +$1,146 | −$1,509 | −$657 |
+| 10:30, any free slot | 14 | +$6,204 | +20.7% | +$1,509 | −$1,740 | −$998 |
+| 09:35 every day, in the 3 slots | 20 | +$8,955 | +29.9% | +$4,259 | −$754 | −$694 |
+| 09:35 every day, own 4th slot | 20 | +$10,349 | +25.9% of $40k | +$5,654 | −$694 | −$694 |
+
+- **Fits on paper:** correlation with the book +0.21; the book made +$381 on ANT's 4 losing days.
+- **A slot every day is expensive:** ANT enters before the 10:00 rules and pushed out 6 book trades worth +$1,395. The book on 2 slots
+  made +$23,255 in 2026 against +$30,137 on 3. With no edge, ANT in the 3 slots would cost about $11,000 a year; it needs about $43 a
+  trade before costs to pay for its slot.
+- **Only on days without a trade does almost nothing:** that is known at 10:30, when the last rule can fire, and happened on 36 of 246
+  sessions in 2026. Waiting until 10:30 every day cuts ANT's own total from +$5,654 to +$3,471.
+- If it proves out, give it a 4th slot rather than a share of the three.
+
+### Decision (2026-12-25): paper first, wait for a consolidation
+
+User's call: ANT has run hard, so no live money until it has consolidated; paper trade it meanwhile.
+- **Why it matters:** the Dec 24 close ($157.05) is the highest yet, 92% above the Nov 24 one, so the rule has only been seen in a rise.
+- **Longest pause so far:** 6 sessions without a new closing high (Dec 7–14). The rule made +$683 there, +$114 a trade against +$355 on
+  the other 14: still positive, but weaker, and far too short to settle it.
+- **Suggested test for "has consolidated"** (judgment, not tested): 10 sessions in a row without a new closing high, with the paper
+  trades in that stretch adding up to a gain. If they lose, the profit was the uptrend, not the rule.
+
+### Paper plan
+
+- Trade the default unchanged at $10k from Mon Dec 28; record the 09:35 and closing fills against the bars.
+- **Stop** if 10 new trades add up to a loss, or if ANT closes below the entry on 4 of the next 5 days it is below it at noon (the
+  recovery habit is gone). These limits are judgment, not tested.
+- Rerun `ipo_weeks.py` and `ant_book.py` in mid January, with about 35 sessions. Paper only, outside the book's slots; no engine trades it yet.
+
 ## Caveats
 
 - Fills at exact 5-min closes. Market orders at 09:35 and stops on SNDK / CRWV / MRNA will slip; the 20 bps rows are the
@@ -1304,4 +1439,6 @@ Script: `analysis_scripts/ten_ticker_intraday_dec_2026/spcx_book.py`, output `lo
 - [ ] Paper-trade SPCX's red day + gap up (section 17) unchanged until the Feb 9 2027 report; log the 09:35 fill, the small-candle
       QQQ fade (with QQQ's move size) and the quiet-day fade.
 - [ ] After that report, decide whether SPCX joins the ten-ticker book (section 17).
+- [ ] Paper-trade ANT's default (buy 09:35, sell the close; section 18) from Dec 28 with its stop limits, outside the ten-ticker book; rerun `ipo_weeks.py` mid January.
+- [ ] Go live with ANT only after a consolidation with positive paper trades (section 18), then on a 4th slot.
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).

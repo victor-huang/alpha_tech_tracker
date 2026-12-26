@@ -58,5 +58,9 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `red_day_gap_up.py TICKER START SPLIT [--others]`, `quiet_day_fade.py TICKER START [--others]`, `small_candle_qqq_fade.py TICKER START REPORT_DATE [--others]` | 17 | fresh SIP bars (+ QQQ) | stdout |
 | `red_day_gap_up_tickers.py`, `small_candle_qqq_fade_tickers.py` `run OUT.pkl TICKER ...` / `report IN.pkl ...` | 17 | fresh SIP bars (+ QQQ) | the named `.pkl`, stdout |
 | `ma200_5min.py TICKER LISTING_DATE SPLIT REPORT_DATE` | 17 | fresh SIP bars + QQQ | stdout |
+| `ipo_weeks.py TICKER LISTING_DATE SPLIT [--min] [--cost]` | 18 | fresh SIP bars + QQQ | `ipo_weeks_<TICKER>.pkl` |
+| `ipo_buy_the_session.py` | 18 | fresh SIP bars | stdout |
+| `buy_the_session_tickers.py` `run OUT.pkl TICKER ...` / `report IN.pkl ...` | 18 | fresh SIP bars + QQQ | the named `.pkl` |
+| `buy_the_session_refine.py TICKER ...` | 18 | fresh SIP bars + QQQ | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

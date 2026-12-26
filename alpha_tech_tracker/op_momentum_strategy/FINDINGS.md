@@ -89,12 +89,6 @@
 > −$2.9k vs hindsight +$11.3k); buy the open, sell the close made +81% after the gap (all by Oct 30) but lost in 2020 / 2023 /
 > 2024 / 2025; entries, stops and earlier exits don't improve it; gap-up days only held up on MRNA (6 of 8 periods) but
 > not on SNDK / CRWV, so MRNA-specific. LLY has no intraday edge.
->
-> See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
-> opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),
-> FTNT's gain is intraday (open → close +15 bps a session, t 2.7) and the daily wave filter hurts it; on the 19 screened
-> names in 2026, SNDK with the daily wave leads (+385%), and drive long in daily up waves is the steadiest setup (median
-> +17%, −10% drawdown). Monthly re-picked top-10 drive long book 2020–2026: +146% (−12% DD) at 2 bps, +25% at 10 bps;
 > APP (section 16): its own patterns, the 15-min opening range, the M1 rule and a walk-forward model (AUC 0.506) have no
 > edge; trading APP at 10:00 the way QQQ moved since the open made +131% (2022–2026, long side +140%, shorts −8%), and
 > "09:45 APP and QQQ agree, else 10:00 QQQ's way" made +103% in 2026 (APP −33%), picked after seeing results.
@@ -103,6 +97,15 @@
 > 15 bps, both halves positive), paper only: none of ~3,500 rules beat luck and it loses −$12 a trade on 52 other tickers.
 > Quiet-day and small-candle QQQ fades are logged; the 5-min MA200 adds nothing.
 > In the 12-rule ten-ticker book it would have lifted Jun 23 – Dec 23 from +52.0% to +63.7% on $30k, drawdown no deeper; hindsight, so not added.
+> ANT (section 18, listed 2026-11-19): default = buy 09:35, sell the close, every session: +$5.7k on 20 trades (80% won, 15 bps), paper only:
+> five weeks of a rising stock; stops and filters make it worse, and it loses −$11 a trade on 53 other tickers and −$706 a month on 18 other listings.
+> In the ten-ticker book it would have added +$4.3k in those 20 sessions (hindsight) but takes a slot every day; no live money until ANT has consolidated.
+>
+> See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
+> opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),
+> FTNT's gain is intraday (open → close +15 bps a session, t 2.7) and the daily wave filter hurts it; on the 19 screened
+> names in 2026, SNDK with the daily wave leads (+385%), and drive long in daily up waves is the steadiest setup (median
+> +17%, −10% drawdown). Monthly re-picked top-10 drive long book 2020–2026: +146% (−12% DD) at 2 bps, +25% at 10 bps;
 > the same names held for the month +1,024% vs QQQ +201% (−59% vs −36% DD), survivorship-biased (today's members); top 3 instead of 10: drive book +283% (positive 7/7 years, +77% at Top 5 in 2026: held +137% (+33% overnight, +80% intraday), drive +43%, QQQ +4%. Shorting a basket (bottom of the drive-long rank, top of the drive-short rank, 3-month losers) loses −88% to −95%; the one short that helps is flipping the held names short on their own red-drive days (+2,102% vs +1,415%, drawdown −52% vs −71%, 2022 −27% vs −62%) at the cost of strong up years (2026 +93% vs +137%). **Split-corrected 2017–2026 rerun (section 1b; the held numbers above were understated by unadjusted splits):** top-5 held +9,567% (59% CAGR, −57% DD) vs QQQ +440%; the drive books are flat before 2021; the flip-short overlay makes +16,729% (68% CAGR, −43% DD) and is positive every year. On $10k compounded with 40% tax, the overlay ends at $324k (42%/yr) vs $225k for top-5 held and $36k for QQQ held untaxed until the end.
 > 10 bps), held +4,409% with a −70% drawdown. Reusable check: `analysis_scripts/drive_daily_wave_check.py`.
 >
