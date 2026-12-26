@@ -68,5 +68,7 @@ alpha_tech_tracker/op_momentum_strategy/config.json.*
 alpha_tech_tracker/op_momentum_strategy/.config.*.tmp
 alpha_tech_tracker/op_momentum_strategy/state/*.json
 market_data/top_performers/
+market_data/cache
+market_data/historical
 alpha_tech_tracker/research/top_performers_output/uptrend_formation/*/panel.pkl
 /logs/

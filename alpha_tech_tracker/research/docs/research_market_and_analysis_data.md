@@ -7,7 +7,7 @@
 - `logs/`: 9.4 GB
 - results inside `alpha_tech_tracker/`: 0.9 GB
 
-**Not in git.** `market_data/` and `logs/` aren't in `.gitignore`; they show as untracked, and this disk holds the only copy (5 tracked files). The disk was 83% full (159 GB free).
+**Not in git.** `logs/`, `market_data/cache`, `market_data/historical` and `market_data/top_performers/` are in `.gitignore` (since 2026-12-26), and this disk holds the only copy: `git clean -x` would delete them. The disk was 83% full (159 GB free).
 
 ## 1. Raw price bars: `market_data/cache/` (41 GB)
 
