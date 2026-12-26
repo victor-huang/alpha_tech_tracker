@@ -840,6 +840,8 @@ June 2026, the current stop, a fixed amount per signal, SIP bars, simulated fill
 
 Method: `op_momentum_trade_engine run --replay-date` for each session, `--slippage-bps` 5, 4 and 2.5 a side, bars held in
 memory. At 5 a side, 238 of 238 days of 2026 match an earlier replay to the cent. One-off scripts, not in the repo.
+Daily P&L and deployed capital at each cost:
+[`backtest_result/win_rate_selector_costs/`](../../backtest_result/win_rate_selector_costs/README.md).
 Comparison with the wave engine and the high-growth patterns:
 [`ten_ticker_intraday_rules_dec_2026.md`, section 24](../findings/ten_ticker_intraday_rules_dec_2026.md).
 
