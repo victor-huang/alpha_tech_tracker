@@ -8,6 +8,8 @@ help; are the SNDK / CRWV patterns still working; when does the 10:00 gap follow
 09:35 drive and the 10:00 gap follow be combined (section 14).
 Follow-ups 2026-12-19: does the method find patterns on MRNA (before / after its 2026-08-19 gap) and LLY; can the
 open-to-close long on MRNA be improved (section 15).
+Follow-up 2026-12-19: APP's intraday moves, a direction model, the opening range, and QQQ's direction as a lead (section 16).
+Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -67,6 +69,19 @@ drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); ru
   buying only gap-up days held up across MRNA's years (positive in 6 of 8 periods vs 4 of 8) but not on SNDK or CRWV
   (it hurt SNDK's 26H2), so it is MRNA-specific. LLY has no intraday edge (2.9%
   daily range; costs dominate); its gains come from holding.
+- **APP (section 16): its own patterns don't hold, QQQ's first 30 minutes does.** The 111 rules, the 15- and 30-min opening
+  range (all 16 versions lost), the project's M1 rule (−3% from 2021), trend-day, VWAP and relative-strength rules, and a
+  walk-forward logistic model (AUC 0.506) found nothing. Trading APP at 10:00 the way QQQ moved since the open made +131%
+  (added-up %, 2022 – Dec 2026, positive in 5 of 7 periods), all from the long side (+140%; shorts −8%). At 09:45, trading
+  APP's move when QQQ moved the same way made +173% (positive 6 of 7; long only +156%, 7 of 7). Taking that, else the 10:00
+  QQQ trade, made +103% in 2026 while APP fell 33% (11 of 12 months up). That combination was picked after seeing the
+  results. Both legs lose on other tickers (09:45 long −$5.5 a trade on 50, 10:00 −$16 on 52), so this is APP-only; the 09:45
+  long is the version kept, in the ten-ticker book.
+- **SPCX since its June 2026 listing (section 17): one paper candidate, red day + gap up.** After a red candle, when the stock opens
+  above yesterday's close, buying at 09:35 and selling at 12:00 made +$3.2k on 32 trades (+$100 a trade after 15 bps, 66% won,
+  both halves positive) and survived changes of exit, gap size and cost. None of about 3,500 rules beat luck, and this one lost
+  −$12 a trade on 52 other tickers, so it is SPCX-only and stays on paper until the Feb 9 2027 report. The small-candle QQQ
+  fade (+$4.3k / 39) and the quiet-day fade (+$4.2k / 36, fading) are logged, not traded.
 
 **Recommended (revised 2026-12-18):** paper-trade the drive + 10:00 handover on SNDK and CRWV (sections 13–14), one $10k slot
 each, small size, with a stop on the paper book (about −$2k per ticker); a second $10k on days the 10:00 signal agrees with an
@@ -918,6 +933,349 @@ every year 2020–2025. Intraday dip buys (limit 0.25 / 0.5 ADR below the day's 
 −0.09% to −0.14% a trade 2020–2026, like the control. Buying the close after a day down ≥ 1 ADR and holding 10 days made
 +2.37% a trade vs +1.47% for any day (t 1.4, lost in 2023 and 26H2): mild, unproven. LLY's gains come from holding it.
 
+## 16. APP: intraday moves and QQQ's direction
+
+Asked 2026-12-19: are there intraday patterns on APP, including shorts; how big are its intraday moves next to its overnight
+moves; can a multi-feature model call its direction; does the 15-min opening range work on it; can a rule catch more of 2026.
+Scripts in `analysis_scripts/intraday_pattern_dec_2026/`:
+- `ticker_pattern_search.py APP` and `block_patterns.py APP`: the 111 rules and the 20-session blocks (section 15).
+- `dip_check.py APP 5`: intraday and daily dip buys.
+- `intraday_direction_model.py [TICKER] [--train 250] [--lam 3]`: the walk-forward direction model.
+- `or_m1_check.py [TICKER]`: the project's M1 opening-range rule as stock trades.
+- `qqq_direction_split.py [TICKER]`: the QQQ-direction rule by side.
+- `intraday_move_profile.py [TICKER]`: how the day moves.
+- `intraday_rule_lab.py [TICKER]`: 349 rules, writes `intraday_rule_lab_<TICKER>.pkl`.
+- `rule_lab_combo.py [TICKER]`: the combinations, reads the lab's `.pkl`.
+
+Outputs in `logs/stock_pattern_20261212/`: `ticker_pattern_search_APP_out.txt`, `block_patterns_APP_out.txt`,
+`app_drive_history_out.txt`, `dip_check_APP_out.txt`, `app_intraday_overnight_out.txt`,
+`intraday_direction_model_APP_out.txt`, `intraday_direction_qqq_check_APP_out.txt`, `app_or_m1_out.txt`,
+`qqq_dir_long_short_APP_out.txt`, `intraday_move_profile_APP_out.txt`, `intraday_rule_lab_APP_out.txt`, `app_rule_combo_out.txt`.
+% figures are daily returns added up as % of the position (not compounded), net of 10 bps round trip; $ figures are at
+$10k a trade. Every rule below trades both ways (long and short) unless it says long or short only.
+
+### The 111 rules, the drive and dips
+
+- **The 111 rules:** the 09:35 drive led 26H1 (drive to the close +$5.2k) and then lost on 26H2 (−$1.0k) and 2025 (−$4.0k).
+  The top 10 by 26H1 lost −$10.5k on 26H2 and −$36.7k on 2025.
+  - One rule was positive in all three periods (chance 0.6): **drive only when the gap was > 0.16 ADR the same way**,
+    +$3.4k / +$0.4k / +$0.9k.
+  - Back to 2021 that rule was positive in 8 of 12 half-years, including the last 6 in a row (about +$4k in total,
+    roughly 0.1% a trade). That is a weak lead; the plain drive was positive in 7 of 12 half-years.
+- **Shorts:** the short-only time entries (10:30 / 12:00 / 14:00 / 15:00 to the close) lost in every period.
+- **20-session blocks, 2025–2026:** no trait carried from one block to the next (correlations −0.37 to +0.32). Re-picking the
+  previous block's best rule lost −$8.8k from 2025 (10 of 24 blocks positive).
+- **Dips:** on an up day, a limit buy 0.5 ADR below the day's high, held to the close, made +$29 a trade (+0.29%) over
+  262 trades. That beat buying at the same time every day in 6 of 7 periods, but it lost in 2022 and 26H2.
+
+### Where APP's move happens
+
+| | 2025 | 2026 |
+| --- | --- | --- |
+| Stock | +107.8% | −33.1% |
+| Overnight, compounded | +139.0% | −14.7% |
+| Intraday, compounded | −13.1% | −21.7% |
+| \|open → close\| added up | 725% | 735% |
+| Average day range | 6.3% | 6.0% |
+| Average best one-way leg | 6.1% | 5.7% |
+
+2025's gain was all overnight. Inside the session, APP moves about 3% a day either way, so there is plenty of movement
+to catch. The question is the direction.
+
+How the day moves (`intraday_move_profile.py`):
+
+| | 2025 H1 | 2025 H2 | 2026 H1 | 2026 H2 |
+| --- | --- | --- | --- | --- |
+| Average \|move\| 09:30–10:00 | 1.97% | 1.71% | 2.44% | 1.80% |
+| Average \|move\| per later hour | 0.9–1.5% | 0.5–1.3% | 0.7–1.4% | 0.6–1.2% |
+| Day's high prints 09:30–10:30 | 50% | 45% | 54% | 63% |
+| Day's low prints 09:30–10:30 | 52% | 54% | 55% | 57% |
+| Trend days (close in the top / bottom 20% of the range) | 42% | 35% | 51% | 49% |
+| 10:00 move has the close's sign | 70% | 74% | 80% | 79% |
+| Rank corr, APP's move so far → rest of day (10:00) | +0.03 | −0.01 | +0.06 | −0.01 |
+| 5-min beta to QQQ | 2.23 | 2.03 | 1.55 | 1.01 |
+| R² of open → close on QQQ's | 0.44 | 0.20 | 0.16 | 0.13 |
+
+The first 30 minutes is the biggest segment, and more than half of days print an extreme in the first hour. The 10:00 sign
+matches the close 80% of the time only because the opening move is large: APP's move so far says nothing about the rest of
+its day. APP has followed QQQ less over 2026. The midday QQQ direction is the one input linked to APP's rest of day
+(rank correlation +0.22 at 12:00 and +0.11 at 13:00 in 26H2).
+
+### A direction model: no edge
+
+`intraday_direction_model.py` is an L2 logistic regression refit each month on the previous 250 sessions.
+- **Inputs (19–23 features):** gap, first-bar and 30-min move, range and position in it, volume vs its 20-day average,
+  VWAP distance, the move net of QQQ, QQQ's gap / move so far / trend / prior day, prior-day moves, 5-day return,
+  daily MA20 / MA50 distance, ADR change, the last 10 sessions' follow-through, Monday / Friday.
+- **Target:** the sign of the rest of the day.
+- **Test:** Apr 2022 – Dec 17 2026, 1,173 sessions.
+
+| Decide at | AUC | Hit rate | Total | 2025–26 |
+| --- | --- | --- | --- | --- |
+| 09:35, every day | 0.506 | 50.8% | −22% | −48% |
+| 09:35, confident days (\|p − 0.5\| ≥ 0.10) | | 49.8% | +7% | −5% |
+| 10:00, every day | 0.506 | 50.2% | −118% | −68% |
+| 10:00, confident days | | 50.7% | −69% | −34% |
+
+The hit rate swung from 58–62% in 25H1 to 37–43% in 26H2, and most coefficients changed sign from month to month. Two
+features kept their sign at 10:00: QQQ's 09:30–10:00 move (positive in 98% of monthly fits) and APP's 30-min range (95%).
+
+### The 15-min opening range doesn't work on APP
+
+- **Range breakouts** (in the 111 rules; first 5-min close beyond the 09:30–09:45 or 09:30–10:00 high / low, each way once
+  a day): all 16 versions lost money. The best, stop and reverse on the 15-min range, made +$0.6k / −$0.4k / −$4.1k
+  (26H1 / 26H2 / 2025) and ranked 34th of 111. The 30-min range lost −$10k to −$15k.
+- **The project's M1 rule as stock trades** (`or_m1_check.py`; approximated: close-basis stop 0.15 × the range, MA20 trail
+  on 5-min closes, no QQQ regime filter):
+  - **Entry:** at 09:45, long above the range midpoint and the 5-min MA20 / MA200; short in the bottom 20% of the range
+    and below MA20.
+  - As traded, −3% over 659 trades from 2021 (30% won).
+  - Held to the close, +7%.
+  - Positive in both 2026 halves (+16.8 / +19.2), but it lost 39% over 2023–2024.
+  - Its longs lost −20%, its shorts made +17%.
+  - Above / below the midpoint held to the close made +26% (+0.02% a trade).
+
+### QQQ's first 30 minutes: the lead
+
+At 10:00 trade APP the way QQQ moved since the open, hold to the close (`qqq_direction_split.py`):
+
+| % added up, net 10 bps | 2022 | 2023 | 2024 | 25H1 | 25H2 | 26H1 | 26H2 | Total | Trades | % a trade |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Both sides | +48.7 | +13.9 | −23.6 | +25.9 | −5.8 | +57.3 | +14.6 | +131% | 1,170 | +0.11% |
+| Long side (QQQ up at 10:00) | +3.0 | +28.5 | +36.6 | +22.9 | +2.5 | +52.6 | −6.5 | +140% | 627 | +0.22% |
+| Short side (QQQ down at 10:00) | +45.7 | −14.6 | −60.2 | +2.9 | −8.2 | +4.7 | +21.1 | −8% | 543 | −0.02% |
+| Long on QQQ-down days (check) | −62.5 | −6.2 | +33.8 | −13.3 | −4.2 | −15.5 | −32.1 | −100% | 543 | −0.18% |
+| Long every day (check) | −59.6 | +22.3 | +70.4 | +9.6 | −1.7 | +37.0 | −38.6 | +40% | 1,170 | +0.03% |
+
+- **The long side makes the money.** The short side breaks even: +46% in 2022 and +21% in 26H2, −60% in 2024.
+- **The down-morning signal still matters:** buying on QQQ-down mornings lost 100%.
+- **APP's own direction doesn't help.** Following APP's first 30 minutes lost −72%. Requiring APP to agree with QQQ made
+  +68%, requiring it to disagree +63% (+0.15% a trade).
+- This matches the "market intraday momentum" effect (the market's first half hour predicts the rest of its day).
+
+### More rules for 2026 (`intraday_rule_lab.py`, 349 rules)
+
+Families, each both ways and long or short only, held to the close or with a 0.3 ADR stop:
+- QQQ's direction at 10:00 … 15:00.
+- APP's move net of beta × QQQ (follow and fade).
+- Close in the top / bottom 20% of the range so far (follow and fade).
+- APP and QQQ on the same side of VWAP; QQQ's direction with APP on that side of its VWAP.
+- 30-min and 60-min range breakouts with a midpoint stop, and the 60-min one only in QQQ's direction.
+- 09:40 / 09:45 / 09:50 entries with APP's move so far, alone or only when QQQ moved the same way.
+
+| Family | Best 2026 | Median 2026 | Median 2022–26 |
+| --- | --- | --- | --- |
+| QQQ direction at 10:00 … 15:00 | +85% | +10% | −23% |
+| 09:40–09:50 entries (APP's move, or APP and QQQ agree) | +74% | +16% | **+58%** |
+| QQQ direction + APP's VWAP side | +36% | +8% | −30% |
+| 60-min range break in QQQ's direction | +27% | +17% | −78% |
+| Relative strength vs QQQ (follow / fade) | +25% / +8% | −3% / −28% | −72% / −83% |
+| APP and QQQ on the same VWAP side | +22% | −2% | −42% |
+| Position in the range (follow / fade) | +12% / +6% | −8% / −5% | −45% / −30% |
+| 60-min / 30-min range breakouts | +1% / −5% | −6% / −29% | −98% / −132% |
+
+- **Picking on 26H1 barely beats chance:** 77 of 349 rules were positive in both 2026 halves, against 71 on average with
+  shuffled results (95th percentile 79). The rank correlation from 26H1 to 26H2 was +0.04.
+- **The 09:45 "APP and QQQ agree" entry holds across all periods:**
+
+| % added up, net 10 bps | 2022 | 2023 | 2024 | 25H1 | 25H2 | 26H1 | 26H2 | Total | Trades | % a trade | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A: 09:45, APP and QQQ both up / both down since the open | +76.8 | +15.8 | −15.9 | +33.6 | +22.4 | +24.7 | +16.1 | +173% | 800 | +0.22% | +41% |
+| A, long side only | +28.0 | +15.3 | +39.6 | +24.6 | +27.0 | +12.0 | +9.6 | +156% | 410 | +0.38% | +22% |
+| B: 10:00, QQQ's direction | +51.5 | +13.9 | −23.6 | +25.9 | −5.8 | +57.3 | +14.6 | +134% | 1,232 | +0.11% | +72% |
+| **A, else B (one trade a day)** | +88.3 | +19.8 | −17.9 | +28.5 | −4.5 | +72.9 | +29.6 | **+217%** | 1,233 | +0.18% | **+103%** |
+| A long, else B long | −9.2 | +27.2 | +51.5 | +9.6 | +14.8 | +65.1 | +6.8 | +166% | 722 | +0.23% | +72% |
+| Long every day from 10:00 | −100.9 | +22.3 | +70.4 | +9.6 | −1.7 | +34.7 | −38.6 | −4% | 1,235 | 0.00% | −4% |
+
+- **"A, else B" made +103% in 2026** while APP fell 33%, with 11 of 12 months positive. Only August lost (−6%);
+  January (+24%), May (+18%) and February (+17%) were the best months. It lost in 2024 and 25H2.
+- **"A long only" is the steadiest,** positive in all 7 periods, but it trades about 80 days a year.
+
+**Caveats.**
+- The QQQ-direction rule was picked after seeing the model's coefficients, and "A, else B" after seeing both rules. Both
+  come from one idea found on APP.
+- At 20 bps the 2026 figure drops from +103% to about +79%.
+- Even +103% is a small share of APP's 735% of daily open-to-close movement.
+
+### Other tickers: the rule is APP-only (added 2026-12-25)
+
+Both legs were later run unchanged on other tickers, at 15 bps:
+
+| Leg | APP | Other tickers | Others positive |
+| --- | --- | --- | --- |
+| A long: 09:45, stock and QQQ both up, to the close | +$37 a trade, 451 trades, 6 of 6 years (2021–26) | −$5.5 a trade, 22,178 trades | 12 of 50 |
+| B: 10:00, QQQ's direction, both sides, to the close (Nov 2024 – Dec 23 2026) | +$18 a trade, 528 trades | −$16 a trade, 25,464 trades | 4 of 52 |
+
+- Leg A comes from the ten-ticker study ([`ten_ticker_intraday_rules_dec_2026.md`](ten_ticker_intraday_rules_dec_2026.md),
+  sections 17.1–17.2); leg B from the trades of `small_candle_qqq_fade_tickers.py` (section 17), taken on every day in QQQ's direction.
+- The "A, else B" combination itself was not run on other tickers, but neither of its legs works there.
+- **Status:** A long only is kept as an APP-specific rule and is in the ten-ticker book (its section 17). "A, else B" stays a
+  hindsight combination: don't trade it.
+- **Still open:** a short side gated by QQQ's trend (e.g. below its 50-day MA).
+
+## 17. SPCX since its listing: red day + gap up
+
+Asked 2026-12-25: which daily or intraday patterns catch SPCX's moves since its IPO. SPCX (SpaceX) listed on 2026-06-12; bars
+under that symbol before then (about $21, 2025) belong to an old ETF and are left out. Data to 2026-12-24: 136 sessions, about
+128 tradable once the daily range has a few days of history. $10k a trade, not compounded, net of **15 bps** round trip
+(sections 13–16 used 10). Half-days are cut at their 13:00 close and not traded. ADR = mean daily range of up to 20 prior sessions.
+
+**Default (user's choice): red day + gap up, on paper only.**
+- **Setup:** yesterday's regular-session candle closed below its open, and today opens above yesterday's regular-session close
+  (13:00 on a half-day, not the after-hours price).
+- **Trade:** buy at the 09:35 close, sell at 12:00. Long only, never overnight.
+- **Result:** +$3,206 on 32 trades, +$100 a trade, 66% won, t 2.2, largest drop −$520.
+- **Status:** not proven. It is the most robust of about 3,500 rules tried on six months of one stock, and it fails on 52 others.
+
+Scripts (in `analysis_scripts/intraday_pattern_dec_2026/`) and outputs (`logs/stock_pattern_20261212/`):
+
+| Script | What it does | Output |
+| --- | --- | --- |
+| `ipo_patterns.py SPCX 2026-06-12` | profile, rules fixed on other tickers, 502-rule search | `ipo_patterns_SPCX_out.txt` |
+| `ipo_daily_candles.py SPCX 2026-06-12` | 411 daily-candle rules | `ipo_daily_candles_SPCX_out.txt` |
+| `ipo_recent_first.py SPCX 2026-06-12 2026-10-21 [--split]` | pick on the later sessions, test on the earlier ones | `ipo_recent_first_SPCX*_out.txt` |
+| `red_day_gap_up.py`, `red_day_gap_up_tickers.py` | the default: stress test, 52 tickers | `red_day_gap_up_*out.txt` |
+| `small_candle_qqq_fade.py`, `small_candle_qqq_fade_tickers.py` | runner-up: stress test, 52 tickers | `small_candle_qqq_fade_*out.txt` |
+| `quiet_day_fade.py` | runner-up: stress test, 15 tickers | `quiet_day_fade_SPCX_out.txt` |
+| `ma200_5min.py` | price against the 5-min 200-bar average | `ma200_5min_SPCX_out.txt` |
+
+### How it moves
+
+| 2026 | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Stock | +14% | −37% | +33% | +5% | −11% | +2% | +12% |
+| Open → close, added up | +9% | −45% | +48% | +7% | −8% | +5% | +13% |
+| Overnight, added up | +7% | +1% | −16% | −1% | −2% | 0% | −1% |
+| Average day range | 10.8% | 6.1% | 6.5% | 4.1% | 4.4% | 5.8% | 4.3% |
+
+(June is measured from the first open. December's stock and range figures include Dec 24.)
+
+- The large moves happened during the session. The first 30 minutes is the biggest segment (1.7% on average), and on 88% of days
+  the high or the low printed in the first hour.
+- The direction doesn't carry: the first 30 minutes, the gap and the previous session have about zero rank correlation with the
+  rest of the day.
+
+### What the searches found
+
+| Search | Rules | Best result | Chance that luck does as well |
+| --- | --- | --- | --- |
+| Intraday entries and exits | 502 | +$3.1k total | 87% |
+| Daily candles | 411 | t 3.0 (quiet-day fade) | 39% |
+| Picked on Sep 22 – Dec 24, tested on Jun 23 – Sep 21 | 2,513, including most of the above | t 2.3 in the picked half | 97% |
+| 5-min 200-bar average | 112 | t 2.4 | 26% |
+
+- **Picks didn't carry over, in either direction.** The top 12 intraday rules of the first half went from +$2.1k to −$0.2k each.
+  The top 25 of the second half made +$75 a trade there and −$19 a trade in the first half.
+- **Rules fixed on other tickers** (unchanged): SNDK's drive −$2.1k, the 10:00 gap follow $0, QQQ's way at 10:00 −$6.6k. APP's
+  09:45 long (stock and QQQ both up) made +$2.4k on 42 trades, but +$0.1k without its best three days (Aug 3, 4, 7) and −$66
+  since the October report.
+- **Following the 8-day average failed** (−$4.9k next session), although the daily legs look clean on the chart.
+- The later half was used to pick because it better reflects the earnings reports (Aug 4 and Oct 20, after the close; next Feb 9
+  2027). The first half was not a blind test: its results had been seen in the earlier searches.
+
+### The three rules kept for tracking
+
+| Rule | Before the Oct 20 report | Since | Total | Trades | $ a trade | Won | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Red day + gap up**, 09:35 → 12:00 | +$2,420 / 23 | +$786 / 9 | **+$3,206** | 32 | +$100 | 66% | **Default, paper** |
+| Small-candle QQQ fade: yesterday's body < 0.25 ADR, at 10:00 trade against QQQ's move since its open, to the close | +$2,605 / 26 | +$1,686 / 13 | +$4,290 | 39 | +$110 | 64% | Log only |
+| Quiet-day fade: yesterday the narrowest of 5 sessions or an inside day, fade the first 5-min close beyond its high / low (by 15:00), to the close | +$4,109 / 22 | +$120 / 14 | +$4,229 | 36 | +$117 | 69% | Log only |
+
+$ a trade by month (trades):
+
+| Rule | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Red day + gap up | – | −36 (9) | +261 (4) | +213 (6) | +120 (5) | +38 (5) | +140 (3) |
+| Small-candle QQQ fade | +150 (4) | +317 (7) | −44 (4) | +44 (7) | +69 (9) | +72 (4) | +110 (4) |
+| Quiet-day fade | +147 (1) | +205 (5) | +229 (6) | +141 (7) | +74 (6) | +63 (5) | −10 (6) |
+
+The quiet-day fade is the one that is fading: +$186 a trade in Jun–Sep, +$41 in Oct–Dec.
+
+### Why red day + gap up is the default
+
+It earns the least of the three in total, but it is the only one that a small change doesn't break.
+
+- **Both halves are positive:** +$1,873 / 17 before Sep 22, +$1,334 / 15 after.
+- **Both conditions matter:**
+
+| Yesterday | Today | Total | Trades | $ a trade |
+| --- | --- | --- | --- | --- |
+| **Red** | **Gap up** | **+$3,206** | 32 | **+$100** |
+| Red | Gap down | −$213 | 31 | −$7 |
+| Green | Gap up | −$1,163 | 28 | −$42 |
+| Green | Gap down | −$18 | 37 | $0 |
+| Every day | | +$1,812 | 128 | +$14 |
+
+- **Settings:** selling at 10:00, 10:30, 11:00, 13:00 or the close made +$2.2k to +$2.8k; minimum gaps of 0.05–0.2 ADR
+  +$2.1k to +$2.6k; 40 bps of cost +$2.4k; without its best three trades +$1.6k.
+- **It needs an early fill:** buying at 09:40 made +$2,692, at 09:45 +$1,734, at 10:00 +$439.
+- **The 5-min 200-bar average doesn't improve it:** +$108 a trade above it, +$95 below. On its own the side says nothing (+19 vs
+  +18 bps from 09:35 to the close), and breaks through it and bounces off it have no edge.
+
+The small-candle fade is log only because its result since the report depends on reading QQQ at exactly 10:00: deciding at 09:50,
+09:55, 10:10 or 10:15 lost −$0.5k to −$1.3k on the same 13 days.
+
+### Other tickers: neither rule carries over
+
+52 other tickers, Nov 2024 – Dec 23 2026, rules unchanged:
+
+| | SPCX | 52 others | Same trade on every day | Others positive | Positive in 2024–25 and 2026 | t > 2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Red day + gap up | +$100 a trade | −$12 (6,945 trades) | −$13 | 15 | 7 | 0 |
+| Small-candle QQQ fade | +$110 a trade | −$17 (8,462 trades) | −$15 | 12 | 3 | 0 |
+
+- Red day + gap up was positive in both periods on PLTR (+$32 a trade, t 1.8), HOOD, CRCL, NET, CRWD, TSLA and SNOW. A ticker's
+  2024–25 result did not predict its 2026 result (rank correlation +0.05), and the widest-range stocks did worst (−$21 a trade).
+- The small-candle fade was positive in both periods on CIFR, QBTS and BE.
+- The quiet-day fade lost −$15.6k over 1,896 trades on 15 other tickers.
+
+So the default is specific to SPCX: a habit of this stock, or luck. New trades are the only clean test left.
+
+### Added to the ten-ticker book
+
+Asked 2026-12-25: what adding SPCX does to the P&L of the 12-rule ten-ticker book
+([ten_ticker_intraday_rules_dec_2026.md](ten_ticker_intraday_rules_dec_2026.md)). Same settings as the book: at most 3 trades a day,
+$10k each, not compounded, 15 bps (or 1 cent + 5 bps when more), slots filled by entry time, then rank. SPCX's rank is 1.0.
+2026-06-23 (SPCX's first tradable session) to 2026-12-23. Percentages are simple returns on $30k (3 slots), not annualized.
+
+**It would have added $3,512 (+11.7 points) with no deeper drawdown. That is hindsight: the rule was picked on the same months.**
+
+| Sizing | Book | With SPCX | Change | Max drawdown |
+| --- | --- | --- | --- | --- |
+| Plain | +$15,612 (+52.0%) | +$19,124 (+63.7%) | **+$3,512 (+11.7 pts)** | −$1,758 (−5.9%) → −$1,201 (−4.0%) |
+| Idle slot on two-trade days | +$19,187 (+64.0%) | +$21,287 (+71.0%) | +$2,100 (+7.0 pts) | −$1,631 (−5.4%) → −$1,312 (−4.4%) |
+| Three-trade days doubled* | +$29,062 (+96.9%) | +$36,605 (+122.0%) | +$7,543 (+25.1 pts) | −$1,802 (−6.0%) → −$1,330 (−4.4%) |
+| Both* | +$32,637 (+108.8%) | +$38,768 (+129.2%) | +$6,130 (+20.4 pts) | −$2,016 (−6.7%) → −$1,431 (−4.8%) |
+
+*Doubling uses up to $60k on three-trade days; on $60k these returns halve (+48.4% → +61.0%, +54.4% → +64.6%).
+
+By month, plain sizing:
+
+| | Jun (from 23rd) | Jul | Aug | Sep | Oct | Nov | Dec (to 23rd) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Book | +$2,107 (+7.0%) | +$2,582 (+8.6%) | +$1,525 (+5.1%) | +$22 (+0.1%) | +$3,592 (+12.0%) | +$4,148 (+13.8%) | +$1,636 (+5.5%) |
+| With SPCX | +$2,107 (+7.0%) | +$2,113 (+7.0%) | +$2,477 (+8.3%) | +$1,793 (+6.0%) | +$4,267 (+14.2%) | +$4,290 (+14.3%) | +$2,077 (+6.9%) |
+
+- **Where the gain comes from:** SPCX's own 32 trades made +$3,206 (+1.0% a trade). The other $306 is luck: the 9 trades it pushed
+  out happened to lose money. On a fourth slot of its own SPCX adds just the $3,206. Ranked 0.5 or last it adds $3,470.
+- **Fit:** its daily results don't move with the book's (correlation −0.03).
+- **Doubling:** the larger gain comes from 11 more three-trade days (44 → 55), so it leans harder on the rule holding up.
+- **A year ahead, plain sizing:** about −$1,000 (−3.4 pts) if the rule has no edge, +$3,500 (+11.5) at half its past average,
+  +$6,900 (+23.0) at all of it. No edge is realistic: the rule averaged −0.12% a trade on 52 other tickers.
+- **Open:** this run's 2020–2026 book total is $95,330, about $1,000 below the sizing report's. The gap is all in 2020 and not
+  explained; 2021–2026 agree, so the comparison here isn't affected.
+
+**Decision: not in the live book. Paper first, decide after the Feb 9 2027 report.** The live config is unchanged.
+Script: `analysis_scripts/ten_ticker_intraday_dec_2026/spcx_book.py`, output `logs/stock_pattern_20261212/spcx_book_out.txt`.
+
+### Paper plan
+
+- Trade the default unchanged at $10k until the Feb 9 2027 report. At the recent pace that is about 7–8 trades: an early check,
+  not proof. Record the 09:35 fill against the bar's close.
+- Log the small-candle fade, with the size of QQQ's move, and the quiet-day fade. Drop the quiet-day fade if its next 10 trades
+  lose money overall.
+- No engine trades this rule yet.
+
 ## Caveats
 
 - Fills at exact 5-min closes. Market orders at 09:35 and stops on SNDK / CRWV / MRNA will slip; the 20 bps rows are the
@@ -941,4 +1299,9 @@ every year 2020–2025. Intraday dip buys (limit 0.25 / 0.5 ADR below the day's 
 - [ ] Rerun `drive_recent_check.py` / `recent_patterns.py` monthly with the new end date to see whether the gap follow holds.
 - [ ] Check the 10:00 gap follow on the broad 5-min cache, by daily range, before adding more tickers.
 - [ ] Test "daily range decides the rule" on the 177-stock cache with point-in-time ranges.
+- [x] Does APP's QQQ rule hold on tickers it wasn't found on (section 16)? No, neither leg: APP-only.
+- [ ] Test a short side of APP's rule gated by QQQ's trend (section 16).
+- [ ] Paper-trade SPCX's red day + gap up (section 17) unchanged until the Feb 9 2027 report; log the 09:35 fill, the small-candle
+      QQQ fade (with QQQ's move size) and the quiet-day fade.
+- [ ] After that report, decide whether SPCX joins the ten-ticker book (section 17).
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).

@@ -46,6 +46,17 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `regime_patterns.py TICKER EVENT_DATE` | 15 | the search `.pkl`, fresh bars | stdout |
 | `biweekly_best_rules.py TICKER START END [--block]` | 15 | the search `.pkl`, fresh bars | stdout |
 | `open_close_variants.py TICKER [--focus START END]` | 15 | fresh SIP bars (2020 on) | stdout |
-| `block_patterns.py TICKER [--block]`, `dip_check.py TICKER TT_BPS` | 15 (LLY) | the search `.pkl`, fresh bars | stdout |
+| `block_patterns.py TICKER [--block]`, `dip_check.py TICKER TT_BPS` | 15 (LLY), 16 (APP) | the search `.pkl`, fresh bars | stdout |
+| `intraday_direction_model.py [TICKER] [--train] [--lam]` | 16 | fresh SIP bars + QQQ | stdout |
+| `or_m1_check.py [TICKER]`, `qqq_direction_split.py [TICKER]` | 16 | fresh SIP bars (+ QQQ) | stdout |
+| `intraday_move_profile.py [TICKER] [--from]` | 16 | fresh SIP bars + QQQ | `intraday_move_profile_<TICKER>.pkl` |
+| `intraday_rule_lab.py [TICKER] [--cost] [--top]` | 16 | fresh SIP bars + QQQ | `intraday_rule_lab_<TICKER>.pkl` |
+| `rule_lab_combo.py [TICKER]` | 16 | `intraday_rule_lab_<TICKER>.pkl` | stdout |
+| `ipo_patterns.py TICKER LISTING_DATE [--end] [--cost]` | 17 | fresh SIP bars + QQQ | `ipo_patterns_<TICKER>.pkl` |
+| `ipo_daily_candles.py TICKER LISTING_DATE [--end] [--cost]` | 17 | fresh SIP bars | `ipo_daily_candles_<TICKER>.pkl` |
+| `ipo_recent_first.py TICKER LISTING_DATE REPORT_DATE [--split]` | 17 | the two `.pkl` above, fresh bars + QQQ | `ipo_recent_first_<TICKER>.pkl` |
+| `red_day_gap_up.py TICKER START SPLIT [--others]`, `quiet_day_fade.py TICKER START [--others]`, `small_candle_qqq_fade.py TICKER START REPORT_DATE [--others]` | 17 | fresh SIP bars (+ QQQ) | stdout |
+| `red_day_gap_up_tickers.py`, `small_candle_qqq_fade_tickers.py` `run OUT.pkl TICKER ...` / `report IN.pkl ...` | 17 | fresh SIP bars (+ QQQ) | the named `.pkl`, stdout |
+| `ma200_5min.py TICKER LISTING_DATE SPLIT REPORT_DATE` | 17 | fresh SIP bars + QQQ | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

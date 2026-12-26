@@ -96,3 +96,4 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `univ/stage_px.py` | From the ADR-leader study's `bars_v2`: raw and adjusted prior close and the lab's MA stage per ticker-session; `stage_px.pkl`. |
 | `univ/gapdown_univ.py` | The confirmed gap-down buy on the point-in-time universe (`leaders_dt/sessions.pkl`, `universe.pkl`): the rule, ADR bands, walk-forward of the band, neighbours, placebo, concentration, capped books. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |
+| `spcx_book.py [--end DATE]` | SPCX's red day + gap up added to the 12-rule book: P&L, drawdown, months, trades pushed out, correlation, idle-slot and doubled sizing (section 17 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
