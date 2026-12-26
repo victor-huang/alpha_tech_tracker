@@ -105,7 +105,7 @@ the engine's own code.
 
 | Entry | Ticker | Rule (type) | Condition at entry | Side | Exit |
 |---|---|---|---|---|---|
-| 09:35 | BE | `gap_fade` | \|gap\| > 0.5 ADR | against the gap (both) | close |
+| 09:35 | BE | `gap_fade`, long only since 2026-12-26 | gap < −0.5 ADR | long | close |
 | 09:35 | PLTR | `gap_fade`, long only | gap < −0.5 ADR | long | close |
 | 09:35 | CRWD | `gap_down_bounce` | gap < −0.5 ADR and the 09:30 bar closed up | long | close |
 | 09:35 | ALAB | `prior_big_fade`, MA-down | \|prior open → close\| > 0.8 × prior ADR | against it (both) | close |
@@ -156,6 +156,9 @@ Data rules the engine has to respect:
 | Lab, $10k a trade (section 19.4) | 1,530 | +$102.4k | −11.3% | −9.5% | 58 / 84 | +$43 | +$34.7k |
 | **Live, $30k capital** ($10,000 a slot) | 1,503 | **+$94.1k** | −10.1% | −9.5% | 57 / 84 | +$37 | +$29.2k |
 | **Live, $10k capital** ($3,333 a slot) | 1,503 | **+$30.8k** | −9.9% | −9.5% | 57 / 84 | +$12 | +$9.3k |
+
+These rows have BE both ways. With BE buying only (2026-12-26, findings section 25) the live settings give 1,382 trades: +$97.3k at $30k
+(max drawdown −11.7%), +$31.9k at $10k (−11.4%).
 
 Drawdown and worst day are in % of the capital. "Live" = fixed ranks, restricted shorts skipped, no stop checks after
 15:45, no 78-bar filter, whole shares. Cost as in the study (15 bps a round trip).
@@ -783,7 +786,7 @@ them at the next 03:30 ET pull. Deploy after the close and before that pull, one
 `hgtp_report.py`, after each close and weekly:
 
 - **Per rule:** live trades, $ a trade, last-30 mean vs the rule's bootstrap p5, drawdown vs 2× the backtest max (table
-  below). BE, APP, CRWV and ASTS are judged on 60+ trades. A rule past a threshold is flagged **for the user to pause**
+  below). APP, CRWV and ASTS are judged on 60+ trades. A rule past a threshold is flagged **for the user to pause**
   (`mode: off` in the config); no automatic pausing or promotion, since the study found month-to-month results
   uncorrelated and every switch-to-what-works method lost.
 - **The whole book:** no new entries until the user has reviewed it when the live P&L falls **25% of the capital below its
@@ -815,12 +818,12 @@ before the fix of section 19.4.
 | ALAB weak-close | 37 (15) | +$84 | $416 | 62% | −$1.1k | −$39 | 13% | −$2 |
 | CRWD | 66 (11) | +$80 | $330 | 58% | −$0.9k | −$13 | 8% | +$14 |
 | MRNA | 167 (33) | +$66 | $300 | 62% | −$2.2k | −$23 | 11% | +$3 |
-| BE | 250 (59) | +$56 | $497 | 56% | −$3.0k | −$94 | 26% | −$49 |
+| BE, buys only (to 12-23) | 115 (25) | +$134 | $493 | 57% | −$1.9k | −$12 | 7% | +$31 |
 | APP | 446 (65) | +$31 | $306 | 54% | −$3.2k | −$61 | 29% | −$33 |
 | CRWV | 93 (52) | +$23 | $372 | 41% | −$5.3k | −$84 | 38% | −$53 |
 | ASTS | 81 (20) | +$23 | $528 | 38% | −$3.6k | −$119 | 44% | −$81 |
 
-"Mean of 30 below zero" is how often that happens with nothing wrong: often enough for the last four to need 60 trades. CRWV
+"Mean of 30 below zero" is how often that happens with nothing wrong: often enough for the last three to need 60 trades. CRWV
 leans on its restricted shorts: with them it made $48 a trade.
 
 **Decision log:** one row per rule per session, also when it didn't fire: inputs, distance to the cutoff, rank, what was

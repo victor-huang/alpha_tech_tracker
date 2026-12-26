@@ -38,7 +38,8 @@
 > rule shaped on QBTS made money on RGTI 2025–26 and ASTS 2024–26 (lost ASTS 2021–22). Sessions below $10 are skipped.
 > Stage and monthly re-picking schemes (section 5–6): the ASTS-best MA-stage scheme made ≈ $0 across ASTS, QBTS, RGTI;
 > dropped. The agree rule was positive on all three (+$4.9k / +$7.7k / +$9.3k).
-> BE (section 8): the frozen momentum rules lost; BE's rule is gap fade at 09:35 (+$17.2k 2020–26, 6 of 7 years).
+> BE (section 8): the frozen momentum rules lost; BE's rule is gap fade at 09:35 (+$17.2k 2020–26, 6 of 7 years);
+> buys only since 2026-12-26 (section 25: buys +$15.5k, shorts −$1.1k).
 > Top-2 ticker book (section 9): monthly re-picking of the best recent rules lost (−$5.6k to −$18.1k); each ticker's own
 > rule, top 2 by last 12 months, +$23.2k 2020–26 (partly hindsight).
 > ALAB (section 10): standard run lost; default = prior-big-day fade on MA-down days (+$10.8k / 46 trades 2024–26,

@@ -91,6 +91,8 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
   barely pay (+$10 a trade, against +$84 and +$113 on two- and three-trade days). Splitting the unused slot over the open
   trades on two-trade days: +$113.1k, −12.0%, better in all 7 years, worth building. Doubling three-trade days (up to $60k
   in use): +$146.7k, −12.4%, but 83% of the gain is 2025–26, so paper first. Both: +$163.8k.
+- **BE buys only since 2026-12-26 (section 25).** Over 2020–26 its gap-down buys made +$15.5k (115 trades), its gap-up shorts −$1.1k (136). Book at
+  live settings +$95.3k → +$98.6k, all of it from 2026; drawdown −10.1% → −11.7%. Sections 1–24 have BE both ways.
 - **Next:** test a market-crash pause for the book's buy-the-dip rules (CRWD, PLTR, ALAB weak-close, BE long, MRNA).
   New tickers are added one at a time only when a ticker-specific rule improves the book (as with MRNA); rules that carry
   across tickers are a bonus.
@@ -620,6 +622,8 @@ handover chain, steadiness and recent character. None worked.
   flat for 3 months, as in Aug–Oct before; 4–37 trades a rule can't tell a break from a flat spell.
 
 ### 8.8 BE rule card and P&L by year
+
+**Since 2026-12-26 BE only buys (gap down): section 25.** The card below is the two-sided rule.
 
 **Gap fade:** if the open is more than 0.5 ADR (20-day average high − low) from the prior close, enter at the 09:35
 bar's close against the gap (gap up → short, gap down → buy) and hold to the close, no stop. $10k a trade.
@@ -1354,6 +1358,8 @@ best ratio of P&L to drawdown (+$109k, −$3.6k).
 
 ### 18.2 The default book: 12 rules, max 3 a day (`top3_book.py`)
 
+(BE only buys since 2026-12-26: section 25. The numbers here have it both ways.)
+
 Rules and entry slots: 09:35 — BE gap fade, ALAB prior-big fade, ALAB weak-close buy, CRWD bounce, PLTR gap-down buy;
 09:45 — APP QQQ agree long; 10:00 — QBTS / RGTI / ASTS agree, SNDK / CRWV gap follow; 10:30 — MRNA QQQ catch-up. Earlier
 slots fill first; within a slot rules rank by their trailing $/trade.
@@ -1670,3 +1676,54 @@ cost; for the other two the cost was changed on the same trades.
 Details: wave in [`wave_risk_reward_strategy_ticker_params_tunning.md`](wave_risk_reward_strategy_ticker_params_tunning.md),
 Finding 53; win-rate in [`WIN_RATE_SELECTOR_BACKTEST.md`](../ticker_selection/WIN_RATE_SELECTOR_BACKTEST.md), section "Costs,
 the current stop, and return on deployed capital". One-off scripts, not in the repo.
+
+## 25. BE buys only (`be_check.py`, 2026-12-26)
+
+**BE's default is now the buy side of its gap fade:** gap down > 0.5 ADR, buy the 09:35 close, sell the close. User's decision; `side`
+is `long` in `monitor_configs/2026-12-22_hgtp.json`, rank unchanged at 0.67. Asked because BE lost $1,731 on 25 trades in the 13
+weeks from Sep 28, the worst ticker in 7 of them. Live settings, $10k a trade, 15 bps, to 2026-12-23 (output
+`logs/stock_pattern_20261212/be_check_out.txt`). **Sections 1–24 and the SPCX and ANT studies used BE both ways.**
+
+### 25.1 Fading, or a losing stretch?
+
+Unusually bad, but inside the rule's past range, so not proof that it broke:
+
+- 1.5% of earlier runs of 25 trades were this bad (worst −$2,340); 25 drawn at random do it 8% of the time.
+- The drop from the peak is −$2,656 (deepest before: −$3,026). The last 30 trades average −$33, above the old pause level (−$94).
+- Big gaps still fill as often as in early 2026 (23% against 27%). But all of 2026 is weak: −$941 on 60 trades, 2025 made +$5,567.
+
+### 25.2 The two sides
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total | $ a trade |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Buys (gap down) | +1,742 / 12 | +2,518 / 12 | +2,821 / 16 | −114 / 15 | +2,008 / 14 | +6,048 / 21 | +432 / 25 | **+$15,455 / 115** | +$134 |
+| Shorts (gap up) | −3,163 / 6 | −58 / 20 | −441 / 15 | +1,923 / 21 | +2,488 / 17 | −481 / 22 | −1,373 / 35 | **−$1,105 / 136** | −$8 |
+
+- The buys made money in 6 of 7 years, the shorts in 2. Six shorts in 2020 lost $3,163; without them the shorts made about +$2,100.
+- The last 13 weeks: buys −$145 / 14 (36% won, 60% in 2020–25), shorts −$1,586 / 11. **The buys are not strong now either.**
+- The gap-down buy also carried to other tickers (PLTR's rule, sections 14 and 16); the gap-up short did not (PLTR $0 on 113 trades, section 14.3).
+
+### 25.3 The book
+
+| Book, freed slots go to the next signal | 2020–25 | 2026 | 2020–26 | Max drawdown | Last 13 weeks |
+| --- | --- | --- | --- | --- | --- |
+| BE both ways (old) | +$65,193 | +$30,137 | +$95,330 (1,506) | −$3,042 (−10.1%) | +$8,859 |
+| **BE buys only (new default)** | **+$65,509** | **+$33,094** | **+$98,603 (1,385)** | **−$3,513 (−11.7%)** | **+$11,758** |
+| No BE | +$52,380 | +$34,099 | +$86,478 (1,295) | −$3,755 (−12.5%) | +$12,986 |
+
+- **The gain is all 2026** (+$2,957); before that it is level. The drawdown is $471 deeper. The sides were split after seeing BE's losses, so
+  read this as "the shorts add nothing", not as +$3,000 a year. Fewer trades and no BE borrow or short-sale limits are the sure part.
+- Dropping BE looks best only lately; it would have cost $12,800 over 2020–25.
+- With the sizings of section 22: idle slot +$111.6k → +$113.1k (drawdown −12.0% → −12.2%); three-trade days doubled +$146.0k →
+  +$150.2k, but −12.4% → −16.0%.
+- A rank of 1.34 (the buys' own average) would add $758, all in 2026: not used.
+- **SPCX and ANT on the new book** barely change: SPCX +$2,664 since Jun 23 (was +$3,512: the trades it pushes out now made money), ANT +$4,535
+  since Nov 24 (was +$4,259). Outputs `spcx_book_be_long_out.txt`, `ant_book_be_long_out.txt`.
+
+### 25.4 Watching it
+
+- **Pause BE** when its last 30 buys average below −$12 (the 5% level of section 12.6's method for the buys alone; now +$75) or the drawdown passes
+  2× −$1,874. This replaces −$94, which was for both sides. BE now buys about 20 times a year, so 30 trades take over a year.
+- **Shorts:** `be_check.py` keeps counting them on past bars. No engine logs them: a config takes one gap rule per ticker.
+- **The mock engine reads its own config,** changed to buys only on 2026-12-26, before its first session. When `hgtp-additions` is merged, its copy of
+  the config, `hgtp_report.py`'s limits for BE (made for both sides) and the tests that expect them need the same change.

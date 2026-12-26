@@ -1237,6 +1237,8 @@ So the default is specific to SPCX: a habit of this stock, or luck. New trades a
 
 ### Added to the ten-ticker book
 
+(Book with BE both ways. With BE buying only, the default since 2026-12-26: SPCX adds +$2,664; section 25 of the ten-ticker doc.)
+
 Asked 2026-12-25: what adding SPCX does to the P&L of the 12-rule ten-ticker book
 ([ten_ticker_intraday_rules_dec_2026.md](ten_ticker_intraday_rules_dec_2026.md)). Same settings as the book: at most 3 trades a day,
 $10k each, not compounded, 15 bps (or 1 cent + 5 bps when more), slots filled by entry time, then rank. SPCX's rank is 1.0.
@@ -1374,6 +1376,8 @@ Stops sell the dips ANT recovers from, so risk is set by size: the worst dip was
   CAVA) both lost over their next 20 sessions.
 
 ### In the ten-ticker book
+
+(Book with BE both ways. With BE buying only, the default since 2026-12-26: ANT adds +$4,535; section 25 of the ten-ticker doc.)
 
 `ten_ticker_intraday_dec_2026/ant_book.py` (output `ant_book_out.txt`): the current 12 rules, 20 sessions Nov 24 – Dec 23, 3 slots of
 $10k, % of $30k. These are the sessions the rule was found on, so the gains are hindsight.
