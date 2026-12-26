@@ -11,7 +11,7 @@ that is under the short-sale restriction by then.
 Whole shares: each slot and each addition rounded down to shares at the price of the day.
 --lab-settings reruns the study's looser settings (the book of section 19.4).
 Run from the repo root (selectors.py in op_momentum_strategy/ hides Python's own module there).
-usage: sizing_live.py [--end 2026-12-22] [--lab-settings] [--out DAYS.csv]"""
+usage: sizing_live.py [--config FILE] [--end 2026-12-22] [--lab-settings] [--out DAYS.csv]"""
 import argparse
 import sys
 from datetime import date
@@ -75,11 +75,12 @@ def table(pnl):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", default=str(h.CONFIG))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 22))
     parser.add_argument("--lab-settings", action="store_true")
     parser.add_argument("--out")
     args = parser.parse_args()
-    config = h.load_config(h.CONFIG)
+    config = h.load_config(args.config)
     book = h.run_book(config, date(2020, 1, 1), args.end, args.lab_settings)
     book = book[book.taken]
     prices = Prices(config.tickers, args.end)

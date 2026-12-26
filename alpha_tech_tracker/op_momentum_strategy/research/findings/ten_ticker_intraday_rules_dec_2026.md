@@ -91,6 +91,12 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
   barely pay (+$10 a trade, against +$84 and +$113 on two- and three-trade days). Splitting the unused slot over the open
   trades on two-trade days: +$113.1k, −12.0%, better in all 7 years, worth building. Doubling three-trade days (up to $60k
   in use): +$146.7k, −12.4%, but 83% of the gain is 2025–26, so paper first. Both: +$163.8k.
+- **IONQ (section 23): not a replacement for QBTS.** QBTS's rule makes +$28 a trade on IONQ (QBTS +$124) and the swap lowers the
+  book to +$91.4k, drawdown −15.7%. No rule stands out in IONQ's 2026. One lead for paper: buy at 09:35 after a drop of over
+  0.8 ADR on MA-down days, 0.3 ADR stop: 30 trades, +$246 a trade; in the book +$2.2k, few slot conflicts, nothing on top of
+  the idle slot, +$9.1k with the three-trade doubling (three days make all of it). IONQ lost its 2026 ground intraday (−45%,
+  overnight +8%); a second paper rule follows its 10:00 move against QQQ for two hours: 127 trades, +$68 a trade, 6 of 6
+  years, but luck finds a rule as steady about half the time.
 - **BE buys only since 2026-12-26 (section 25).** Over 2020–26 its gap-down buys made +$15.5k (115 trades), its gap-up shorts −$1.1k (136). Book at
   live settings +$95.3k → +$98.6k, all of it from 2026; drawdown −10.1% → −11.7%. Sections 1–24 have BE both ways.
 - **Next:** test a market-crash pause for the book's buy-the-dip rules (CRWD, PLTR, ALAB weak-close, BE long, MRNA).
@@ -1626,6 +1632,121 @@ Added money goes in at that bar's close, pays the same cost, leaves with the tra
 - **Doubling the second trade is worse for its risk:** a deeper drawdown than the idle slot and, kept within $30k, less money.
 - The engine can't add to an open trade yet. The rules were chosen on this data, so all of it carries the book's hindsight.
 
+## 23. IONQ: in place of QBTS, and rules of its own (`ionq_rules.py`, `intraday_capture.py`, `against_qqq.py`)
+
+Asked because QBTS has closed under $10 since mid-November 2026, where the book skips it. Planned live settings of section 22,
+$10k a trade, to 2026-12-23 (book +$96,359, drawdown −10.1%). IONQ was above $10 on parts of 2021–24 and all of 2025–26; its
+daily returns since 2025 correlate 0.75 with QBTS and 0.80 with RGTI.
+
+### 23.1 The book's rules unchanged on IONQ
+
+| Rule | Trades | $ a trade | Total | 2026 |
+| --- | --- | --- | --- | --- |
+| **QBTS on its own rule** (gap + trend agree) | 62 | +$124 | +$7.7k | +$3.4k |
+| The same rule on IONQ | 91 | +$28 | +$2.6k | +$1.1k |
+| ALAB prior-big-day fade | 53 | +$90 | +$4.8k | +$1.4k |
+| ALAB weak-close buy | 81 | +$38 | +$3.1k | +$0.8k |
+| APP QQQ agree | 281 | +$27 | +$7.5k | −$6.0k |
+| SNDK / CRWV gap follow | 196 | +$26 | +$5.1k | +$2.4k |
+| BE gap fade | 106 | −$24 | −$2.6k | −$5.6k |
+| MRNA catch-up | 61 | −$50 | −$3.1k | +$1.6k |
+| CRWD bounce | 31 | −$56 | −$1.7k | −$1.7k |
+| PLTR gap-down buy | 50 | −$76 | −$3.8k | −$3.5k |
+
+IONQ for QBTS: book +$91.4k, drawdown −15.7%. Both on the same rule: +$96.1k, −15.4%. Neither: +$89.2k, −10.6%.
+**QBTS stays.**
+
+### 23.2 Looking for IONQ's own rule, 2026 first
+
+- **2026 has no strong pattern.** Of 432 rules with 15+ trades, 48 were positive in both halves and none reached t = 2 (best 1.84).
+  The 20 best made −$17 a trade before 2026 (all rules −$10): being good in 2026 said nothing about earlier years.
+- **Its character changed:** following the 10:00 move made +$7.8k in 2025 and −$9.8k in 2026. The standard run's 2026 top 3 lost
+  in every earlier year, and the walk-forward lost $6k–16k in 2026.
+- **Lead 1, buy after a big down day:** prior open → close below −0.8 ADR, MA-down, buy 09:35, 0.3 ADR stop, else the close.
+
+| | Trades | Win rate | $ a trade | Total |
+| --- | --- | --- | --- | --- |
+| 2026 | 16 | 50% | +$155 | +$2.5k |
+| 2021–25 | 14 | 50% | +$351 | +$4.9k |
+
+  Positive in all four years it traded (2022, 2024, 2025, 2026), with every cutoff from 0.5 to 1.0 ADR and every stop tried
+  in both periods. The short side lost $2.5k before 2026 and is left out.
+- **Lead 2, follow a gap up at 10:00 to the close:** +$81 a trade in 2026 (38), +$65 before (70), but losing 2021 and 2023, and
+  it lowers the book to +$94.3k with a −14.8% drawdown. Dropped.
+
+### 23.3 Lead 1 in the book
+
++$98.5k (+$2.2k), drawdown unchanged; 2025 −$0.9k, 2026 +$2.7k. **Slot conflicts are rare:** 7 of 30 signals fell on days that
+already had three trades. IONQ pushed out 4 later trades (+$1.6k, IONQ +$1.7k on those days) and was skipped 3 times (+$3.6k
+missed). A 0.6 ADR cutoff conflicts on 14 of 56 days.
+
+| Sizing of section 22 | Without IONQ | With IONQ | Change |
+| --- | --- | --- | --- |
+| Plain book | +$96.4k | +$98.5k | +$2.2k |
+| Idle slot on two-trade days | +$113.4k | +$113.3k | −$0.1k |
+| Three-trade days doubled | +$147.0k | +$156.1k | +$9.1k |
+| Both | +$164.1k | +$170.9k | +$6.8k |
+
+On 11 of its 27 trading days IONQ turns a two-trade day into a three-trade day: it takes the money the idle slot would have
+used, and gives the doubling more days (147 → 158). Three days (2026-02-06, 04-02, 11-06) make all of the doubling's gain.
+
+**Status: paper only,** for 15–20 signals (about a year). 30 trades, picked after seeing both periods, are too few; with the
+idle slot alone it adds nothing.
+
+### 23.4 QBTS below $10
+
+| QBTS's rule | Trades | Win rate | $ a trade | Total |
+| --- | --- | --- | --- | --- |
+| Last 6 months, prior close $10+ | 17 | 71% | +$153 | +$2.6k |
+| Last 6 months, under $10 | 4 | 75% | +$251 | +$1.0k |
+| 2023–26, under $10 | 35 | 51% | +$47 | +$1.7k |
+
+It still made money, but on four trades. Allowing QBTS from $5 leaves the book at +$96.3k with a −12.4% drawdown. **The $10 limit
+stays;** follow QBTS's $5–10 signals on paper (the price limit is one number for all tickers, so that needs a small change).
+
+### 23.5 Overnight, intraday, and catching the intraday moves
+
+Sums of daily log returns, before costs, every session (2026 to 12-23; compounded: overnight +9%, intraday −36%, total −30%):
+
+| | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Overnight | +125% | +9% | +40% | +55% | +43% | +8% |
+| Intraday | −82% | −167% | +87% | +67% | −35% | −45% |
+
+- **2026's fall was all intraday,** but not one-way: 45% of days up, 3.9% average open → close move, months from +55% (May) to
+  −39% (July). After costs, buying every open lost $5.1k and holding every night lost $1.7k.
+- **By the clock:** 09:30–10:00 moves 2.5% on average, every later half hour under 1.4%. 12:30–13:30 was the weakest (−33%), less
+  than the ≈ 37% it costs to short it every day. One half hour does not predict the next (correlations −0.18 to +0.11).
+- **A grid of 20,700 rules** (8 entry times, follow / fade, move size, QQQ, gap, MA stage, volume; 10 exits) finds nothing that
+  carries: the top 20 of 2026 H1 fell from +$100 to +$1 a trade in H2; the top 20 of 2026 made −$31 before. The best t in 2026
+  (3.62) is what random day signs give (median 3.69).
+- **The most steady one:** at 10:00 IONQ is over 0.25 ADR from its open and QQQ is on the other side of its own open → follow IONQ
+  for two hours, no stop. 66 rules of the grid were this steady (both halves of 2026, 4+ of 5 earlier years); random day signs
+  give 56, and one as good as the best in 48% of runs.
+- Its neighbours mostly hold (entry 09:45–10:15, size 0–0.35 ADR, 90–180 minutes), but held to the close it lost $0.7k in 2026, and
+  from 10:30 it made nothing before 2026.
+
+### 23.6 The two paper rules side by side
+
+| | A. Buy after a big down day (23.2) | B. Follow IONQ against QQQ (23.5) |
+| --- | --- | --- |
+| Entry | 09:35, prior open → close below −0.8 ADR, MA-down | 10:00, moved over 0.25 ADR, QQQ the other way, both sides |
+| Exit | 0.3 ADR stop, else the close | 12:00, no stop |
+| 2026 | 16 trades, +$2.5k | 37 trades, +$2.7k |
+| 2021–25 | 14 trades, +$4.9k | 90 trades, +$6.0k |
+| $ a trade, win rate | +$246, 50% | +$68, 57% |
+| Average win / loss | +$763 / −$270 | +$277 / −$214 |
+| Worst trade, max drawdown | −$479, −$1.5k | −$744, −$1.7k |
+| Best 3 trades' share of the profit | 72% | 29% |
+| Years positive | 4 of the 4 it traded | 6 of 6 |
+| The book's 11 other tickers, 2026 | +$106 a trade (101) | −$3 (433) |
+| The same, before 2026 | −$5 (204) | −$7 (1,277) |
+
+They shared 3 days. A is the better lead: more a trade, and in 2026 it also paid on QBTS, RGTI, ASTS, ALAB and CRWV, though not on
+the others or before 2026, so it may belong to this year's market. B builds a sample faster. The luck test was run on B only.
+**Both are paper only;** neither is in the book or its config. Buying IONQ on A's days is rare (16 in 2026), so judge each after
+15–20 signals. B's book effect was not tested, and the engine has no rule type or timed exit for it yet.
+
 ## 24. The book against the wave and win-rate engines on deployed capital (2026-12-25)
 
 Three backtests on one measure: 2020-01-02 to 2026-12-24 (the book to 12-18), fixed size, not compounded. **Return on
@@ -1724,6 +1845,7 @@ Unusually bad, but inside the rule's past range, so not proof that it broke:
 
 - **Pause BE** when its last 30 buys average below −$12 (the 5% level of section 12.6's method for the buys alone; now +$75) or the drawdown passes
   2× −$1,874. This replaces −$94, which was for both sides. BE now buys about 20 times a year, so 30 trades take over a year.
+- **IONQ's study file** `ionq_book.json` keeps BE both ways, so section 23 can be rerun as written.
 - **Shorts:** `be_check.py` keeps counting them on past bars. No engine logs them: a config takes one gap rule per ticker.
 - **The mock engine reads its own config,** changed to buys only on 2026-12-26, before its first session. When `hgtp-additions` is merged, its copy of
   the config, `hgtp_report.py`'s limits for BE (made for both sides) and the tests that expect them need the same change.
