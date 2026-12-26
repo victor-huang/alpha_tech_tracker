@@ -1619,3 +1619,54 @@ Added money goes in at that bar's close, pays the same cost, leaves with the tra
   (+$6.2k, 13) and 10:00 (+$27.7k, 93).
 - **Doubling the second trade is worse for its risk:** a deeper drawdown than the idle slot and, kept within $30k, less money.
 - The engine can't add to an open trade yet. The rules were chosen on this data, so all of it carries the book's hindsight.
+
+## 24. The book against the wave and win-rate engines on deployed capital (2026-12-25)
+
+Three backtests on one measure: 2020-01-02 to 2026-12-24 (the book to 12-18), fixed size, not compounded. **Return on
+deployed** = P&L ÷ the most money open at once on a trading day, averaged over the days with trades. Book = the frozen
+live-settings ledger (`backtest_result/hgtp_baseline/live_signals.csv`, 1,503 trades, $10k a trade, 3 slots). Wave = the
+monthly plan's intraday trades, no overnight holds. Win-rate = the engine's current setup.
+
+### 24.1 All three at 8 bps a round trip
+
+| Year | Win-rate | Wave intraday | Book |
+| --- | --- | --- | --- |
+| 2020 | −44.8% | −29.4% | +32.3% |
+| 2021 | −11.1% | +5.0% | +72.3% |
+| 2022 | −19.3% | +14.3% | +62.1% |
+| 2023 | +11.8% | +30.1% | +26.6% |
+| 2024 | +7.9% | +4.1% | +117.5% |
+| 2025 | +19.2% | +7.9% | +179.4% |
+| 2026 | +31.9% | +74.1% | +156.4% |
+| **Average a year** | **−0.5%** | **+17.3%** | **+97.1%** |
+| Average of 2020–23 | −15.9% | +5.0% | +48.3% |
+| Worst drop, % of deployed | −95% | −50% | −18% |
+| Trades | 5,098 | 7,356 | 1,503 |
+| Profit per dollar traded, before costs | 8 bps | 14 bps | 78 bps |
+
+### 24.2 Average a year on deployed, by cost
+
+| Round-trip cost | Win-rate | Wave intraday | Book |
+| --- | --- | --- | --- |
+| 5 bps | +8.3% | +25.6% | +101.2% |
+| 8 bps | −0.5% | +17.3% | +97.1% |
+| 10 bps | −6.4% | +11.7% | +94.3% |
+| 15 bps (the book's own assumption) | not run | −2.2% | +87.4% |
+
+The book at 15 bps: +$95.0k, $15,523 deployed on an average trading day, 965 days with trades. Win-rate was replayed at each
+cost; for the other two the cost was changed on the same trades.
+
+### 24.3 Reading it
+
+- **Costs hardly matter to the book,** which makes few trades with a lot of profit in each. They decide the other two.
+- **Its lead is flattered by hindsight, so don't expect +97% a year.** Tickers and rules were picked on data that includes
+  2025–26, while wave re-picks its tickers each month from past data. QBTS, RGTI, ALAB, SNDK and CRWV have no trades in
+  2020–23 and made 236 of 2026's 438 trades and $25.3k of its $29.8k (at 15 bps).
+- **2020–23 is the more careful guide:** still ahead of the other two, but the hindsight applies there too.
+- **Not proven live:** the first mock session is 2026-12-28. Telling the edge from luck takes about 580 trades, so the mock
+  run checks that the engine works, not that it makes money.
+- **Order of priority:** book, wave, win-rate.
+
+Details: wave in [`wave_risk_reward_strategy_ticker_params_tunning.md`](wave_risk_reward_strategy_ticker_params_tunning.md),
+Finding 53; win-rate in [`WIN_RATE_SELECTOR_BACKTEST.md`](../ticker_selection/WIN_RATE_SELECTOR_BACKTEST.md), section "Costs,
+the current stop, and return on deployed capital". One-off scripts, not in the repo.

@@ -5,6 +5,11 @@
 > for the 2019–2026 OR-direction + trailing-win-rate stock study (marginal after costs;
 > the QQQ prior-close regime gate on longs is the finding most likely to transfer here).
 >
+> **The three intraday engines compared (2026-12-25),** average a year on deployed capital, 2020–2026, 8 bps a round trip:
+> high-growth patterns +97% (flattered by hindsight; 2020–23 +48%), wave intraday +17% (2020–25 only +6%), win-rate −0.5%.
+> The win-rate selector's June returns had no costs and no stop.
+> [`ten_ticker_intraday_rules_dec_2026.md`](research/findings/ten_ticker_intraday_rules_dec_2026.md), section 24.
+>
 > See [`research/findings/WAVE_RISK_REWARD_FINDINGS.md`](research/findings/WAVE_RISK_REWARD_FINDINGS.md)
 > for the wave-count / consolidation-box signal study behind `analysis_scripts/wave_risk_reward.py`
 > (no reliable edge yet; box breakouts don't predict direction, wide-box fades are
