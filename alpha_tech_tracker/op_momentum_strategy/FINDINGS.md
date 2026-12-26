@@ -67,6 +67,12 @@
 > Leverage (section 21): 3× (whole account a trade, intraday only) $10k → $64.5M, −36.6% drawdown, worst day −28.6%;
 > 2× −24.1%; not tradable at the compounded sizes.
 >
+> See [`research/findings/adr_leader_orb_day_trading_dec_2026.md`](research/findings/adr_leader_orb_day_trading_dec_2026.md)
+> for the Dec 2026 no-hindsight day-trading search on leaders: top performers / momentum leaders have no intraday edge;
+> the edge is the stock's daily range. Monthly top-15 by ADR% (point-in-time universe), trade only a narrow first 5-min bar
+> (≤ 0.2 ADR) breaking out on its colour side, stop at the other side, MOC exit: +$79k at $10k a trade 2017–2026 after real
+> quoted-spread costs, 9/10 years positive, 2025 +$9.2k, 2026 +$7.2k; walk-forward 7/8 years positive.
+>
 > See [`research/findings/intra_day_stock_pattern_discovery_dec_2026.md`](research/findings/intra_day_stock_pattern_discovery_dec_2026.md)
 > for the Dec 2026 follow-ups: `ticker_lifecycle.py` phases don't predict win-rate engine P&L (and its top 8 matches the
 > engine's picks only 62%); win-rate ≥ 70%, low-win-rate shorts and open-to-close longs on the 19-ticker pool don't hold
