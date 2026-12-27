@@ -1743,6 +1743,7 @@ Script: `analysis_scripts/ten_ticker_intraday_dec_2026/fourth_slot.py`, output `
 - **Return:** 72% on the slot's $10k in 2026, about 19% a year over 2020–25. Book and slot together +$40,315 = 100.8% on $40k, the book alone 110.3%
   on $30k.
 - **Not independent evidence:** all three rules were found on these years, and SPCX gives $3,206 of 2026 from 32 trades. Without the 5 best days 2026 is +$4,419.
+- **Sizing:** the book's idle-slot and doubling rules don't change and don't count this slot's trade, which stays at $10k (section 22.4 of the ten-ticker doc).
 - **FTNT after 10:30 stays out for now:** −$79 since Jun 23 as a filler, and it lost over 2016–19 (21.6).
 
 ### Paper plan

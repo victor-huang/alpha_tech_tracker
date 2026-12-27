@@ -117,6 +117,7 @@
 > after 10:30 below its MA20 fits in free slots (+$1,703 in 2026, up every year 2020–26, down over 2016–19): second paper rule.
 > One extra slot shared by SPCX, FTNT and MPC (section 22): +$7,221 on 105 trades in 2026, +$11,152 over 2020–25 (FTNT and MPC), up every year, book drawdown
 > no deeper in 2026; paper as one unit, decide after Feb 9 2027.
+> Idle slot and doubling with that fourth slot (ten-ticker doc, 22.4): 15 plans, none improves the return for the risk; the rules stay on the book's own trades.
 >
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),

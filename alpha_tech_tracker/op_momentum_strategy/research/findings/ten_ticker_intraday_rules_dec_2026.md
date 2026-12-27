@@ -1632,6 +1632,47 @@ Added money goes in at that bar's close, pays the same cost, leaves with the tra
 - **Doubling the second trade is worse for its risk:** a deeper drawdown than the idle slot and, kept within $30k, less money.
 - The engine can't add to an open trade yet. The rules were chosen on this data, so all of it carries the book's hindsight.
 
+### 22.4 With a fourth slot (2026-12-26): the rules stay as they are
+
+Asked: how do the idle slot and the doubling change with the fourth slot shared by SPCX, FTNT and MPC (section 22 of
+[intra_day_stock_pattern_discovery_dec_2026.md](intra_day_stock_pattern_discovery_dec_2026.md)), and is there a better use of the free slot and the backup
+cash? `sizing_four_slots.py`, 15 plans, to 2026-12-24, BE buys only, output `logs/stock_pattern_20261212/sizing_four_slots_out.txt`.
+
+**Decision: don't change the idle-slot and doubling rules.** They count and add to the book's own trades only; the fourth slot's trade stays at $10k. No plan
+improves the return for the risk: they move profit, drawdown and cash together.
+
+| Plan | Peak cash | 2026 | Drawdown | Sharpe* | 2020–25 | Drawdown | Sharpe* |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Book, nothing added | $30k | +$33,094 | −$1,977 | 4.42 | +$65,509 | −$3,513 | 1.77 |
+| Book, idle + doubling | $60k | +$57,137 | −$3,103 | 4.69 | +$107,560 | −$4,375 | 1.80 |
+| 4 slots, nothing added | $40k | +$40,314 | −$1,692 | 4.97 | +$76,661 | −$3,829 | 1.83 |
+| **4 slots, idle + doubling on the book's trades (kept)** | $70k | +$64,358 | −$2,941 | 5.07 | +$118,711 | −$4,667 | 1.84 |
+| All trades count: 2 = idle $20k split, 3+ = doubled | $80k | +$71,093 | −$3,932 | 4.94 | +$144,252 | −$5,265 | 1.88 |
+| Book's trades doubled on days with two or more | $70k | +$68,945 | −$3,932 | 5.04 | +$128,654 | −$4,667 | 1.86 |
+| 2.5× on two-trade days, 2× on three | $70k | +$73,532 | −$4,924 | 4.96 | +$138,597 | −$5,258 | 1.86 |
+| 3× on three-trade days | $100k | +$83,815 | −$3,759 | 4.92 | +$150,818 | −$6,390 | 1.76 |
+| Every trade doubled | $80k | +$80,628 | −$3,385 | 4.97 | +$153,322 | −$7,658 | 1.83 |
+
+\*Over all days, so lower than in 22.2.
+
+What $10k added earned, by where it went:
+
+| Added to | 2020–25 | 2026 |
+| --- | --- | --- |
+| Book trades, three book trades that day (slot empty / used) | +$114 / +$214 | +$60 / +$130 |
+| Book trades, two book trades that day (slot empty / used) | +$81 / +$47 | +$39 / +$91 |
+| The slot's trade, two book trades that day | +$19 | −$9 |
+| One book trade and the slot's trade (book / slot) | +$13 / +$21 | +$28 / +$5 |
+
+- **More signals mean more profit a trade but also more risk:** money added on days with two or three book trades earns more than a usual trade, yet the Sharpe
+  does not move, so the count of signals is a reason to size up, not an edge of its own.
+- **The fourth slot's trade is not a signal for the others** and should not count: counting it adds money on the weak one-plus-one days.
+- Adding only to trades that are ahead: no consistent difference.
+- With $70k of own cash, $17.5k a slot and no additions comes to about the same (+$70.5k in 2026, drawdown about −$3.0k; 2020–25 about −$6.7k). Additions
+  only make sense if the backup is margin or cash used elsewhere.
+- If the rules are ever changed, the candidate is doubling the book's trades on days with two or more. The 15 plans were compared on the years the rules
+  were found on, and the engine still can't add to an open trade.
+
 ## 23. IONQ: in place of QBTS, and rules of its own (`ionq_rules.py`, `intraday_capture.py`, `against_qqq.py`)
 
 Asked because QBTS has closed under $10 since mid-November 2026, where the book skips it. Planned live settings of section 22,
