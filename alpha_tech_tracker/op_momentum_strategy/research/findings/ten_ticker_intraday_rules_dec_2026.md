@@ -1929,4 +1929,6 @@ doubling rules (22.4) don't change. The study, by year and by plan: section 23 o
 | **13 rules with DELL; SPCX > CRWD > FTNT > MPC** | **+$126,565** | **+$78,573** | −$3,084 | −$2,598 |
 
 - **A bet on 2026:** DELL's gap buy made +$125 a trade in 2026 and +$4 over 2020–25. More profit comes with more money in the market, not a better return for the risk.
+- **The mock engine keeps doubling only the trades that opened with the third one** (+$71,490 in 2026, worst day −$2,119); the table above doubles all three. At about equal risk
+  the two make the same: section 23.5 of that doc.
 - Config: `monitor_configs/2026-12-28_hgtp.json` on the branch `hgtp-additions`. The studies above keep the 12-rule book of `2026-12-22_hgtp.json`.

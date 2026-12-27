@@ -1834,9 +1834,31 @@ The rules of 22.4 of the ten-ticker doc, unchanged: they count and add to the tr
 - More profit mainly because more money is used: three-trade days 70 → 100 in 2026. The return for the risk doesn't improve.
 - $10k added on three-trade days earned +$113 without DELL and +$86 (the others) / +$74 (DELL's trade) with it; idle money on DELL days earned about nothing.
 - **Worst day, Nov 19:** DELL, SNDK and CRWV lost together, doubled. DELL trades the same gap mornings as the 10:00 rules.
-- **The mock engine doubles less than this table:** only the trades that opened with the third one, not all three (`third_trade`, plan section "Adding to open positions").
+- **The mock engine doubles less than this table:** only the trades that opened with the third one, not all three (`third_trade`, plan section "Adding to open positions"). 23.5 compares the two.
 
-### 23.5 Where it runs
+### 23.5 Which doubling method: all three trades, or only those just opened
+
+`doubling_method.py`, on the chosen book. The study adds $10k to all three trades when the third fires. The mock engine adds only to the trades that opened together with the
+third one, and nothing after 10:00. **Decision (2026-12-26): the mock keeps its method.** No method clearly makes more at the same risk.
+
+| On three-trade days | 2026 | 2020–25 | Drawdown 2026 | Worst day 2026 | Worst 5% of days 2026 | Sharpe 2026 | Peak cash |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| No doubling (idle money only) | +$50,249 | +$85,589 | −$1,706 | −$1,672 | −$941 | 5.11 | $40k |
+| All three, $10k each (the study) | +$78,573 | +$126,565 | −$3,084 | −$2,598 | −$1,511 | 5.02 | $70k |
+| All three, $7.5k each | +$71,492 | +$116,321 | −$2,707 | −$2,270 | −$1,344 | 5.07 | $62k |
+| **Just opened, until 10:00 (the mock)** | **+$71,490** | **+$111,121** | −$2,928 | −$2,119 | −$1,380 | 4.89 | $70k |
+| Just opened, also at 10:30 | +$74,871 | +$112,071 | −$2,928 | −$2,119 | −$1,380 | 5.05 | $70k |
+| Only those open before | +$53,951 | +$100,083 | −$2,687 | −$1,767 | −$1,130 | 4.82 | $60k |
+
+- **All three at $10k makes the most because it puts in more money:** +$7,082 over the mock's method in 2026 (5–95%: +$1,177 to +$12,935) and +$15,444 in 2020–25, with a worst
+  day about $480 worse.
+- **At about equal risk they tie:** all three at $7.5k makes the same in 2026. Its lead in 2020–25 comes from 2020–22; in 2023–25 it is slightly behind.
+- **Each extra $10k earned more in the trades just opened:** +$130 in 2026, against +$95 over all three and +$31 in the trades already open.
+- **Adding at 10:30 too** is the only version ahead of the mock's at practically the same risk, but +$3,381 of it is 2026, on 15 days, and it was picked from ten versions on the
+  same data. Worth following before changing anything.
+- Sharpe is about 5 for all of them, no doubling included: doubling adds size, not edge.
+
+### 23.6 Where it runs
 
 - **Engine** (branch `hgtp-additions`): two rule types, `gap_first_bar_up_long` and `prior_strong_close_short`, an `exit` time per rule, and the book
   `monitor_configs/2026-12-28_hgtp.json`. Its replay takes the same trades as `dell_crwd_swap.py`. DELL has to be added to the bar broadcaster's tickers.
@@ -1881,7 +1903,9 @@ The rules of 22.4 of the ten-ticker doc, unchanged: they count and add to the tr
 - [x] One shared 4th slot for FTNT, MPC and SPCX: better than any alone (section 22).
 - [ ] Paper-trade that slot as one unit and decide after SPCX's Feb 9 2027 report (section 22).
 - [x] DELL in the book: takes CRWD's place, CRWD goes to the fourth slot (section 23).
-- [ ] Put the new book on the mock engine: `hgtp-additions` pushed, its config on the node, DELL in the broadcaster's tickers (section 23.5).
-- [ ] Review DELL's gap buy with the fourth slot after Feb 9 2027; out of the 3 slots first if it isn't making money (section 23.5).
+- [ ] Put the new book on the mock engine: `hgtp-additions` pushed, its config on the node, DELL in the broadcaster's tickers (section 23.6).
+- [ ] Review DELL's gap buy with the fourth slot after Feb 9 2027; out of the 3 slots first if it isn't making money (section 23.6).
+- [x] Doubling all three trades or only those just opened: about even at equal risk, the mock keeps the second (section 23.5).
+- [ ] Compare adding at 10:30 too with the mock's method on its three-trade days, before any change (section 23.5).
 - [ ] Rerun VLO at 5–10 bps, including the gap down buy to 14:00 (section 20.5).
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).

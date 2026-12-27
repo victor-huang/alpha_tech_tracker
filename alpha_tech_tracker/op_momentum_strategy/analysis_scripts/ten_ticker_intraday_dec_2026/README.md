@@ -107,5 +107,6 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `dell_swap.py [--rules gap short]` | DELL in the 3 slots in place of each of the 11 tickers, and of two. |
 | `dell_crwd_swap.py` | DELL for CRWD, with CRWD at each place in the fourth slot, against the other plans. |
 | `dell_sizing.py` | The same plans with the idle-slot and doubling rules; what added money earns on days with and without DELL (section 23.4). |
+| `doubling_method.py [--end DATE]` | Three-trade days: money added to all three trades, only to those just opened (the mock engine), or to those open before, at several sizes (section 23.5). |
 | `be_check.py [--end DATE]` | BE's gap fade by side, year and month, its last trades against earlier runs, pause limits per side, and the book with BE both ways, buying only, shorting only or left out (section 25). Counts BE's shorts although the config only buys. Run from the repo root. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |
