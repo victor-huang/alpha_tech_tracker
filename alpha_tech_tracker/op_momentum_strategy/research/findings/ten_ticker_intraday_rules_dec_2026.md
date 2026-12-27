@@ -9,6 +9,7 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
 
 ## Summary
 
+- **Read first (2026-12-26): most of the book's profit is hindsight** (section 28). The same process run blind on 2025 data made about $4 a trade in 2026.
 - **No ticker's own 2026 patterns have carried to its earlier years** (QBTS, RGTI, ASTS). The top 3 picked on each
   ticker's 2026 by a procedure fixed in advance lost in most earlier years, and the yearly walk-forward of that procedure
   lost or broke even on every ticker. Switching between patterns did worse still on QBTS.
@@ -1977,3 +1978,13 @@ Wave = the monthly plan with overnight holds and the gated 2× drive long (Findi
 - **Costs differ:** wave pays 5 bps a round trip, the book mostly more. The drawdowns differ too: wave's is the largest within a year, the book's over the whole period.
 - The +0.10 daily correlation with wave (section 20) is from the book before DELL and the fourth slot; not rerun.
 - **Suggested, not decided:** run both, and start live money at a flat $10k a trade ($40k), with doubling only after live three-trade days have made money. The mock keeps doubling.
+
+## 28. How much of this is hindsight? (2026-12-26)
+
+**Most of it, as far as past data can tell.** The full study: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md).
+
+- With six months of 2026 and the earlier years the search finds 6 of the 13 rules, and the rules it would have picked lost $18 a trade afterwards.
+- Tickers and rules chosen blind on 2025-12-31 made +$571 in 2026 on five tickers, +$4,678 on 20.
+- After an allowance for luck the 13 rules keep about $5 of their $60 a trade. ALAB's two rules, SNDK and QBTS hold up best; CRWV and ASTS fail.
+- **No live money on the strength of these backtests.** This replaces the suggestion of section 27.3 to start live at a flat $10k a trade: first the frozen rules have to earn
+  money in the mock and paper runs.

@@ -109,5 +109,13 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `dell_sizing.py` | The same plans with the idle-slot and doubling rules; what added money earns on days with and without DELL (section 23.4). |
 | `doubling_method.py [--end DATE]` | Three-trade days: money added to all three trades, only to those just opened (the mock engine), or to those open before, at several sizes (section 23.5). |
 | `book_by_year.py [--end DATE]` | The current book by year: P&L, average deployed capital and the return on it, with the mock's doubling, the idle split only, and flat $10k (section 27 of the rules doc). |
+| `rule_pool.py` | The search space: about 5,600 rules a ticker with their % a trade by day; the book's 13 are in it. Used by the scripts below, all for `research/findings/rule_selection_hindsight_dec_2026.md`. |
+| `rule_hindsight.py` | Would the 13 rules be found with 0, 1, 3, 6 or 12 months of 2026, what the search's picks made afterwards, a stability score per rule (section 2). |
+| `blind_pick.py`, `intraday_share.py` | Tickers as of 2025-12-31: top 20% of the Nasdaq-100 with five drawn, and the open-to-close share of the 2025 gain. Need the `ALPACA_*` keys; run before the next one. |
+| `blind_2025.py [--bps 7] [--intraday .6]` | Rules chosen on data to 2025-12-31, traded through 2026 (section 3). |
+| `rule_decay.py` | Luck or decay: rules chosen on every other day; warning signs (section 4). |
+| `half_days.py` | The 13 rules on random halves of the days (section 5). |
+| `rule_turns.py [TICKER]`, `rule_turns_chart.py [TICKER]` | A ticker's whole rule universe month by month, 2025–26, and its chart (section 6). |
+| `chart_regime.py [--show DELL]` | Daily and weekly trend as a way to choose rules (section 7). |
 | `be_check.py [--end DATE]` | BE's gap fade by side, year and month, its last trades against earlier runs, pause limits per side, and the book with BE both ways, buying only, shorting only or left out (section 25). Counts BE's shorts although the config only buys. Run from the repo root. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |
