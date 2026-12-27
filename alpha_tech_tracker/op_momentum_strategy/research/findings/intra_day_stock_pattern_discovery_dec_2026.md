@@ -10,7 +10,8 @@ Follow-ups 2026-12-19: does the method find patterns on MRNA (before / after its
 open-to-close long on MRNA be improved (section 15).
 Follow-up 2026-12-19: APP's intraday moves, a direction model, the opening range, and QQQ's direction as a lead (section 16).
 Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17); ANT since its 2026-11-19
-listing (section 18). Follow-up 2026-12-26: VLO in 2026 (section 19).
+listing (section 18). Follow-up 2026-12-26: VLO in 2026 (section 19); MPC in 2026 (section 20); FTNT (section 21); a fourth slot shared by SPCX, FTNT and MPC
+(section 22).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -94,6 +95,14 @@ short availability before sizing.
   No live money until it has been through a consolidation.
 - **VLO: no intraday rule** (section 19). The last three months' rules lost earlier in 2026, switching at the MA20 / MA50 fails, and the best fifth of
   January – June did not last. Not in the book; a small gap down, buy 09:35, is the only one to watch on paper.
+- **SPCX, FTNT and MPC share one extra slot, on paper** (section 22): +$7,221 in 2026 on $10k, up every year 2020–26, book drawdown no deeper; better than
+  giving that slot to the book's own missed signals (+$1,326). Decide after Feb 9 2027.
+- **FTNT: buy a gap down of over 0.25 ADR at 09:35, sell the close, is the default, on paper** (section 21). +$77 a trade in 2026 after 8 bps,
+  +$26 over 2020–25, +$14 over 2016–19. It rides FTNT's intraday drift and does not carry over to other stocks.
+  Sharing the book's three slots costs money (−$183 in 2026); a buy after 10:30 below the MA20 fits in free slots (+$1,703) but lost in 2016–19.
+- **MPC: one dip rule for paper** (section 20). It moves with VLO (correlation 0.89) and picking recent rules fails the same way. Buying a gap down
+  at 09:35 after a close below the MA8 and selling 14:00 made +$49 a trade in 2026 and +$22 over 2020–25 after 5 bps; luck not excluded. Its real
+  cost is about 5–8 bps, not 15.
 
 ## Common settings
 
@@ -1421,7 +1430,7 @@ User's call: ANT has run hard, so no live money until it has consolidated; paper
 
 Asked 2026-12-26: VLO's intraday and overnight gains and range; do the patterns of the last three months hold earlier in 2026; does
 switching rules at the daily MA20 / MA50 work; do the best rules of January – June last. SIP 5-min bars to 2026-12-24, half-days not
-traded, $10k a trade, 15 bps, dividends left out.
+traded, $10k a trade, 15 bps, dividends left out. Its real cost is nearer 6–10 bps (section 20.4); not rerun at that cost.
 
 **Nothing holds: VLO stays out of the book.** One rule to watch on paper: a small gap down, buy 09:35, sell the close.
 
@@ -1489,6 +1498,259 @@ Side = yesterday's close against the average; 14 rules and "no trade" on each si
   trades in 2026; 2020–25 +$912 on 369 trades (+$2 a trade, 2 of 6 years positive), so about breakeven outside 2026's rally.
 - Buying after a strong close on an up day also lasted (+$2,907 / 87) but lost $12,672 over 2020–25: dropped.
 
+## 20. MPC in 2026: moves like VLO, one dip rule for paper
+
+Asked 2026-12-26: the VLO analysis (section 19) on MPC; which rules made money in 2026; what does MPC really cost to trade. SIP 5-min bars to
+2026-12-24, half-days not traded, $10k a trade, dividends left out. Sections 20.2–20.3 use 15 bps, the later ones the measured cost.
+
+**Picking rules by recent results fails, as on VLO. One rule goes to paper, not the book: yesterday closed below its MA8 and today opens lower,
+buy 09:35, sell 14:00.** +$49 a trade in 2026 and +$22 over 2020–25 after 5 bps, but luck can't be ruled out.
+
+| Script (`analysis_scripts/intraday_pattern_dec_2026/`) | What it does | Output (`logs/stock_pattern_20261212/`) |
+| --- | --- | --- |
+| `ticker_character.py`, `ipo_weeks.py`, `ma_switch.py`, `top_fifth_rules.py` | as in section 19 | `<script>_MPC_out.txt`, `ipo_weeks_MPC_5bps_out.txt` |
+| `best_rules_by_cost.py MPC 3\|5\|7` | rules that made money in 2026 and in 2020–25 at each cost, against luck | `best_rules_MPC_<cost>bps_out.txt` |
+| `spread_check.py MPC VLO XOM AAPL` | quoted spread and the spread trades paid | `spread_check_MPC_out.txt` |
+| `gap_down_buy.py 5` | buy every gap down, 09:35–14:00, on 8 tickers | `gap_down_buy_out.txt` |
+
+### 20.1 How MPC moves
+
+| 2026 | MPC | VLO |
+| --- | --- | --- |
+| Total | +125.2% ($162.62 → $366.17) | +124.5% |
+| Open → close, compounded | +69.7% (56% of days up, 10 of 12 months) | +62.0% |
+| Close → open, compounded | +32.7% (58% up) | +38.6% |
+| ADR, year / last 20 sessions | 3.41% / 2.95% | 3.55% / 2.90% |
+
+- **It is VLO's trade:** daily correlation 0.89 in 2026, 0.88 over 2020–25. Holding both is close to one bet.
+- **The whole intraday gain is in the first 30 minutes** (+76.8%; 10:00 to the close −4.0%). Buying the open and selling 10:00 is not tradable:
+  2026 +$4,423 after 5 bps, 2020–25 −$131 (−$15,001 after 15 bps), and the open has the widest spread of the day.
+
+### 20.2 Recent against earlier, and MA20 / MA50 switching: both fail
+
+- The 15 best rules since Sep 25 averaged −$3,029 on the earlier sessions (none positive); the 15 best earlier rules −$905 recently (1 positive).
+  At 5 bps −$1,840 (3 positive) and −$735 (2). MPC began to follow QQQ: correlation −0.08 before, +0.34 since.
+- Re-picked every year over 2021–26: no switch −$4,811, MA50 −$10,207, MA20 −$18,951.
+
+### 20.3 The best fifth of January – June does not last
+
+- 29% of those 954 rules stayed in the best fifth in July – December (luck 23%, 14–35%): +$17 a trade, then −$12 (all rules −$15).
+- At 5 bps they averaged −$2 a trade after June (all rules −$5): the lower cost lifts every rule, not the picking.
+
+### 20.4 What MPC costs to trade
+
+Median of up to 14 random days, July – December 2026, first 20 seconds after each time.
+
+| | Quoted 09:35 | Paid 09:35 | Quoted 14:00 | Paid 14:00 |
+| --- | --- | --- | --- | --- |
+| MPC | 31 bps ($1.25) | 7–12 bps | 10 bps ($0.35) | 3–4 bps |
+| VLO | 30 bps ($1.01) | 10–15 bps | 9 bps ($0.31) | 3–5 bps |
+| XOM | 7.5 bps | 2–3 bps | 1.9 bps | 0.6–0.9 bps |
+| AAPL | 2.4 bps | 1–2 bps | 1.0 bps | 0.3–0.6 bps |
+
+- **Round trip 09:35 → 14:00 on MPC: about 5–8 bps** (half of each spread), about 21 bps if both orders cross the full quote. So 15 bps was too
+  strict and 1–5 bps slightly low; use limit orders near the middle. "Paid" = 2 × |trade − mid|, median to size-weighted; small sample.
+- Section 19 used 15 bps for VLO, whose cost is about the same as MPC's. It has not been rerun.
+
+### 20.5 Rules that made money
+
+- After 5 bps 1,641 of 4,770 rules (34%) made money in 2026; random day directions give 35%, and a best rule at least as good as the real one
+  ($4,530) in 63% of draws. 361 also made money over 2020–25.
+- The ones that make sense together buy a gap down at 09:35 and sell 14:00 (after 5 bps):
+
+| Buy the gap down when | 2026 | Won | Since Sep 25 | 2020–25 | Years up | $ a trade, all years, 3 / 5 / 7 bps |
+| --- | --- | --- | --- | --- | --- | --- |
+| Always | +$3,308 / 103 | 61% | −$172 | +$6,097 / 674 | 4/6 | +$14 / +$12 / +$10 |
+| Yesterday's body was over half its ADR | +$2,562 / 40 | 72% | −$166 | +$4,536 / 253 | 4/6 | +$26 / +$24 / +$22 |
+| The gap is over 0.25 ADR | +$2,307 / 47 | 70% | −$9 | +$6,015 / 290 | 3/6 | +$27 / +$25 / +$23 |
+| **Yesterday closed below its MA8** | +$2,126 / 43 | 70% | +$211 | +$6,401 / 296 (57% won) | 4/6 | +$27 / +$25 / +$23 |
+
+- They share trades: don't add them up.
+- **Below MA8 by year, 5 bps:** 2020 +$3,206, 2021 −$485, 2022 −$1,464, 2023 +$1,922, 2024 +$747, 2025 +$2,476, 2026 +$2,126. Half of the 2020–25
+  gain is 2020.
+- **Luck not excluded:** over 2020–26 random directions give a best rule as strong as the real best in about 1 of 4 to 1 of 3 draws, and
+  the rule was picked after seeing all the years.
+- **Other tickers, every gap down, 5 bps:** the refiners agree (VLO +$4,963 in 2026 and +$3,382 over 2020–25, PSX +$2,841 and +$1,997); XOM, CVX,
+  COP, SLB and QQQ lost over 2020–25. MPC and VLO are one bet, so the refiners are weak confirmation.
+- VLO's paper rule (gap down of at most 0.25 ADR, 09:35 to the close) made +$639 on MPC in 2026 but lost in every year 2020–24 (15 bps).
+
+### 20.6 Decision (2026-12-26): paper only
+
+- **Signal:** yesterday's close below the average of the last 8 closes (yesterday's included), and today's open below yesterday's close.
+- **Trade:** buy $10k at 09:35 with a limit near the middle of the quote, sell 14:00. No stop or target was tested. Buys only, about 4 trades a month.
+- Log the fills against the 09:35 and 14:00 bar closes: the cost decides whether it is worth a slot. Not in the ten-ticker book.
+
+### 20.7 In the ten-ticker book: a fourth slot or nothing
+
+Added to the 12-rule book (BE buys only, 3 slots, $10k a trade, not compounded; MPC pays 7 bps). A 09:35 trade takes its slot before the 10:00
+rules, whatever its rank. `analysis_scripts/ten_ticker_intraday_dec_2026/add_ticker_book.py MPC --cost 7`, output `add_MPC_book_out.txt`.
+
+| | 2026 | Change | 2020–25 | Change |
+| --- | --- | --- | --- | --- |
+| Book | +$33,094 | | +$65,509 | |
+| MPC shares the 3 slots | +$33,777 | +$683 (H2 +$119) | +$66,683 | +$1,173 |
+| MPC on a 4th slot | +$35,134 | +$2,040 | +$71,044 | +$5,535 |
+
+- In 2026 it pushed out 13 trades worth +$1,906 (CRWV, QBTS, MRNA, SNDK, APP); it earns $47 a trade, the book $79.
+- It moves on its own (daily correlation +0.06 in 2026, +0.13 over 2020–25). The gain from sharing is below zero in 33% of resamples.
+
+## 21. FTNT: buy the gap down, sell the close
+
+Asked 2026-12-26: FTNT's intraday move in 2026, and rules that capture most of it and are stable in earlier years. SIP 5-min bars to
+2026-12-24, half-days not traded, $10k a trade, not compounded.
+
+**Default (2026-12-26, paper): FTNT opens more than 0.25 ADR below yesterday's close: buy 09:35, sell the close.** ADR = mean high − low of the last
+20 sessions. No other condition, no stop or target, buys only. After 8 bps +$3,549 on 46 trades in 2026 (+$77 a trade, 39% of the open-to-close
+gain), +$26 a trade over 2020–25, +$14 over 2016–19, up in 8 of 11 years. The first version took any gap down (21.2); the cutoff is in 21.7.
+
+| Script (`analysis_scripts/intraday_pattern_dec_2026/`) | What it does | Output (`logs/stock_pattern_20261212/`) |
+| --- | --- | --- |
+| `ticker_character.py`, `ma_switch.py` | as in section 19 | `<script>_FTNT_out.txt` |
+| `best_rules_by_cost.py FTNT 3\|5\|8` | 4,732 rules in 2026 and 2020–25, against luck | `best_rules_FTNT_<cost>bps_out.txt` |
+| `drift_rules.py FTNT [--cost] --others ...` | the buy rules by year, share captured, random days, 16 other tickers | `drift_rules_FTNT_out.txt` (8 bps) |
+| `drift_rules_2016.py FTNT PANW CSCO [--cost]` | the same rules on 2016-01 – 2019-09, not used to find them | `drift_rules_2016_out.txt` (8 bps) |
+| `gap_size.py FTNT` | the gap down buy by smallest gap traded | `gap_size_FTNT_out.txt` |
+| `spread_check.py FTNT CRWD [--times] [--start] [--end]` | trading cost | `spread_check_FTNT_out.txt`, `spread_check_FTNT_2022_26_out.txt`, `spread_check_FTNT_close_out.txt` |
+
+### 21.1 How FTNT moved in 2026
+
+- Total +154.7%: open → close +134.6% (57% of days up, t 2.2; May alone +48.4%), overnight +8.6%. ADR 3.97%, last 20 sessions 5.2%.
+- **Cost:** 5–8 bps a round trip in the second half of 2026 (trades at 09:35 paid a 9–15 bps spread, at the close about 1), 2–3 bps from mid 2022 to
+  mid 2026; 14 days each. 2016–21 not measured. Plan with 8 bps.
+
+### 21.2 The buy rules, 09:35 to the close
+
+$ a trade; 2026 after 8 bps, earlier years after 3 bps.
+
+| Buy when | 2026 | Share of the 2026 open → close gain | 2020–25 | 2016–19 | Years up |
+| --- | --- | --- | --- | --- | --- |
+| Every day | +$5,638 / 245 (+$23) | 62% | +$10 | −$1 | 8/11 |
+| First 5-min bar up | +$5,300 / 127 (+$42) | 58% | +$16 | +$1 | 9/11 |
+| Open below yesterday's close (first default) | +$4,398 / 128 (+$34) | 48% | +$19 | +$7 | 10/11 |
+| Both conditions | +$4,231 / 74 (+$57) | 46% | +$30 | +$1 | 9/11 |
+
+The gap down rule by cost, the same in every year:
+
+| Cost | 2026 | 2020–25 (648 trades) | 2016–19 (427) | Years up |
+| --- | --- | --- | --- | --- |
+| 3 bps | +$5,038 (+$39) | +$12,102 (+$19) | +$3,013 (+$7) | 10/11 (2018 down) |
+| 8 bps | +$4,398 (+$34) | +$8,862 (+$14) | +$878 (+$2) | 8/11 (2017, 2018, 2022 down) |
+
+- **Gap size** (5 bps): over 0.25 ADR +$80 a trade in 2026 (46) and +$27 over 2020–25 (259, 6 of 6 years); smaller gaps +$13 (82) and +$10 (390).
+  On 2016-01 – 2019-09 (8 bps) gaps over 0.25 ADR made +$14 a trade (+$1,732 / 128, 2017 −$1,001), smaller ones −$8: the larger gaps are the
+  only version with a real profit there.
+
+### 21.3 How much to trust it
+
+These checks were made on the first version, any gap down; 21.7 has the default's own numbers. The default was not checked on other tickers.
+
+- **Better than luck so far:** the best rule's t over 2020–26 is matched in about 8% of random draws (MPC about 1 in 4 to 1 in 3).
+- **Weaker on unseen years:** 2016-01 – 2019-09 gave +$6 a trade at 3 bps, +$1 at 8 bps. Expect $7–20 a trade, not $34.
+- **Mostly FTNT's own drift:** as many random days did as well in 22% of draws in 2026 and 7% over 2020–25. If the drift stops, so does the rule.
+- **Not a general rule:** about zero on average on 15 other stocks and QQQ.
+- **Slower lately, and a few days carry it:** +$276 on 31 trades since Sep 25; 2026 without its 5 best days +$1,872.
+- Worst fall since late 2019 −$3,355, in 2026 −$1,354 (8 bps).
+- Picking rules by January – June or by the last months, and switching at the MA20 / MA50, fail as on VLO and MPC.
+
+### 21.4 Decision (2026-12-26): default rule, on paper
+
+- Trades about 45 times a year. Not in the ten-ticker book and not in the live config; sharing the book's three slots costs money (21.5).
+- Log for each trade: the 09:35 fill against the bar close, the gap in ADR, and whether the first bar was up. Track the 10:35 rule of 21.6 next to it.
+
+### 21.5 In the ten-ticker book: not in the three slots
+
+Same setup as 20.7, FTNT at 8 bps. `add_ticker_book.py FTNT` (`-biggap`, `-firstup`, `-1030`), outputs `add_FTNT*_book_out.txt`.
+
+| FTNT version | 2026, sharing 3 slots | 2026, 4th slot | 2020–25, sharing | 2020–25, 4th slot | $ a trade, 2026 |
+| --- | --- | --- | --- | --- | --- |
+| Any gap down | −$482 | +$4,398 | +$5,403 | +$8,862 | +$34 |
+| **Default, gap over 0.25 ADR** | −$183 | +$3,549 | +$3,034 | +$6,768 | +$77 |
+| First bar up too | −$921 | +$4,231 | +$6,076 | +$8,509 | +$57 |
+| Gap down, bought 10:30 if a slot is free | +$749 | – | +$4,373 | – | +$9 (trades taken) |
+
+- The default pushed out 16 trades in 2026 worth +$3,240 and made +$3,058 on the 43 it took. On its own slot: +$36,643 (+91.6% on $40k), drawdown
+  unchanged at −$1,977.
+- Any gap down pushed out 40 trades in 2026 worth +$4,389 ($110 each: CRWV 12, MRNA 8, SNDK 7, QBTS 6, ASTS 6, RGTI 1) and made +$3,907 on the 125
+  it took. All three slots were already used on 43 of its 128 signal days.
+- With its own slot, any gap down: 2026 becomes +$37,492 (+93.7% on $40k, against +110.3% on $30k), drawdown −$1,977 → −$2,492. Correlation +0.17; on the book's
+  losing days FTNT lost too (−$1,570 / 40).
+
+### 21.6 Buying later, after the book's own entries
+
+Asked: buy a dip instead, to stay out of the 09:35 – 10:30 overlap. `intraday_pattern_dec_2026/dip_buy.py FTNT`: 120 rules, bought 10:35 – 14:30, sold at the
+close, 5 bps; dips below the day's high, the open or yesterday's close, at once or on the turn, by context. Output `dip_buy_FTNT_out.txt`.
+
+**Dips in general fail; one rule fits the book and goes on the paper list:** yesterday's close below the average of the last 20 closes (MA20), and after
+10:30 the price is at least 0.3 ADR below the day's high: buy, sell the close.
+
+| | Trades | Alone | $ a trade | Added to the book, free slots only |
+| --- | --- | --- | --- | --- |
+| 2026 | 70 | +$1,587 | +$23 | +$1,703 (48 fit, none pushed out) |
+| 2020–25 | 524 | +$9,797 | +$19 | +$7,865 (498 fit) |
+| 2016-01 – 2019-09 | 283 | −$1,647 | −$6 | not tested |
+
+- Up in every year 2020–26, in 2 of the 4 before.
+- **Hardly a dip:** it fires on most days below the MA20, usually at 10:35. Asking for 0.5 ADR lost $434 in 2026, 0.75 ADR made $16.
+- The 15 best rules of 2020–25 averaged −$8 a trade in 2026 and −$11 in 2016–19; 7 of 113 rules were positive in all three periods (luck 1%, 0–14%),
+  none with more than +$12 a trade in any of them.
+- Waiting costs part of the move: buying every day in 2026 made +$26 a trade from 09:35, +$14 from 10:35, +$4 from 11:30.
+- Book test: `add_ticker_book.py FTNT-dip --cost 5` (`FTNT-dip-gapdown`: 0.1 ADR below yesterday's close on a gap down, −$395 in 2026).
+
+### 21.7 Why gaps over 0.25 ADR
+
+Buy 09:35, sell the close, after 8 bps:
+
+| Smallest gap | 2016–19 | 2020–25 | 2026 | Years up |
+| --- | --- | --- | --- | --- |
+| Any | +$1 / 409 | +$14 / 648 | +$34 / 128 | 8/11 |
+| 0.10 ADR | +$1 / 272 | +$17 / 467 | +$50 / 92 | 9/11 |
+| 0.15 | +$13 / 225 | +$18 / 391 | +$73 / 73 | 10/11 |
+| 0.20 | +$21 / 178 | +$25 / 313 | +$87 / 61 | 9/11 |
+| **0.25** | +$14 / 132 | +$26 / 262 | +$77 / 46 | 8/11 |
+| 0.30 | +$9 / 107 | +$21 / 224 | +$89 / 35 | 9/11 |
+| 0.35 | +$14 / 78 | +$23 / 182 | +$93 / 30 | 9/11 |
+| 0.50 | +$14 / 50 | +$45 / 105 | +$130 / 16 | 9/11 |
+
+- **Not a lucky number:** every cutoff from 0.15 to 0.5 made money in all three periods. 0.20 did a little better than 0.25; the difference is noise, so
+  the default stays at the cutoff chosen before this check.
+- Smaller gaps are about breakeven: +$10 a trade in 2026 (−$571 in its second half), +$5 over 2020–25, −$8 over 2016-01 – 2019-09.
+- The default by year: 2016 +$1,607, 2017 −$1,001, 2018 +$1,091, 2019 +$180, 2020 −$51, 2021 +$1,715, 2022 +$1,365, 2023 +$1,903, 2024 −$45,
+  2025 +$1,881, 2026 +$3,549. Won 65% in 2026, 59% over 2020–25; since Sep 25 +$1,148 / 12; 2026 without its 5 best days +$1,310.
+- On an idle slot of its own the any-gap version makes more in total (+$4,398 against +$3,549 in 2026).
+
+## 22. One shared fourth slot for SPCX, FTNT and MPC
+
+Asked 2026-12-26. Each of the three paper rules costs or adds little inside the ten-ticker book's three slots (sections 17, 20.7, 21.5) and would leave a slot of
+its own idle most days. Here they share one extra $10k slot, one trade a day, next to the unchanged book (12 rules, BE buys only, not
+compounded). Costs: FTNT 8 bps, MPC 7, FTNT after 10:30 5, SPCX and the book 15. SPCX has trades only since 2026-06-23.
+Script: `analysis_scripts/ten_ticker_intraday_dec_2026/fourth_slot.py`, output `logs/stock_pattern_20261212/fourth_slot_out.txt`.
+
+**It works better than any of them alone: +$7,221 in 2026 with a smaller drawdown for the whole book. Paper trade it as one unit.**
+
+| Fourth slot used by | 2026 | Trades | $ a trade | Days used | 2020–25 | Drawdown 2026, whole book |
+| --- | --- | --- | --- | --- | --- | --- |
+| Nobody | | | | | | −$1,977 |
+| FTNT (gap down over 0.25 ADR) | +$3,549 | 46 | +$77 | 19% | +$6,768 | −$1,977 |
+| FTNT, MPC | +$5,046 | 83 | +$61 | 34% | +$11,152 | −$1,692 |
+| SPCX, FTNT | +$5,861 | 72 | +$81 | 29% | +$6,768 | −$1,977 |
+| **SPCX, FTNT, MPC** | **+$7,221** | 105 | +$69 | 43% | +$11,152 | −$1,692 |
+| … and FTNT after 10:30 when free | +$8,136 | 145 | +$56 | 59% | +$17,638 | −$1,692 |
+| Only the book's own signals that found no slot | +$1,326 | 29 | +$46 | 12% | +$3,567 | −$2,338 |
+
+- **They rarely clash:** more than one of the three signalled on 15 days of 2026. The priority order hardly matters: +$7,160 to +$7,930 in 2026 over all six.
+- **By year:** 2020 +$1,573, 2021 +$1,419, 2022 +$152, 2023 +$3,636, 2024 +$520, 2025 +$3,852, 2026 +$7,221 (9 of 12 months up).
+- **Beside the book:** correlation +0.11 in 2026 (+0.27 over 2020–25); −$27 on the book's losing days, +$2,147 on days it did not trade.
+- **Return:** 72% on the slot's $10k in 2026, about 19% a year over 2020–25. Book and slot together +$40,315 = 100.8% on $40k, the book alone 110.3%
+  on $30k.
+- **Not independent evidence:** all three rules were found on these years, and SPCX gives $3,206 of 2026 from 32 trades. Without the 5 best days 2026 is +$4,419.
+- **FTNT after 10:30 stays out for now:** −$79 since Jun 23 as a filler, and it lost over 2016–19 (21.6).
+
+### Paper plan
+
+- One trade a day at 09:35: SPCX's red day + gap up (sell 12:00), else FTNT's gap down over 0.25 ADR (sell the close), else MPC's gap down below its MA8
+  (sell 14:00). Log every signal, also the ones that lose the slot, and the fills against the bar closes.
+- Decide after SPCX's Feb 9 2027 report: real money only if the slot is profitable by then and the 09:35 fills are close to the assumed costs.
+
 ## Caveats
 
 - Fills at exact 5-min closes. Market orders at 09:35 and stops on SNDK / CRWV / MRNA will slip; the 20 bps rows are the
@@ -1520,4 +1782,9 @@ Side = yesterday's close against the average; 14 rules and "no trade" on each si
 - [ ] Paper-trade ANT's default (buy 09:35, sell the close; section 18) from Dec 28 with its stop limits, outside the ten-ticker book; rerun `ipo_weeks.py` mid January.
 - [ ] Go live with ANT only after a consolidation with positive paper trades (section 18), then on a 4th slot.
 - [ ] Optional: does a daily trend rule (hold VLO above its MA50) keep most of its 2026 gain with a smaller drop (section 19)?
+- [ ] Paper-trade MPC's gap down below the MA8 (09:35–14:00, section 20) and log fills against the bar closes.
+- [ ] Paper-trade FTNT's default (gap down over 0.25 ADR, 09:35 to the close; section 21) and, next to it, the 10:35 buy below the MA20 (21.6).
+- [x] One shared 4th slot for FTNT, MPC and SPCX: better than any alone (section 22).
+- [ ] Paper-trade that slot as one unit and decide after SPCX's Feb 9 2027 report (section 22).
+- [ ] Rerun VLO at 5–10 bps, including the gap down buy to 14:00 (section 20.5).
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).

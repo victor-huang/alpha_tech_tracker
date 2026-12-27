@@ -64,6 +64,13 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `buy_the_session_refine.py TICKER ...` | 18 | fresh SIP bars + QQQ | stdout |
 | `ticker_character.py TICKER [--split] [--end]` (from the repo root) | 19 | the ten-ticker lab's bars + QQQ | stdout |
 | `ma_switch.py TICKER [--split] [--end]` (from the repo root) | 19 | the ten-ticker lab's bars + QQQ, 2019-06 on | stdout |
-| `top_fifth_rules.py TICKER` (from the repo root) | 19 | fresh SIP bars + QQQ, 2019-11 on; the rules of `ipo_weeks.py` | stdout |
+| `top_fifth_rules.py TICKER [COST]` (from the repo root) | 19 | fresh SIP bars + QQQ, 2019-11 on; the rules of `ipo_weeks.py` | stdout |
+| `best_rules_by_cost.py TICKER [COST]` (from the repo root) | 20 | the same; runs `top_fifth_rules.py` first | stdout |
+| `gap_down_buy.py [COST]` (from the repo root) | 20 | the ten-ticker lab's bars, 8 tickers | stdout |
+| `spread_check.py TICKER ... [--times] [--start] [--end]` | 20, 21 | Alpaca SIP quotes and trades | stdout |
+| `drift_rules.py TICKER [--cost] [--others T ...]` (from the repo root) | 21 | the ten-ticker lab's bars, 2019-09 on | stdout |
+| `drift_rules_2016.py TICKER ... [--cost]` | 21 | fresh SIP bars, 2016-01 – 2019-09 | stdout |
+| `dip_buy.py TICKER [--cost]` (from the repo root) | 21 | the lab's bars + fresh SIP bars for 2016-01 – 2019-09 | stdout, `m5_2016_<TICKER>.pkl` |
+| `gap_size.py TICKER [--cost]` (from the repo root) | 21 | as `dip_buy.py` | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

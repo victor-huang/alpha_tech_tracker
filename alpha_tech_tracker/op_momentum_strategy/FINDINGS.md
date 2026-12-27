@@ -109,6 +109,14 @@
 > In the ten-ticker book it would have added +$4.3k in those 20 sessions (hindsight) but takes a slot every day; no live money until ANT has consolidated.
 > VLO (section 19): +124.5% in 2026 (open to close +62%, overnight +39%, ADR 3.55%) but no intraday rule: recent rules lose earlier in the year,
 > switching at the daily MA20 / MA50 does no better than random dates, and the best fifth of January – June rules averaged −$12 a trade after.
+> MPC (section 20): +125.2% in 2026, moves with VLO (correlation 0.89), and picking or switching rules fails the same way. One rule for paper: yesterday closed
+> below its MA8 and today gaps down, buy 09:35, sell 14:00: +$49 a trade in 2026, +$22 over 2020–25 after 5 bps, luck not excluded. Measured cost 5–8 bps, not 15.
+> FTNT (section 21): +154.7% in 2026, almost all of it open to close (+134.6%). Default, on paper: opens over 0.25 ADR below yesterday's close, buy 09:35,
+> sell the close: +$77 a trade in 2026 after 8 bps, +$26 over 2020–25, +$14 over 2016–19, 8 of 11 years up; cutoffs from 0.15 to 0.5 all work; FTNT-only.
+> In the ten-ticker book FTNT and MPC push out better 10:00 trades (FTNT −$183, MPC +$683 in 2026 sharing 3 slots; +$3,549 / +$2,040 on a 4th slot). FTNT bought
+> after 10:30 below its MA20 fits in free slots (+$1,703 in 2026, up every year 2020–26, down over 2016–19): second paper rule.
+> One extra slot shared by SPCX, FTNT and MPC (section 22): +$7,221 on 105 trades in 2026, +$11,152 over 2020–25 (FTNT and MPC), up every year, book drawdown
+> no deeper in 2026; paper as one unit, decide after Feb 9 2027.
 >
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),

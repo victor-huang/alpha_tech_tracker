@@ -1,12 +1,12 @@
 """Do the best fifth of ipo_weeks.py's rules in January - June 2026 stay in the best fifth, and make money, in Q3, Q4 and 2020-25?
-Rules with 15+ trades in each half of 2026; luck = each day's direction made random.  $10k a trade, 15 bps.  Reuses the bars and rules of
-ipo_weeks.py up to its search.  Run from the repo root. usage: top_fifth_rules.py TICKER"""
+Rules with 15+ trades in each half of 2026; luck = each day's direction made random.  $10k a trade, COST bps (default 15).  Reuses the bars and rules of
+ipo_weeks.py up to its search.  Run from the repo root. usage: top_fifth_rules.py TICKER [COST]"""
 import contextlib
 import io
 import sys
 from pathlib import Path
 
-T = sys.argv[1]
+T = sys.argv[1]; COST = float(sys.argv[2]) if len(sys.argv) > 2 else 15.0
 src=open(Path(__file__).with_name("ipo_weeks.py")).read()
 a_='g, q = ses(T), ses("QQQ"); days = sorted(g)'
 assert src.count(a_)==1
@@ -16,7 +16,7 @@ ns={}
 with contextlib.redirect_stdout(io.StringIO()): exec(compile(src[:cut],"ipo","exec"),ns)
 import numpy as np, pandas as pd
 print("dropped",[str(x) for x in ns["bad"]])
-R=ns["R"]; idx=pd.to_datetime([ns["days"][i] for i in ns["trade"]]); names=np.array(list(R)); G=np.array([R[k] for k in names]).T-15
+R=ns["R"]; idx=pd.to_datetime([ns["days"][i] for i in ns["trade"]]); names=np.array(list(R)); G=np.array([R[k] for k in names]).T-COST
 per={"H1":(idx>="2026-01-01")&(idx<"2026-07-01"),"H2":idx>="2026-07-01","Q3":(idx>="2026-07-01")&(idx<"2026-10-01"),"Q4":idx>="2026-10-01","old":(idx>="2020-01-01")&(idx<"2026-01-01")}
 N={k:(~np.isnan(G[m])).sum(0) for k,m in per.items()}; ok=(N["H1"]>=15)&(N["H2"]>=15)&(N["Q3"]>=5)&(N["Q4"]>=5)
 G=G[:,ok]; names=names[ok]; N={k:v[ok] for k,v in N.items()}; X=np.nan_to_num(G); H=~np.isnan(G)
@@ -35,11 +35,11 @@ for nm,sc in (("$ a trade",A),("total $",TT)):
 a=top(A["H1"]); s=a&top(A["H2"]); s3=a&top(A["Q3"])&top(A["Q4"]); p3=s3
 print("\nsurvivors H2",s.sum(),"top20 in H1,Q3,Q4",s3.sum(), "of these positive 2020-25",round((TT["old"][s3]>0).mean(),2), "H2-survivors positive 2020-25",round((TT["old"][s]>0).mean(),2),"all rules",round((TT["old"]>0).mean(),2))
 # luck: random day signs on gross
-rng=np.random.default_rng(3); X0=np.where(H,X+15,0); y=per["H1"]|per["H2"]; res=[]
+rng=np.random.default_rng(3); X0=np.where(H,X+COST,0); y=per["H1"]|per["H2"]; res=[]
 cols=np.arange(len(names))
 for _ in range(400):
     z=rng.choice([-1.,1.],len(idx))
-    av={k:(z[per[k]]@X0[per[k]])/N[k]-15 for k in ("H1","H2","Q3","Q4")}; u=top(av["H1"]); res.append((top(av["H2"])[u].mean(),(av["H2"][u]>0).mean(),(u&top(av["Q3"])&top(av["Q4"])).sum()))
+    av={k:(z[per[k]]@X0[per[k]])/N[k]-COST for k in ("H1","H2","Q3","Q4")}; u=top(av["H1"]); res.append((top(av["H2"])[u].mean(),(av["H2"][u]>0).mean(),(u&top(av["Q3"])&top(av["Q4"])).sum()))
 res=np.array(res); print("luck: median / 5-95%: stay top20",np.round(np.percentile(res[:,0],[5,50,95]),2),"positive",np.round(np.percentile(res[:,1],[5,50,95]),2),"count all three",np.percentile(res[:,2],[5,50,95]), "luck>=real count",(res[:,2]>=s3.sum()).mean())
 def show(j): return f"{names[j]:66s} H1 {A['H1'][j]:+4.0f}/{N['H1'][j]:<3d} Q3 {A['Q3'][j]:+4.0f}/{N['Q3'][j]:<3d} Q4 {A['Q4'][j]:+4.0f}/{N['Q4'][j]:<3d} 2026 {TT['H1'][j]+TT['H2'][j]:+6.0f} | 2020-25 {A['old'][j]:+4.0f}/{N['old'][j]:<4d} {TT['old'][j]:+7.0f} yrs+ {sum(X[idx.year==q,j].sum()>0 for q in range(2020,2026))}/6"
 def distinct(order,k):
