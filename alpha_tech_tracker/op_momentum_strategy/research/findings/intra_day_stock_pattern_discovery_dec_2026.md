@@ -11,7 +11,7 @@ open-to-close long on MRNA be improved (section 15).
 Follow-up 2026-12-19: APP's intraday moves, a direction model, the opening range, and QQQ's direction as a lead (section 16).
 Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17); ANT since its 2026-11-19
 listing (section 18). Follow-up 2026-12-26: VLO in 2026 (section 19); MPC in 2026 (section 20); FTNT (section 21); a fourth slot shared by SPCX, FTNT and MPC
-(section 22).
+(section 22); DELL, and its swap with CRWD in the book (section 23).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -1725,6 +1725,8 @@ its own idle most days. Here they share one extra $10k slot, one trade a day, ne
 compounded). Costs: FTNT 8 bps, MPC 7, FTNT after 10:30 5, SPCX and the book 15. SPCX has trades only since 2026-06-23.
 Script: `analysis_scripts/ten_ticker_intraday_dec_2026/fourth_slot.py`, output `logs/stock_pattern_20261212/fourth_slot_out.txt`.
 
+**Changed the same day: CRWD joined as second in line, behind SPCX, when DELL took its place in the book (section 23).**
+
 **It works better than any of them alone: +$7,221 in 2026 with a smaller drawdown for the whole book. Paper trade it as one unit.**
 
 | Fourth slot used by | 2026 | Trades | $ a trade | Days used | 2020–25 | Drawdown 2026, whole book |
@@ -1748,11 +1750,100 @@ Script: `analysis_scripts/ten_ticker_intraday_dec_2026/fourth_slot.py`, output `
 
 ### Paper plan
 
-- One trade a day at 09:35: SPCX's red day + gap up (sell 12:00), else FTNT's gap down over 0.25 ADR (sell the close), else MPC's gap down below its MA8
+- One trade a day at 09:35: SPCX's red day + gap up (sell 12:00), else CRWD's gap down over 0.5 ADR with the first bar up (sell the close; section 23), else FTNT's gap down over 0.25 ADR (sell the close), else MPC's gap down below its MA8
   (sell 14:00). Log every signal, also the ones that lose the slot, and the fills against the bar closes.
 - The log: `analysis_scripts/paper_slot/paper_log.py log` after the close (it catches up on missed days), `report` for the totals; it also follows ANT
   (section 18) and FTNT after 10:30 (21.6). See its [README](../../analysis_scripts/paper_slot/README.md).
 - Decide after SPCX's Feb 9 2027 report: real money only if the slot is profitable by then and the 09:35 fills are close to the assumed costs.
+
+## 23. DELL: big gap + first bar up, and a 10:00 short
+
+Asked 2026-12-26: DELL's intraday move in 2026, a pattern that catches most of it, and its place next to the ten-ticker book. SIP 5-min bars to 2026-12-24,
+half-days not traded, $10k a trade, not compounded, DELL at 7 bps a round trip. DELL is listed under this symbol since 2018-12-28.
+
+**Decision (2026-12-26): DELL takes CRWD's place in the book's 3 slots, CRWD moves to the shared fourth slot (SPCX > CRWD > FTNT > MPC), the sizing rules stay.**
+
+| DELL's rules, one trade a day, the earliest | Entry | Exit |
+| --- | --- | --- |
+| Opens more than 0.25 ADR away from yesterday's close, up or down, and the first 5-min bar closes above its open | buy 09:35 | 14:00 |
+| Closed in the top 30% of yesterday's range and is below today's open at 10:00 | short 10:00 | the close |
+
+| Script | What it does | Output (`logs/stock_pattern_20261212/`) |
+| --- | --- | --- |
+| `ticker_character.py`, `ma_switch.py`, `best_rules_by_cost.py`, `spread_check.py` with `DELL` | as in sections 19–21 | `*_DELL*_out.txt` |
+| `intraday_pattern_dec_2026/dell_rules.py --others ...` | the best rules by year, on Jan–Sep 2019, nearby settings, 14 other tickers | `dell_rules_out.txt` |
+| `ten_ticker_intraday_dec_2026/dell_book.py` | next to the book: 3 slots, fourth slot, own slot | `dell_book_out.txt` |
+| `… dell_swap.py --rules gap short` | DELL in place of each of the 11 tickers | `dell_swap_*_out.txt` |
+| `… dell_crwd_swap.py` | DELL for CRWD, CRWD in the fourth slot | `dell_crwd_swap_out.txt` |
+| `… dell_sizing.py` | the same with idle money and doubling | `dell_sizing_out.txt` |
+
+### 23.1 How DELL moved in 2026
+
+- Total +193.4%: open → close +102.6% (52% of days up), overnight +44.8%. The first 30 minutes made +81.7%, 10:00 to the close +11.5%. ADR 5.7%.
+- Follows QQQ more since Sep 25: correlation of the open → close moves 0.73, before 0.42.
+- **Cost:** 5–7 bps a round trip in the second half of 2026 (09:35 trades paid 7–11 bps, the close about 2), 3–4 bps from 2022 to mid 2026.
+
+### 23.2 The rules
+
+The short is counted only when the short-sale restriction allows it. That and the days around the 2021 VMware spin-off are why it is lower here than in `dell_rules_out.txt`.
+
+| Rule | 2026 | 2020–25 | Jan–Sep 2019 (not used in the search) |
+| --- | --- | --- | --- |
+| **Gap + first bar up, 09:35–14:00** | +$8,723 / 70 (+$125, 67% won) | +$1,636 / 372 (+$4) | −$822 / 29 |
+| **Strong close, short 10:00 – close** | +$2,628 / 33 (+$80) | +$2,815 / 226 (+$12) | +$11 / 27 |
+| Both | +$10,874 / 98 | +$5,740 / 570 | |
+| Red day + below the open at 09:45, buy to the close | +$3,059 / 59 | +$9,175 / 311 | −$618 / 41 |
+| Buy every day, 09:35 – close | +$3,786 / 245 | −$7,216 | −$252 |
+| First bar's way, 09:35 – close | +$8,417 / 244 | −$2,678 | −$928 |
+
+- The gap buy made 107% of the 2026 open → close gain on 29% of the days; without its 5 best days +$4,993, drawdown −$899.
+- **Mostly a 2026 rule:** it lost in 2020–22 and made $600–1,500 a year in 2023–25. 4,780 rules were tried; luck alone finds a 2026 winner this strong about 1 time in 7.
+- **The short** is less touchy: 09:45, 10:15 and 10:30 also worked in both periods. On other tickers it loses.
+- **The red-day buy is out:** it needs exactly 09:45 (+$28 a trade in 2020–25, +$4 at 09:35, +$5 at 10:00), and lost $115 / 9 since Oct 26.
+- **Oct 26 – Dec 24**, with DELL down 19%: gap buy +$2,788 / 14 (11 won), short +$168 / 4.
+- FTNT's gap down buy loses on DELL over 2020–25; MA20 / MA50 switching and the best fifth of January – June fail as on the other tickers.
+
+### 23.3 Next to the book
+
+Four slots, book rules and costs as in section 22, nothing added.
+
+| Plan | 2026 | 2020–25 | Drawdown 2026 | Worst day 2026 |
+| --- | --- | --- | --- | --- |
+| Before: 12-rule book + SPCX > FTNT > MPC | +$40,314 | +$76,661 | −$1,692 | −$1,093 |
+| DELL last in the fourth slot | +$43,955 | +$80,350 | −$1,500 | −$1,288 |
+| DELL added to the book, nobody out | +$46,715 | +$79,476 | −$1,723 | −$1,288 |
+| DELL for CRWD, CRWD gone | +$48,492 | +$76,867 | −$1,723 | −$1,288 |
+| **DELL for CRWD, fourth slot SPCX > CRWD > FTNT > MPC (chosen)** | **+$48,366** | **+$80,244** | −$1,723 | −$1,288 |
+
+- Against before, by year: 2020 −$780, 2021 +$560, 2022 +$220, 2023 +$1,932, 2024 +$1,448, 2025 +$203, 2026 +$8,052. Since Jun 23 +$4,147, since Oct 26 +$1,630.
+- **CRWD fits the fourth slot:** 11 signals in 2026 and 57 before, all of them still traded; it displaces 10 FTNT trades in 2026.
+- **Against "DELL last" it is a bet on 2026:** the same over 2020–25, +$4,411 in 2026. For a near copy (CRWD last) the lead over both periods is below zero in 31% of resamples.
+- Swapping out another ticker is worse: PLTR +$7,360 in 2026 but −$1,504 over 2020–25, BE +$6,794 / −$9,224, SNDK −$4,261 in 2026.
+
+### 23.4 With idle money and doubling
+
+The rules of 22.4 of the ten-ticker doc, unchanged: they count and add to the trades in the 3 slots, DELL's included; the fourth slot's trade stays at $10k.
+
+| Plan | 2026 | 2020–25 | Drawdown 2026 | Worst day 2026 | Sharpe 2026 | Average cash 2026 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before | +$64,358 | +$118,711 | −$2,941 | −$1,510 | 5.07 | $32.4k |
+| DELL last in the fourth slot | +$67,998 | +$122,400 | −$2,819 | −$1,704 | 5.30 | $34.8k |
+| **Chosen** | **+$78,573** | **+$126,565** | −$3,084 | **−$2,598** | 5.02 | $38.2k |
+| Chosen, nothing added to DELL's own trade | +$73,206 | +$126,284 | −$3,307 | −$2,119 | 4.87 | $35.8k |
+
+- More profit mainly because more money is used: three-trade days 70 → 100 in 2026. The return for the risk doesn't improve.
+- $10k added on three-trade days earned +$113 without DELL and +$86 (the others) / +$74 (DELL's trade) with it; idle money on DELL days earned about nothing.
+- **Worst day, Nov 19:** DELL, SNDK and CRWV lost together, doubled. DELL trades the same gap mornings as the 10:00 rules.
+- **The mock engine doubles less than this table:** only the trades that opened with the third one, not all three (`third_trade`, plan section "Adding to open positions").
+
+### 23.5 Where it runs
+
+- **Engine** (branch `hgtp-additions`): two rule types, `gap_first_bar_up_long` and `prior_strong_close_short`, an `exit` time per rule, and the book
+  `monitor_configs/2026-12-28_hgtp.json`. Its replay takes the same trades as `dell_crwd_swap.py`. DELL has to be added to the bar broadcaster's tickers.
+- **Paper log:** CRWD in the fourth slot; DELL's two rules are watched, with quotes. DELL's 55 trades since Jun 23 match the study to the cent.
+- **The shorts need the restriction check:** two SNDK shorts of April 2025 (+$2,358) that a freed slot seemed to allow were restricted. `dell_book.refillable` leaves such
+  signals out; `add_ticker_book.py` and `fourth_slot.py` don't check it.
+- Review after SPCX's Feb 9 2027 report, with the fourth slot. If the gap buy is not making money by then, take DELL out of the 3 slots first.
 
 ## Caveats
 
@@ -1789,5 +1880,8 @@ Script: `analysis_scripts/ten_ticker_intraday_dec_2026/fourth_slot.py`, output `
 - [ ] Paper-trade FTNT's default (gap down over 0.25 ADR, 09:35 to the close; section 21) and, next to it, the 10:35 buy below the MA20 (21.6).
 - [x] One shared 4th slot for FTNT, MPC and SPCX: better than any alone (section 22).
 - [ ] Paper-trade that slot as one unit and decide after SPCX's Feb 9 2027 report (section 22).
+- [x] DELL in the book: takes CRWD's place, CRWD goes to the fourth slot (section 23).
+- [ ] Put the new book on the mock engine: `hgtp-additions` pushed, its config on the node, DELL in the broadcaster's tickers (section 23.5).
+- [ ] Review DELL's gap buy with the fourth slot after Feb 9 2027; out of the 3 slots first if it isn't making money (section 23.5).
 - [ ] Rerun VLO at 5–10 bps, including the gap down buy to 14:00 (section 20.5).
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).

@@ -72,5 +72,6 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `drift_rules_2016.py TICKER ... [--cost]` | 21 | fresh SIP bars, 2016-01 – 2019-09 | stdout |
 | `dip_buy.py TICKER [--cost]` (from the repo root) | 21 | the lab's bars + fresh SIP bars for 2016-01 – 2019-09 | stdout, `m5_2016_<TICKER>.pkl` |
 | `gap_size.py TICKER [--cost]` (from the repo root) | 21 | as `dip_buy.py` | stdout |
+| `dell_rules.py [--ticker] [--cost] [--others T ...]` (from the repo root) | 23 | the ten-ticker lab's bars + fresh SIP bars for 2019-01 – 2019-09 | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

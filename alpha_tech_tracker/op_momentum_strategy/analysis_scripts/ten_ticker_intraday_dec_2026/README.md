@@ -103,5 +103,9 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `add_ticker_book.py NAME [--end DATE] [--cost BPS]` | MPC's or FTNT's paper rule added to the 12-rule book: in the 3 slots, on a 4th slot, trades pushed out, correlation (sections 20.7, 21.5, 21.6 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
 | `fourth_slot.py [--end DATE]` | One extra slot shared by SPCX, FTNT and MPC next to the book, every priority order, with fillers (section 22 of the same doc). |
 | `sizing_four_slots.py [--end DATE]` | Idle-slot and doubling plans with the fourth slot: what added money earns by situation, three against four signals, 18 plans by P&L, drawdown, Sharpe and cash (section 22.4). |
+| `dell_book.py [--cost BPS] [--end DATE]` | DELL's rules next to the 12-rule book: in the 3 slots, in the shared fourth slot, in a slot of their own (section 23 of the same doc). |
+| `dell_swap.py [--rules gap short]` | DELL in the 3 slots in place of each of the 11 tickers, and of two. |
+| `dell_crwd_swap.py` | DELL for CRWD, with CRWD at each place in the fourth slot, against the other plans. |
+| `dell_sizing.py` | The same plans with the idle-slot and doubling rules; what added money earns on days with and without DELL (section 23.4). |
 | `be_check.py [--end DATE]` | BE's gap fade by side, year and month, its last trades against earlier runs, pause limits per side, and the book with BE both ways, buying only, shorting only or left out (section 25). Counts BE's shorts although the config only buys. Run from the repo root. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |

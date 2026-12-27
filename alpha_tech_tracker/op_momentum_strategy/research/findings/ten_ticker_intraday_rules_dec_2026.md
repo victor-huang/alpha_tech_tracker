@@ -1916,3 +1916,17 @@ Unusually bad, but inside the rule's past range, so not proof that it broke:
 - **Shorts:** `be_check.py` keeps counting them on past bars. No engine logs them: a config takes one gap rule per ticker.
 - **The mock engine reads its own config,** changed to buys only on 2026-12-26, before its first session. When `hgtp-additions` is merged, its copy of
   the config, `hgtp_report.py`'s limits for BE (made for both sides) and the tests that expect them need the same change.
+
+## 26. DELL for CRWD (2026-12-26)
+
+**The book is now 11 tickers and 13 rules: DELL's two rules replace CRWD's, and CRWD's rule moves to the shared fourth slot,** second in line behind SPCX. The idle-slot and
+doubling rules (22.4) don't change. The study, by year and by plan: section 23 of
+[intra_day_stock_pattern_discovery_dec_2026.md](intra_day_stock_pattern_discovery_dec_2026.md).
+
+| 3 slots, fourth slot, idle and doubling | 2020–25 | 2026 | Drawdown 2026 | Worst day 2026 |
+| --- | --- | --- | --- | --- |
+| 12 rules with CRWD; SPCX > FTNT > MPC | +$118,711 | +$64,358 | −$2,941 | −$1,510 |
+| **13 rules with DELL; SPCX > CRWD > FTNT > MPC** | **+$126,565** | **+$78,573** | −$3,084 | −$2,598 |
+
+- **A bet on 2026:** DELL's gap buy made +$125 a trade in 2026 and +$4 over 2020–25. More profit comes with more money in the market, not a better return for the risk.
+- Config: `monitor_configs/2026-12-28_hgtp.json` on the branch `hgtp-additions`. The studies above keep the 12-rule book of `2026-12-22_hgtp.json`.

@@ -119,6 +119,9 @@
 > no deeper in 2026; paper as one unit, decide after Feb 9 2027.
 > Idle slot and doubling with that fourth slot (ten-ticker doc, 22.4): 18 plans, none improves the return for the risk; the rules stay on the book's own trades.
 > Three book trades with a trade in the shared slot too earned twice as much per added dollar (+$175 against +$80 per $10k, 74 and 55 days): track it on paper, not a rule.
+> DELL (section 23): +193.4% in 2026. Gap over 0.25 ADR either way + first bar up, buy 09:35, sell 14:00: +$125 a trade in 2026 but +$4 over 2020–25; and a 10:00 short
+> after a strong close (+$80 / +$12). Adopted 2026-12-26 in place of CRWD in the ten-ticker book, CRWD to the fourth slot (SPCX > CRWD > FTNT > MPC): four slots without
+> additions +$48,366 in 2026 against +$40,314, +$80,244 against +$76,661 over 2020–25; with idle money and doubling +$78,573 against +$64,358, worst day −$2,598.
 >
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),
