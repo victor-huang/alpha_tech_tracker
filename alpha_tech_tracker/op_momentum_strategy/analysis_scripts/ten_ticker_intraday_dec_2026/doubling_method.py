@@ -34,8 +34,8 @@ PLANS = {"idle only": lambda m, d: sf.today(m, d, dbl=0), "all three (the study)
          "just opened, $12.5k each, until 10:00": three("new", 12_500), "just opened, $15k each, until 10:00": three("new", 15_000)}
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 24)); end = ap.parse_args().end
+def build(end):
+    """The book's days since 2020: (Money, [Day, ...], DatetimeIndex)."""
     cfg = h.load_config(h.CONFIG); led = h.run_book(cfg, date(2020, 1, 1), end); led["day"] = pd.to_datetime(led.day); full = refillable(led, end)
     dell = dell_trades(end, 7); dell = dell[dell.rule.isin(["gap", "short"])].sort_values(["day", "entry_bar"]).groupby("day").head(1)
     book = refill(pd.concat([full[full.ticker != "CRWD"], dell], ignore_index=True)); pool = {"SPCX": spcx_trades(end), "CRWD": full[full.ticker == "CRWD"], "FTNT": rule_trades("FTNT-biggap", end, 8), "MPC": rule_trades("MPC", end, 7)}
@@ -43,6 +43,12 @@ def main():
     rows = lambda x: {d: list(g.sort_values(["entry_bar", "score"], ascending=[True, False], kind="stable").itertuples()) for d, g in x.groupby("day")}
     days = pd.DatetimeIndex([d for d in map(pd.Timestamp, sorted(h._lab(end).load("QQQ", full_only=False))) if d >= pd.Timestamp("2020-01-01")])
     b, s = rows(book), rows(share(pool, list(pool))); D = [sf.Day(d, b.get(d, []), s.get(d, []), bool(stage.get(d, False))) for d in days]
+    return m, D, days
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 24)); end = ap.parse_args().end
+    m, D, days = build(end)
     per = {"2020-25": days < "2026", "2026": days >= "2026", "since Jun 23": days >= FIRST}; T, U = {}, {}
     for n, plan in PLANS.items():
         x = [[y for y in plan(m, d) if y[2]] for d in D]; T[n] = p = pd.Series([sum(t.pct for t in d.book + d.slot) * 100 + sum(m.added(t, k) * u / 1e4 for t, k, u in y) for d, y in zip(D, x)], days)

@@ -1932,3 +1932,48 @@ doubling rules (22.4) don't change. The study, by year and by plan: section 23 o
 - **The mock engine keeps doubling only the trades that opened with the third one** (+$71,490 in 2026, worst day −$2,119); the table above doubles all three. At about equal risk
   the two make the same: section 23.5 of that doc.
 - Config: `monitor_configs/2026-12-28_hgtp.json` on the branch `hgtp-additions`. The studies above keep the 12-rule book of `2026-12-22_hgtp.json`.
+
+## 27. The current book by year, against the wave engine, with and without doubling (`book_by_year.py`, 2026-12-26)
+
+**The book makes more per dollar at work than wave in every year except 2022, and doubling isn't where that comes from.** The book of section 26 with its fourth slot, $10k a
+trade, after each ticker's cost, 2020-01-02 to 2026-12-24, not compounded. **Deployed** = the most money open at once on a day, averaged over the days with a trade, for both.
+Wave = the monthly plan with overnight holds and the gated 2× drive long (Finding 49 of
+[wave_risk_reward_strategy_ticker_params_tunning.md](wave_risk_reward_strategy_ticker_params_tunning.md)): $2k a slot, $20k, 5 bps, 2026 to Nov 25.
+
+### 27.1 By year
+
+| Year | Book, the mock's doubling | Deployed | Return | Wave | Deployed | Return |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2020 | +$8,299 | $16,886 | +49.1% | +$1,452 | $10,838 | +13.4% |
+| 2021 | +$11,212 | $18,743 | +59.8% | +$1,830 | $11,421 | +16.0% |
+| 2022 | +$7,179 | $18,817 | +38.1% | +$7,237 | $12,783 | +56.6% |
+| 2023 | +$7,233 | $20,000 | +36.2% | +$3,700 | $11,847 | +31.2% |
+| 2024 | +$23,001 | $20,881 | +110.2% | +$8,959 | $11,696 | +76.6% |
+| 2025 | +$54,197 | $31,028 | +174.7% | +$4,907 | $11,920 | +41.2% |
+| 2026 | +$71,490 | $34,569 | +206.8% | +$11,259 | $13,195 | +85.3% |
+| **Average a year** | **+$26,087** | **$22,989** | **+96.4%** | **+$5,621** | **$11,957** | **+45.8%** |
+
+### 27.2 With and without doubling
+
+| 2020–26 | The mock's doubling | Idle split only | Flat $10k a trade | Wave |
+| --- | --- | --- | --- | --- |
+| Total | +$182,611 | +$135,838 | +$128,610 | +$39,344 |
+| Average a year | +$26,087 | +$19,405 | +$18,373 | +$5,621 |
+| Return on deployed, a year | +96% | +84% | +89% | +46% |
+| The same, 2020–24 | +59% | +54% | +55% | +39% |
+| Most cash needed | $70k | $40k | $40k | $20k |
+| Return on that cash, a year | +37% | +49% | +46% | +28% |
+| Largest drawdown | −$4,681 | −$4,160 | −$3,885 | −$3,727 |
+| Worst day | −$2,119 | −$1,672 | −$1,583 | not checked |
+| Sharpe | 2.44 | 2.38 | 2.47 | not compared |
+
+### 27.3 Reading it
+
+- **Doubling adds size, not edge:** the Sharpe is the same without it. 86% of its extra $46,774 is from 2025–26, and it needs $30k more cash that is rarely used. The idle split
+  adds about $7,200 in seven years.
+- **2025–26 make 69% of the book's profit,** and its tickers and rules were picked with those years in view. Wave re-picks its tickers each month from past data. 2020–24 is the
+  better guide (59% against 39%), though not free of hindsight either.
+- **The measure matters:** on the most cash needed, wave leads the book with doubling over 2020–24 (23% a year against 16%), because the book rarely uses its $70k.
+- **Costs differ:** wave pays 5 bps a round trip, the book mostly more. The drawdowns differ too: wave's is the largest within a year, the book's over the whole period.
+- The +0.10 daily correlation with wave (section 20) is from the book before DELL and the fourth slot; not rerun.
+- **Suggested, not decided:** run both, and start live money at a flat $10k a trade ($40k), with doubling only after live three-trade days have made money. The mock keeps doubling.
