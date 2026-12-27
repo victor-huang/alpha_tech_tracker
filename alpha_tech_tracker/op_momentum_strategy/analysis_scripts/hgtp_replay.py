@@ -57,7 +57,8 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET  # 
 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 DATA_END = date(2026, 12, 18)  # of the study's cached bars
-CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"
+CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"  # the book of the studies and of the frozen ledgers
+BOOK = OP / "monitor_configs" / "2026-12-28_hgtp.json"  # the book as it is now: DELL in place of CRWD
 LOG_PREFIX = "hgtp_engine_mock"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
@@ -103,7 +104,7 @@ def _bar_number(t):
 
 def run_trade(signal, day, bars, last_stop_bar):
     trade = PatternTrade(signal.ticker, signal.spec.rule, signal.side, datetime.combine(day, signal.spec.decision_bar),
-                         signal.entry_price, signal.stop, last_stop_bar)
+                         signal.entry_price, signal.stop, last_stop_bar, signal.spec.exit)
     for t, bar in bars.items():
         if trade.on_bar(datetime.combine(day, t), bar["close"]):
             return trade
@@ -287,7 +288,7 @@ def _went_wrong(notes, runner):
     """The engine's safety nets end at the same prices as its own orders: that they were needed shows only in what it said
     and in the reasons of its exits. Live an error in the strategy is alerted instead of raised."""
     bad = [n for n in notes for text in ("ERROR", "FAILED", "STILL OPEN", "NOT FLAT", "LEFT OVER", "BY HAND", "TOO LATE") if text in n]
-    bad += [f"{key} closed for {p.exit_reason}" for key, p in runner.positions.items() if p.exit_reason not in ("stop", "close")]
+    bad += [f"{key} closed for {p.exit_reason}" for key, p in runner.positions.items() if p.exit_reason not in ("stop", "close", "bar_close")]
     return "; ".join(bad) or None
 
 

@@ -22,7 +22,7 @@ SHARES = {"range_share"}  # params that are a part of something, 1 at most
 _TICKER = re.compile(r"[A-Z]+(\.[A-Z]+)?")
 _BOOK_KEYS = {"account", "capital", "slots", "allocation", "exit", "restrictions", "reference_tickers", "rules",
               "backup_capital", "max_position", "additions", "max_shares"}
-_RULE_KEYS = {"ticker", "rule", "entry", "side", "stage", "params", "stop_adr", "rank", "mode"}
+_RULE_KEYS = {"ticker", "rule", "entry", "side", "stage", "params", "stop_adr", "exit", "rank", "mode"}
 _ADDITION_KEYS = {"name", "source", "when", "into", "mode"}
 _WHEN_KEYS = {"trades", "no_more_entries", "latest"}
 _SIZE_KEY = {IDLE: "share", BACKUP: "multiple"}
@@ -116,8 +116,14 @@ def _parse_rule(raw) -> RuleSpec:
     side = _one_of(f"{label}: side", raw.get("side", "both"), SIDES)
     if kind.long_only and side == "short":
         raise ConfigError(f"{label}: only ever buys, so side can't be short")
+    if kind.short_only and side == "long":
+        raise ConfigError(f"{label}: only ever shorts, so side can't be long")
+    entry = _entry_time(label, raw["entry"])
+    leave = None if raw.get("exit") is None else _entry_time(label, raw["exit"], "exit")
+    if leave is not None and leave <= entry:
+        raise ConfigError(f"{label}: exit has to come after the entry, not at {raw['exit']}")
     return RuleSpec(
-        ticker=_ticker(label, raw["ticker"]), rule=raw["rule"], entry=_entry_time(label, raw["entry"]),
+        ticker=_ticker(label, raw["ticker"]), rule=raw["rule"], entry=entry, exit=leave,
         side=side,
         stage=_one_of(f"{label}: stage", raw.get("stage", "all"), STAGES),
         params=params, stop_adr=stop, rank=raw.get("rank", 0.0),
@@ -191,14 +197,14 @@ def _check_rules(config):
         raise ConfigError(f"traded and only read at the same time: {', '.join(both)}")
 
 
-def _entry_time(label, text) -> time:
+def _entry_time(label, text, name="entry") -> time:
     try:
         entry = time.fromisoformat(text)
     except (TypeError, ValueError):
-        raise ConfigError(f"{label}: entry has to be a time like 09:35, not {text!r}")
+        raise ConfigError(f"{label}: {name} has to be a time like 09:35, not {text!r}")
     if entry.tzinfo is not None or not MARKET_OPEN < entry <= LAST_ENTRY or entry.minute % BAR_MINUTES \
             or entry.second or entry.microsecond:
-        raise ConfigError(f"{label}: entry has to be the end of a 5-min bar, 15:40 at the latest, not {text}")
+        raise ConfigError(f"{label}: {name} has to be the end of a 5-min bar, 15:40 at the latest, not {text}")
     return entry
 
 

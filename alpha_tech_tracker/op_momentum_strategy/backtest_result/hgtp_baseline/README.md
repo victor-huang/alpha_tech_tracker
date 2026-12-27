@@ -15,6 +15,10 @@ The book the engine's own code has to reproduce (`dev/active/HIGH_GROWTH_TICKER_
   enlarged, in whole shares at $30k capital: the idle slot +$16,133, the third trade +$42,233, and in shadow the third trade
   into all open positions +$51,185. `usd` is with fractional shares.
 
+- **`live_signals_2026-12-28.csv`**: the live settings with the book of `monitor_configs/2026-12-28_hgtp.json` (DELL's two rules in place of CRWD's,
+  BE buys only), to 2026-12-18. The daily report's pause limits come from it, and from `live_signals.csv` for a rule it doesn't have. Made with
+  `hgtp_replay.py book --config <that file> --out ...`. DELL is charged 15 bps like the others; it costs about 7.
+
 Check the strategy's code against both (5 seconds each; no output from `cmp` = unchanged):
 
 ```bash

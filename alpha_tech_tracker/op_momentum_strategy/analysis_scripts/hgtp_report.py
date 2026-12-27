@@ -32,7 +32,8 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET, is
 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 LOGS = ROOT / "logs"
-BASELINE = OP / "backtest_result" / "hgtp_baseline" / "live_signals.csv"
+LEDGERS = OP / "backtest_result" / "hgtp_baseline"
+BASELINES = (LEDGERS / "live_signals_2026-12-28.csv", LEDGERS / "live_signals.csv")  # the book as it is now, then the one before
 UNIT = 10_000  # $ a trade, in the backtest and here
 DRAWS = 20_000
 JUDGE, JUDGE_LONG = 30, 60  # trades
@@ -144,9 +145,14 @@ def thresholds(baseline):
     return out
 
 
-def read_baseline(path=BASELINE):
-    ledger = pd.read_csv(path, parse_dates=["day"])
-    return ledger[ledger.taken]
+def read_baseline(paths=BASELINES):
+    """The taken trades of each rule, from the first ledger that has the rule."""
+    out = []
+    for path in paths:
+        ledger = pd.read_csv(path, parse_dates=["day"])
+        known = {key for part in out for key in part.ticker + ":" + part.rule}
+        out.append(ledger[ledger.taken & ~(ledger.ticker + ":" + ledger.rule).isin(known)])
+    return pd.concat(out, ignore_index=True)
 
 
 def _by_rule(ledger):

@@ -1,7 +1,7 @@
 # High-Growth Ticker Patterns Engine Guide
 
-`--strategy high-growth-ticker-patterns` trades 12 intraday rules on 11 volatile stocks: at most 3 trades a day, each held
-to the close or stopped out. It runs in the shared `StrategyRunner`, on an Alpaca account of its own.
+`--strategy high-growth-ticker-patterns` trades 13 intraday rules on 11 volatile stocks: at most 3 trades a day, each held
+to the close (DELL's buy to 14:00) or stopped out. It runs in the shared `StrategyRunner`, on an Alpaca account of its own.
 
 Why it is built this way, the backtest and the steps to live: `dev/active/HIGH_GROWTH_TICKER_PATTERNS_PLAN.md`. Where the
 rules come from: `research/findings/ten_ticker_intraday_rules_dec_2026.md`.
@@ -16,6 +16,7 @@ live account. The closing-auction exit isn't built (Alpaca has to allow those or
 | Start | Checks (below), then ~70 sessions of split-adjusted 5-min bars from Alpaca. A ticker whose prior close is more than 1% off the official one is not traded today |
 | 09:35, 09:45, 10:00, 10:30 | The rules of that time are decided once each ticker's bar is in (a missing bar is waited for up to 30 s, more than another minute later is too late). More signals than free slots: the best rank goes first |
 | after each entry time | Additions: idle or backup money goes into open positions when the config's condition is met |
+| 14:00 | A rule with an `exit` time closes its position once the bar that ends then is in, 30 s later without it, with an ordinary exit order |
 | until 15:45 | A stop is a 5-min **close** beyond the stop price, then an exit order. No stop rests at the broker |
 | 15:55 to 15:57:30 | Timed exit: a limit at the mid, from 15:56 at the bid (ask), from 15:57:30 a market order |
 | 15:58:30 | Whatever is still open gets another market order |
@@ -34,7 +35,7 @@ such a day set the ticker's rules to `off`.
 
 ## Set up
 
-1. **The book:** copy `monitor_configs/2026-12-22_hgtp.json` to `logs/hgtp_engine_config.json` and edit it there. It isn't in
+1. **The book:** copy `monitor_configs/2026-12-28_hgtp.json` (since 2026-12-26 DELL is in the book and CRWD is not) to `logs/hgtp_engine_config.json` and edit it there. It isn't in
    git, so a `git pull` never collides with it. A wrong or unknown setting stops the start.
 2. **The account** (not for mock): a section in `accounts.json` next to `config.json`, with the name the config has under
    `account`. Never in git.
@@ -45,7 +46,8 @@ such a day set the ticker's rules to `off`.
 
 3. **Data:** Alpaca's data keys (`config.json` or `ALPACA_API_KEY` / `ALPACA_SECRET_KEY`) for the history, and
    `--market-data-source` for today's bars. Orders also need a TradeStation session, for quotes of all exchanges.
-4. With `local_ts_broadcast` the broadcaster's `--tickers` must have the 11 tickers and QQQ.
+4. With `local_ts_broadcast` the broadcaster's `--tickers` must have the 11 tickers and QQQ. A ticker that is new to the book has to be
+   added there, and the engine's own config replaced: neither comes with a `git pull`.
 
 ## Run it
 
@@ -94,7 +96,7 @@ Positions of an earlier session are sold at the open. An entry time that passed 
 | Setting | Meaning |
 |---|---|
 | `account`, `capital`, `slots` | $ a trade = capital / slots, whole shares |
-| `rules` | `ticker`, `rule`, `entry`, `side`, `stage` (the moving-average stage it needs: `up`, `down` or `all`), `params`, `stop_adr` (stop in average daily ranges; null = none), `rank`, `mode` |
+| `rules` | `ticker`, `rule`, `entry`, `side`, `stage` (the moving-average stage it needs: `up`, `down` or `all`), `params`, `stop_adr` (stop in average daily ranges; null = none), `exit` (a time like `14:00`; without it, the close), `rank`, `mode` |
 | `mode` | `live`, `shadow` (logged, never traded) or `off`; for additions too |
 | `additions` | `source` `idle` (slots nobody used today) or `backup` (`backup_capital` on top of the capital); `when`; `share` or `multiple`; `into` `all_open` or `just_opened` |
 | `max_position` | the most one position may hold, in slots |

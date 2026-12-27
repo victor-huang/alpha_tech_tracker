@@ -24,6 +24,7 @@ DAY, HALF_DAY = date(2026, 12, 1), date(2026, 12, 24)
 # prior close 100, ADR 10: a gap of 6 is 0.6 ADR, and a stop of 0.3 ADR is 3 away
 FADE = {"rule": "gap_fade", "entry": "09:35", "params": {"gap_adr": 0.5}}
 FOLLOW = {"rule": "gap_follow", "entry": "10:00", "params": {"gap_adr": 0.16}, "stop_adr": 0.3}
+DRIVE = {"rule": "gap_first_bar_up_long", "entry": "09:35", "exit": "14:00", "side": "long", "params": {"gap_adr": 0.25}}
 CATCH_UP = {"rule": "qqq_catchup_long", "entry": "10:30", "side": "long"}
 
 
@@ -132,6 +133,30 @@ def test_a_day_from_entry_to_close(day):
     d.tick("15:55:02").report(CLOSED, "BE").tick("15:55:03")
     assert d.orders()[1:] == [("COVER", "BE", MOC, 104.0)], "once"
     assert d.of(EXIT)[0].entry_time == entry.entry_time
+
+
+class TestExitTime:
+    @pytest.fixture
+    def bought(self, day):
+        return lambda: day(_rule("DE", DRIVE)).bar("DE", "09:30", 107, open_=106).report(FILLED, "DE").bar("DE", "13:50", 108)
+
+    def test_sold_with_the_last_bar_before_it_like_any_order_of_the_day(self, bought):
+        d = bought()
+        assert len(d.orders()) == 1
+        d.bar("DE", "13:55", 109).tick("14:00:02").tick("14:00:40").report(CLOSED, "DE").tick("15:56")
+        assert d.orders()[1:] == [("SELL", "DE", "bar_close", 109.0)], "once, and not MOC: that is worked until the close"
+
+    def test_a_missing_bar_holds_it_up_for_30_seconds_only(self, bought):
+        d = bought().tick("14:00:29")
+        assert len(d.orders()) == 1
+        d.tick("14:00:30")
+        assert d.orders()[1:] == [("SELL", "DE", "bar_close", 108.0)]
+
+    def test_after_a_restart(self, bought):
+        d = bought().restart("14:20").tick("14:20:01")
+        assert d.orders()[1:] == [("SELL", "DE", "bar_close", 108.0)]
+        d.restart("14:21").tick("14:21:01")
+        assert len(d.orders()) == 3, "without a report the exit is given again; the runner knows if it was sent"
 
 
 class TestEntryTimes:

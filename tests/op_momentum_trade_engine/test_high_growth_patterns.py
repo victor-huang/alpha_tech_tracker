@@ -24,7 +24,8 @@ from alpha_tech_tracker.op_momentum_strategy.strategies.slots import EvenSlots
 CONFIG_FILE = Path(op.__path__[0]) / "monitor_configs" / "2026-12-22_hgtp.json"
 CONFIG = load_config(CONFIG_FILE)
 RAW = json.loads(CONFIG_FILE.read_text())
-SPEC = {r.key: r for r in CONFIG.rules}
+WITH_DELL = load_config(CONFIG_FILE.with_name("2026-12-28_hgtp.json"))  # DELL in place of CRWD
+SPEC = {r.key: r for r in WITH_DELL.rules + CONFIG.rules}
 DAY = date(2026, 12, 1)
 
 
@@ -97,6 +98,18 @@ def test_gap_follow_and_gap_trend_agree(open_, close, ma20, follow, agree):
     assert _side("QBTS:gap_trend_agree", _ctx(ma20=ma20), bars) == agree
 
 
+@pytest.mark.parametrize("open_,close,side", [(102.6, 103, 1), (97.4, 98, 1), (102.6, 102.6, 0), (97.4, 97, 0), (102.5, 103, 0),
+                                              (97.5, 98, 0)])
+def test_gap_first_bar_up_long(open_, close, side):
+    assert _side("DELL:gap_first_bar_up_long", _ctx(), _bars(open_, {"09:30": close})) == side
+
+
+@pytest.mark.parametrize("prior_low,close,side", [(92, 99, -1), (92, 101, 0), (92, 100, 0), (93, 99, 0), (95, 99, 0)])
+def test_prior_strong_close_short(prior_low, close, side):
+    ctx = _ctx(prior_low=prior_low, prior_high=prior_low + 10)  # closed at 100: 0.8, 0.7 and 0.5 of the range
+    assert _side("DELL:prior_strong_close_short", ctx, _bars(100, {"09:30": 105, "09:55": close})) == side
+
+
 def test_entry_price_and_stop():
     signal = evaluate(SPEC["SNDK:gap_follow"], _ctx(), {"SNDK": _bars(98, {"09:30": 97, "09:55": 96})})
     assert (signal.side, signal.entry_price, signal.stop) == (-1, 96, 99)
@@ -112,7 +125,7 @@ def test_no_signal_without_the_bars_or_on_a_skipped_ticker():
         assert evaluate(spec, _ctx(), missing) is None
 
 
-@pytest.mark.parametrize("spec", CONFIG.rules, ids=lambda s: s.key)
+@pytest.mark.parametrize("spec", SPEC.values(), ids=lambda s: s.key)
 def test_bars_after_the_decision_bar_change_nothing(spec):
     rng, fired = np.random.RandomState(7), 0
     times = [time(9 + (30 + 5 * k) // 60, (30 + 5 * k) % 60) for k in range(78)]
@@ -122,7 +135,7 @@ def test_bars_after_the_decision_bar_change_nothing(spec):
             return {t: {"open": o, "high": max(o, c), "low": min(o, c), "close": c}
                     for t, o, c in zip(times, prices, prices[1:])}
         bars = {spec.ticker: path(rng.uniform(85, 115)), "QQQ": path(500)}
-        ctx = _ctx(ma20=rng.uniform(90, 110), prior_open=rng.uniform(85, 115), prior_low=rng.uniform(95, 100),
+        ctx = _ctx(ma20=rng.uniform(90, 110), prior_open=rng.uniform(85, 115), prior_low=rng.uniform(95, 100), prior_high=rng.uniform(100, 105),
                    stage={"up": UP, "down": DOWN, "all": FLAT}[spec.stage])
         cut = {name: {t: b for t, b in x.items() if t <= spec.decision_bar} for name, x in bars.items()}
         signal = evaluate(spec, ctx, bars)
@@ -173,7 +186,24 @@ def test_a_trade_without_a_stop_is_held():
     assert not _trade(stop=None).on_bar(datetime(2026, 12, 1, 10, 0), 1)
 
 
-@pytest.mark.parametrize("trade", [_trade(), _trade(stop=None, last_stop_bar=time(15, 40))])
+def test_a_trade_with_an_exit_time_ends_with_the_bar_before_it():
+    trade = _trade(stop=None, exit_at=time(14, 0))
+    assert not trade.on_bar(datetime(2026, 12, 1, 9, 55), 99) and not trade.on_bar(datetime(2026, 12, 1, 13, 50), 101)
+    assert trade.on_bar(datetime(2026, 12, 1, 13, 55), 102)
+    assert (trade.exit_price, trade.exit_reason, trade.exit_time) == (102, "time", datetime(2026, 12, 1, 13, 55))
+    late = _trade(stop=None, exit_at=time(14, 0))  # the bar of 13:55 never came
+    assert late.on_bar(datetime(2026, 12, 1, 14, 5), 103) and late.exit_reason == "time"
+    stopped = _trade(exit_at=time(14, 0))
+    assert stopped.on_bar(datetime(2026, 12, 1, 13, 55), 90) and stopped.exit_reason == "stop"
+
+
+def test_a_trade_saved_before_exit_times_existed_is_still_read():
+    d = _trade().to_dict()
+    del d["exit_at"]
+    assert PatternTrade.from_dict(d) == _trade()
+
+
+@pytest.mark.parametrize("trade", [_trade(), _trade(stop=None, last_stop_bar=time(15, 40)), _trade(exit_at=time(14, 0))])
 def test_trade_round_trip(trade):
     assert PatternTrade.from_dict(json.loads(json.dumps(trade.to_dict()))) == trade
     trade.close_at(datetime(2026, 12, 1, 15, 55), 101.0)
@@ -292,6 +322,14 @@ def test_the_most_shares_an_order_may_have():
     assert CONFIG.max_shares is None and parse_config({**RAW, "max_shares": 1}).max_shares == 1
 
 
+def test_the_config_with_dell():
+    assert len(WITH_DELL.rules) == 13 and len(WITH_DELL.tickers) == 11
+    assert set(WITH_DELL.tickers) ^ set(CONFIG.tickers) == {"DELL", "CRWD"}
+    assert {r.key: r.exit for r in WITH_DELL.rules if r.exit} == {"DELL:gap_first_bar_up_long": time(14, 0)}
+    assert WITH_DELL.additions == CONFIG.additions and SPEC["DELL:prior_strong_close_short"].side == "short"
+    assert next(r for r in WITH_DELL.rules if r.ticker == "BE").side == "long"
+
+
 def _edited(edit):
     raw = copy.deepcopy(RAW)
     edit(raw)
@@ -319,6 +357,10 @@ def _edited(edit):
     (lambda c: c["rules"][0].update(entry="09:33"), "entry"),
     (lambda c: c["rules"][0].update(entry="09:30"), "entry"),
     (lambda c: c["rules"][0].update(entry="15:55"), "entry"),
+    (lambda c: c["rules"][0].update(exit="10:00"), "exit has to come after"),
+    (lambda c: c["rules"][0].update(exit="14:02"), "exit has to be the end"),
+    (lambda c: c["rules"][0].update(exit="16:00"), "exit has to be the end"),
+    (lambda c: c["rules"][0].update(rule="prior_strong_close_short", params={"range_share": 0.7}, side="long"), "only ever shorts"),
     (lambda c: c["rules"][0].update(side="buy"), "side"),
     (lambda c: c["rules"][0].update(stage="ma-up"), "stage"),
     (lambda c: c["rules"][0].update(mode="on"), "mode"),

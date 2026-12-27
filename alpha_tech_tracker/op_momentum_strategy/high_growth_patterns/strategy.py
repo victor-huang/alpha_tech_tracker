@@ -24,7 +24,7 @@ from .book import SHADOW, DailyBook, Decision
 from .config import BookConfig
 from .ranks import FixedRanks
 from .rules import LONG, RULE_TYPES, can_fire, evaluate, inputs
-from .trades import PatternTrade
+from .trades import CLOSE, STOP, TIME, PatternTrade
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +87,8 @@ class HighGrowthTickerPatternsStrategy:
                 self._exit(ticker)
             elif now.time() >= self.context.close_orders_at:
                 self._close(ticker)
+            elif self._overdue(ticker, now):  # its last bar hasn't come
+                self._close(ticker, TIME)
 
     def on_report(self, report):
         trade = self.trades.get(report.ticker)
@@ -253,7 +255,7 @@ class HighGrowthTickerPatternsStrategy:
             self._say(SYSTEM, f"NOT TRADED {self._words(signal)} | {refusal}", ticker)
             return refusal
         trade = PatternTrade(ticker, signal.spec.rule, signal.side, self._at(signal.spec.decision_bar),
-                             signal.entry_price, signal.stop)
+                             signal.entry_price, signal.stop, exit_at=signal.spec.exit)
         self.trades[ticker], self.status[ticker] = trade, SENT  # before it is sent: the runner saves state() on the way
         refusal = self._send(ENTER, trade, "BUY" if signal.side == LONG else "SHORT", BAR_CLOSE, signal.entry_price,
                              self._words(signal))
@@ -336,8 +338,12 @@ class HighGrowthTickerPatternsStrategy:
                 self._exit(ticker)
                 return
 
-    def _close(self, ticker):
-        self.trades[ticker].close_at(*self._latest(ticker))
+    def _overdue(self, ticker, now) -> bool:
+        exit_at = self.trades[ticker].exit_at
+        return exit_at is not None and now >= self._at(exit_at) + BAR_WAIT
+
+    def _close(self, ticker, reason=CLOSE):
+        self.trades[ticker].close_at(*self._latest(ticker), reason)
         self._exit(ticker)
 
     def _latest(self, ticker):
@@ -348,11 +354,12 @@ class HighGrowthTickerPatternsStrategy:
         return today.index[-1], float(today["close"].iloc[-1])
 
     def _exit(self, ticker):
-        """The exit of a trade that is over, at the latest price."""
+        """The exit of a trade that is over, at the latest price. MOC is worked until the close, so an exit during the session goes
+        out like any other order."""
         trade = self.trades[ticker]
         self.status[ticker] = CLOSING
         self._send(EXIT, trade, "SELL" if trade.side == LONG else "COVER",
-                   STOP_ORDER if trade.exit_reason == "stop" else MOC, self._latest(ticker)[1],
+                   {STOP: STOP_ORDER, TIME: BAR_CLOSE}.get(trade.exit_reason, MOC), self._latest(ticker)[1],
                    f"{ticker} | {trade.rule} | {trade.exit_reason}")
 
     # --- helpers --------------------------------------------------------------------

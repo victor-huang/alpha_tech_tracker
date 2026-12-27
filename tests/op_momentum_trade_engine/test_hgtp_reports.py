@@ -213,8 +213,11 @@ def test_the_mock_engine_s_files_are_not_the_paper_engine_s(tmp_path):
 
 def test_the_thresholds_of_the_frozen_ledger():
     limits = hgtp_report.thresholds(hgtp_report.read_baseline())
-    assert set(limits) == {r.key for r in CONFIG.active_rules}
-    assert {k.split(":")[0] for k, v in limits.items() if v["judge"] == 60} == {"BE", "APP", "CRWV", "ASTS"}
+    book = {r.key for r in load_config(hgtp_replay.BOOK).active_rules}
+    assert book < set(limits) and {r.key for r in CONFIG.active_rules} < set(limits), "the book as it is and the one before"
+    assert set(limits) - book == {"CRWD:gap_down_bounce"}
+    assert {k.split(":")[0] for k, v in limits.items() if v["judge"] == 60} == {"DELL", "APP", "CRWV", "ASTS"}
+    assert limits["BE:gap_fade"]["trades"] == 115, "the buys only, from the newer ledger"
     fade = limits["ALAB:prior_big_fade"]
     assert (fade["trades"], round(fade["mean"]), round(fade["drop"], -2)) == (41, 270, -1200)
 

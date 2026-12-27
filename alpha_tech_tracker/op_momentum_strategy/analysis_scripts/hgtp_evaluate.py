@@ -22,7 +22,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.hgtp_replay import (  # noqa: E402
-    CONFIG, DATA_END, dollars, run_book, summary,
+    BOOK, DATA_END, dollars, run_book, summary,
 )
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.hgtp_report import _drawdown, load_trades  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns.config import load_config, parse_config  # noqa: E402
@@ -73,7 +73,7 @@ def new_config(raw, rows):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", default=str(CONFIG))
+    parser.add_argument("--config", default=str(BOOK))
     parser.add_argument("--start", type=date.fromisoformat, default=date(2020, 1, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=DATA_END)
     parser.add_argument("--slots", type=int, nargs="+", default=[])

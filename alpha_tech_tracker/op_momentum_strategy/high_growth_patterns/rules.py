@@ -23,7 +23,8 @@ class RuleSpec:
     side: str = "both"
     stage: str = "all"  # or "up" / "down": the moving-average stage the ticker has to be in
     params: Mapping[str, float] = field(default_factory=dict)
-    stop_adr: Optional[float] = None  # stop distance in ADR; None = held to the close
+    stop_adr: Optional[float] = None  # stop distance in ADR; None = no stop
+    exit: Optional[time] = None  # closed when the bar that ends then has ended; None = held to the close
     rank: float = 0.0
     mode: str = "live"
 
@@ -59,14 +60,15 @@ class RuleType:
     distance: Callable  # how far the day is past the rule's cutoff, in the cutoff's unit; negative: not reached
     reference: Optional[str] = None  # another ticker whose bars it reads
     long_only: bool = False
+    short_only: bool = False
 
 
 RULE_TYPES: Dict[str, RuleType] = {}
 
 
-def rule_type(name, *params, distance, reference=None, long_only=False):
+def rule_type(name, *params, distance, reference=None, long_only=False, short_only=False):
     def register(decide):
-        RULE_TYPES[name] = RuleType(decide, params, distance, reference, long_only)
+        RULE_TYPES[name] = RuleType(decide, params, distance, reference, long_only, short_only)
         return decide
     return register
 
@@ -161,6 +163,19 @@ def _gap_follow(v, gap_adr):
 def _gap_trend_agree(v, gap_adr):
     side = _gap_follow(v, gap_adr)
     return side if side == _sign(v.ctx.prior_close - v.ctx.ma20) else 0
+
+
+@rule_type("gap_first_bar_up_long", "gap_adr", distance=_past_gap, long_only=True)
+def _gap_first_bar_up_long(v, gap_adr):
+    """A gap either way, bought when the first bar closes above its open."""
+    return LONG if abs(v.gap) > gap_adr and v.first["close"] > v.first["open"] else 0
+
+
+@rule_type("prior_strong_close_short", "range_share", distance=lambda v, range_share: v.prior_share - range_share,
+           short_only=True)
+def _prior_strong_close_short(v, range_share):
+    """The prior session closed near its high, and the ticker is below today's open at the entry time."""
+    return SHORT if v.prior_share > range_share and v.move < 0 else 0
 
 
 def can_fire(spec: RuleSpec, ctx: DayContext) -> bool:
