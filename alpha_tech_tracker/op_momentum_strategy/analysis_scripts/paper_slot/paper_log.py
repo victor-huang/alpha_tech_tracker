@@ -1,0 +1,345 @@
+"""Paper log of the shared fourth slot (SPCX, FTNT, MPC) and of the rules only watched (ANT, FTNT after 10:30).
+
+It places no orders. Everything is worked out from Alpaca's SIP bars and quotes, so `log` can run any time after the close
+and fills in every session it has missed. Rules and priority: sections 18, 20-22 of
+research/findings/intra_day_stock_pattern_discovery_dec_2026.md.
+
+  signal            today's signals and the slot's trade, from 09:35 ET on. Until 09:51 the full-market bars are not served, so
+                    it uses IEX's own (a thin feed: prices can differ, `log` decides)
+  log               add the finished sessions that are not in the ledger yet
+  fill DAY NAME ENTRY EXIT    (NAME: ticker or rule) note your own fill prices for a logged trade
+  report            totals for the slot and for each rule
+
+P&L is on $10k a trade: `net` = bar closes less the study's cost; `quotes` = bought at the ask, sold at the bid.
+usage: paper_log.py [--ledger CSV] [--start 2026-12-28] {signal,log,fill,report}"""
+import argparse
+import os
+import sys
+from collections import namedtuple
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT))
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import session_close  # noqa: E402
+
+LEDGER = ROOT / "logs" / "paper_slot" / "ledger.csv"
+FIRST_DAY = date(2026, 12, 28)
+NY = "America/New_York"
+DOLLARS = 10_000
+WARM_UP_DAYS = 60  # calendar days before the first session: 20 sessions for the ADR and the MA20
+SIP_DELAY = timedelta(minutes=16)  # the account's data plan serves full-market data 15 minutes late
+SETTLED = timedelta(minutes=20)  # after the close, until the last bars and quotes are served
+OPEN, FULL_CLOSE = time(9, 30), time(16, 0)
+
+Rule = namedtuple("Rule", "name ticker sell cost_bps in_slot find")
+# facts of a day that are known at the open; None until there is enough history
+Facts = namedtuple("Facts", "open prev_open prev_close adr ma8 ma20")
+COLUMNS = ["day", "rule", "ticker", "status", "why", "buy_time", "sell_time", "shares", "entry_bar", "exit_bar", "entry_ask",
+           "exit_bid", "net", "quotes", "my_entry", "my_exit"]
+
+
+# --- the rules: find(facts, bars) -> (start of the bar to buy at the close of, or None; the reason in words) ---
+def red_day_gap_up(f, bars):
+    hit = f.prev_close < f.prev_open and f.open > f.prev_close
+    return OPEN if hit else None, f"yesterday {f.prev_open:.2f} -> {f.prev_close:.2f}, open {f.open:.2f}"
+
+
+def gap_down_quarter_adr(f, bars):
+    gap = (f.open - f.prev_close) / f.adr
+    return OPEN if gap < -0.25 else None, f"gap {gap:+.2f} ADR (needs under -0.25)"
+
+
+def gap_down_below_ma8(f, bars):
+    hit = f.prev_close < f.ma8 and f.open < f.prev_close
+    return OPEN if hit else None, f"yesterday's close {f.prev_close:.2f} vs MA8 {f.ma8:.2f}, open {f.open:.2f}"
+
+
+def every_day(f, bars):
+    return OPEN, "every session"
+
+
+def dip_below_ma20(f, bars):
+    text = f"yesterday's close {f.prev_close:.2f} vs MA20 {f.ma20:.2f}"
+    if f.prev_close >= f.ma20:
+        return None, text
+    high = bars.high.cummax()
+    window = np.array([time(10, 30) <= t <= time(14, 25) for t in bars.index])  # bars that close from 10:35 to 14:30
+    hits = bars.index[window & ((high - bars.close) >= 0.3 * f.adr).values]
+    if len(hits):
+        return hits[0], text
+    if not window.any():
+        return None, text + ", 10:35 not reached"
+    return None, text + f", no 0.3 ADR dip from 10:35 to {min(bar_end(bars.index[-1]), time(14, 30)):%H:%M}"
+
+
+RULES = [  # the slot's rules come first, in its order of priority
+    Rule("SPCX red day + gap up", "SPCX", time(12, 0), 15, True, red_day_gap_up),
+    Rule("FTNT gap down", "FTNT", FULL_CLOSE, 8, True, gap_down_quarter_adr),
+    Rule("MPC gap down below MA8", "MPC", time(14, 0), 7, True, gap_down_below_ma8),
+    Rule("ANT every session", "ANT", FULL_CLOSE, 15, False, every_day),
+    Rule("FTNT after 10:30", "FTNT", FULL_CLOSE, 5, False, dip_below_ma20),
+]
+
+
+def bar_end(t):
+    return (datetime.combine(date.min, t) + timedelta(minutes=5)).time()
+
+
+def facts_of(sessions, day):
+    """The day's open and what the sessions before it say. sessions: {date: bars indexed by start time}."""
+    past = [sessions[d] for d in sorted(sessions) if d < day]
+    if not past:
+        return None
+    closes = [b.close.iloc[-1] for b in past]
+    ranges = [b.high.max() - b.low.min() for b in past]
+    mean = lambda values, n: float(np.mean(values[-n:])) if len(values) >= n else None
+    return Facts(sessions[day].open.iloc[0], past[-1].open.iloc[0], closes[-1], mean(ranges, 20), mean(closes, 8), mean(closes, 20))
+
+
+def day_rows(day, sessions, quote):
+    """One row per rule for a session. sessions: {ticker: {date: bars}}; quote(ticker, day, time) -> (bid, ask)."""
+    rows, holder = [], None
+    for rule in RULES:
+        row = dict.fromkeys(COLUMNS)
+        row.update(day=day.isoformat(), rule=rule.name, ticker=rule.ticker)
+        rows.append(row)
+        if session_close(day) != FULL_CLOSE:
+            row.update(status="half-day", why="half-days are not traded")
+            continue
+        own = sessions[rule.ticker]
+        bars = own.get(day)
+        if bars is None or bars.index[0] != OPEN:
+            row.update(status="NO DATA", why="no 09:30 bar")
+            continue
+        facts = facts_of(own, day)
+        try:
+            start, row["why"] = rule.find(facts, bars)
+        except (TypeError, AttributeError):  # an average that does not exist yet
+            row.update(status="NO DATA", why="not enough history")
+            continue
+        if start is None:
+            row["status"] = "no signal"
+            continue
+        if not rule.in_slot:
+            row["status"] = "watched"
+        elif holder:
+            row.update(status="lost the slot", why=f"{row['why']}; {holder} has it")
+        else:
+            row["status"], holder = "TRADE", rule.ticker
+        entry = bars.close[start]
+        held = bars[[bar_end(t) <= rule.sell for t in bars.index]] if rule.sell != FULL_CLOSE else bars
+        ends = held.index[-1]
+        row.update(buy_time=bar_end(start).strftime("%H:%M"), sell_time=rule.sell.strftime("%H:%M"), entry_bar=round(entry, 4))
+        row["shares"] = int(DOLLARS // entry)
+        if rule.sell != bar_end(ends):
+            row.update(status="NO DATA", why=f"{row['why']}; no bar ending {rule.sell:%H:%M}")
+            continue  # the slot stays used: at 09:35 nobody knew that the exit would be missing
+        leave = held.close.iloc[-1]
+        ask, bid = quote(rule.ticker, day, bar_end(start))[1], quote(rule.ticker, day, rule.sell)[0]
+        row.update(exit_bar=round(leave, 4), entry_ask=ask, exit_bid=bid,
+                   net=round(DOLLARS * (leave / entry - 1) - DOLLARS * rule.cost_bps / 1e4, 2))
+        if ask and bid:
+            row["quotes"] = round(DOLLARS * (bid / ask - 1), 2)
+    return rows
+
+
+# --- market data ---
+class Market:
+    def __init__(self):
+        from alpaca.data.historical import StockHistoricalDataClient
+        self.client = StockHistoricalDataClient(os.environ["ALPACA_API_KEY"], os.environ["ALPACA_SECRET_KEY"])
+
+    def sessions(self, start, end, feed="sip"):
+        """{ticker: {date: 5-min bars of the session by start time}}, split-adjusted; finished bars only."""
+        from alpaca.data.enums import Adjustment, DataFeed
+        from alpaca.data.requests import StockBarsRequest
+        from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+        frame = self.client.get_stock_bars(StockBarsRequest(
+            symbol_or_symbols=sorted({r.ticker for r in RULES}), timeframe=TimeFrame(5, TimeFrameUnit.Minute), feed=DataFeed(feed),
+            adjustment=Adjustment.SPLIT, start=pd.Timestamp(start, tz=NY).to_pydatetime(), end=end.to_pydatetime())).df
+        out = {r.ticker: {} for r in RULES}
+        if not len(frame):
+            return out
+        for ticker, bars in frame.groupby(level=0):
+            bars = bars.droplevel(0)
+            bars.index = bars.index.tz_convert(NY)
+            for day, x in bars.groupby(bars.index.date):
+                if ticker == "SPCX" and day < date(2026, 6, 12):  # the symbol was an ETF before
+                    continue
+                x = x[["open", "high", "low", "close"]].copy()
+                x.index = x.index.time
+                ended = [pd.Timestamp(datetime.combine(day, bar_end(t)), tz=NY) <= end for t in x.index]
+                x = x[(x.index >= OPEN) & (x.index < session_close(day)) & ended]
+                if len(x):
+                    out[ticker][day] = x
+        return out
+
+    def quote(self, ticker, day, at):
+        """(bid, ask) in force at a time of the day; at the close, the last one before it."""
+        from alpaca.data.enums import DataFeed
+        from alpaca.data.requests import StockQuotesRequest
+        t = pd.Timestamp(datetime.combine(day, at), tz=NY)
+        begin, end = (t - pd.Timedelta(seconds=5), t) if at == FULL_CLOSE else (t, t + pd.Timedelta(seconds=20))
+        limit = None if at == FULL_CLOSE else 1000  # the last quote is wanted at the close, so all of them; else the first
+        found = self.client.get_stock_quotes(StockQuotesRequest(symbol_or_symbols=ticker, feed=DataFeed.SIP, limit=limit,
+                                                                start=begin.to_pydatetime(), end=end.to_pydatetime())).df
+        if not len(found):
+            return None, None
+        found = found[(found.bid_price > 0) & (found.ask_price > found.bid_price)]
+        if not len(found):
+            return None, None
+        q = found.iloc[-1 if at == FULL_CLOSE else 0]
+        return float(q.bid_price), float(q.ask_price)
+
+
+# --- commands ---
+def read(path):
+    return pd.read_csv(path, dtype={"day": str}) if path.exists() else pd.DataFrame(columns=COLUMNS)
+
+
+def write(path, ledger):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".tmp")
+    ledger.to_csv(part, index=False)
+    part.replace(path)
+
+
+def finished(days, now):
+    """The sessions whose close is far enough back."""
+    return [d for d in days if pd.Timestamp(datetime.combine(d, session_close(d)), tz=NY) + SETTLED <= now]
+
+
+def log(path, first, now, market):
+    ledger = read(path)
+    done = set(ledger.day)
+    incomplete = set(ledger.day[(ledger.status == "NO DATA") | (ledger.net.notna() & ledger.quotes.isna())])  # tried again
+    sessions = market.sessions(first - timedelta(days=WARM_UP_DAYS), now - SIP_DELAY)
+    days = sorted({d for own in sessions.values() for d in own if d >= first})
+    new = [d for d in finished(days, now) if d.isoformat() not in done or d.isoformat() in incomplete]
+    for day in new:
+        old = ledger[ledger.day == day.isoformat()].set_index("rule")
+        rows = pd.DataFrame(day_rows(day, sessions, market.quote), columns=COLUMNS)
+        for name in ("my_entry", "my_exit"):  # keep what was noted by hand
+            rows[name] = rows.rule.map(old[name]) if len(old) else rows[name]
+        ledger = pd.concat([ledger[ledger.day != day.isoformat()], rows], ignore_index=True)
+    if new:
+        write(path, ledger.sort_values("day", kind="stable"))
+    print(f"{len(new)} session(s) added to {path}")
+    return ledger[ledger.day.isin([d.isoformat() for d in new])]
+
+
+def show(rows):
+    for day, x in rows.groupby("day"):
+        print(f"\n{day}")
+        for r in x.itertuples():
+            money = "" if pd.isna(r.net) else f"  {r.shares:.0f} sh {r.entry_bar:.2f} -> {r.exit_bar:.2f}  net {r.net:+.0f}"
+            money += "" if pd.isna(r.quotes) else f", at quotes {r.quotes:+.0f}"
+            print(f"  {r.status:14s}{r.rule:24s}{money}  ({r.why})")
+
+
+def signal(now, market):
+    day = now.date()
+    if now.time() < time(9, 35):
+        sys.exit("run it from 09:35 ET on: the entry is the close of the first 5-min bar")
+    sessions, feed = market.sessions(day - timedelta(days=WARM_UP_DAYS), now - SIP_DELAY), "full market"
+    if not all(day in own for own in sessions.values()):
+        feed = "IEX only, preliminary"
+        for ticker, own in market.sessions(day, now, feed="iex").items():
+            own = own.get(day)
+            if own is not None:
+                sessions[ticker][day] = own
+    if not any(day in own for own in sessions.values()):
+        sys.exit(f"no bars for {day}: not a session, or the feed is late")
+    holder = None
+    print(f"{day} {now:%H:%M} ET, prices: {feed}")
+    for rule in RULES:
+        bars = sessions[rule.ticker].get(day)
+        if session_close(day) != FULL_CLOSE or bars is None or bars.index[0] != OPEN:
+            print(f"  {rule.name:24s} not traded: half-day or no 09:30 bar")
+            continue
+        try:
+            start, why = rule.find(facts_of(sessions[rule.ticker], day), bars)
+        except (TypeError, AttributeError):
+            start, why = None, "not enough history"
+        action = "-"
+        if start is not None:
+            price = bars.close[start]
+            action = f"BUY {int(DOLLARS // price)} at about {price:.2f}, sell {rule.sell:%H:%M}"
+            if rule.in_slot and holder:
+                action = f"signal, but {holder} has the slot"
+            elif rule.in_slot:
+                holder, action = rule.ticker, "SLOT: " + action
+            else:
+                action = "watch only: " + action
+        print(f"  {rule.name:24s} {action}  ({why}; bars to {bar_end(bars.index[-1]):%H:%M})")
+    if holder is None:
+        print("  the slot has no trade today")
+
+
+def fill(path, day, name, entry, leave):
+    ledger = read(path)
+    of_day = ledger[(ledger.day == day) & ledger.net.notna()]
+    rows = of_day.index[of_day.ticker.str.upper().eq(name.upper()) | of_day.rule.str.upper().eq(name.upper())]
+    if not len(rows):
+        sys.exit(f"no logged trade of {name} on {day}: run `log` first, or check the name. Logged: {', '.join(of_day.rule) or 'none'}")
+    if len(rows) > 1:
+        sys.exit("which one? give the rule's name in quotes: " + ", ".join(f'"{r}"' for r in ledger.rule[rows]))
+    ledger.loc[rows[0], ["my_entry", "my_exit"]] = [entry, leave]
+    write(path, ledger)
+    r = ledger.loc[rows[0]]
+    print(f"{r.rule}: yours {DOLLARS * (leave / entry - 1):+.0f}, bars {DOLLARS * (r.exit_bar / r.entry_bar - 1):+.0f} before costs")
+
+
+def report(path):
+    ledger = read(path)
+    if not len(ledger):
+        sys.exit(f"{path} is empty: run `log` first")
+    print(f"{ledger.day.nunique()} sessions, {ledger.day.min()} to {ledger.day.max()}; $ on $10k a trade")
+    groups = [("THE SLOT", ledger[ledger.status == "TRADE"])]
+    groups += [(r.name + ("" if r.in_slot else " (watched)"), ledger[(ledger.rule == r.name) & ledger.net.notna()]) for r in RULES]
+    print(f"{'':36s}{'trades':>7s}{'won':>6s}{'net':>9s}{'a trade':>9s}{'at quotes':>11s}{'a trade':>9s}{'worst':>8s}")
+    for name, x in groups:
+        if not len(x):
+            print(f"{name:36s}{0:7d}")
+            continue
+        print(f"{name:36s}{len(x):7d}{(x.net > 0).mean():6.0%}{x.net.sum():+9.0f}{x.net.mean():+9.0f}{x.quotes.sum():+11.0f}"
+              f"{x.quotes.mean():+9.0f}{x.net.min():+8.0f}")
+    mine = ledger[ledger.my_entry.notna() & ledger.my_exit.notna() & ledger.net.notna()]
+    if len(mine):
+        own, bars = DOLLARS * (mine.my_exit / mine.my_entry - 1), DOLLARS * (mine.exit_bar / mine.entry_bar - 1)
+        print(f"your fills: {len(mine)} trades {own.sum():+.0f}, {(bars - own).mean() / DOLLARS * 1e4:+.1f} bps a trade behind the bar closes")
+    lost = ledger[ledger.status == "lost the slot"]
+    print(f"signals that lost the slot: {len(lost)} ({lost.net.sum():+.0f}); rows without data: {(ledger.status == 'NO DATA').sum()}; "
+          f"trades without quotes: {(ledger.net.notna() & ledger.quotes.isna()).sum()}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ledger", type=Path, default=LEDGER)
+    parser.add_argument("--start", type=date.fromisoformat, default=FIRST_DAY, help="first session of the log")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("signal", "log", "report"):
+        commands.add_parser(name)
+    noted = commands.add_parser("fill")
+    noted.add_argument("day")
+    noted.add_argument("name", help="ticker, or the rule's name when a ticker has two trades that day")
+    noted.add_argument("entry", type=float)
+    noted.add_argument("exit", type=float)
+    args = parser.parse_args()
+    now = pd.Timestamp.now(tz=NY)
+    if args.command == "signal":
+        signal(now, Market())
+    elif args.command == "log":
+        show(log(args.ledger, args.start, now, Market()))
+    elif args.command == "fill":
+        fill(args.ledger, args.day, args.name, args.entry, args.exit)
+    else:
+        report(args.ledger)
+
+
+if __name__ == "__main__":
+    main()

@@ -1749,6 +1749,8 @@ Script: `analysis_scripts/ten_ticker_intraday_dec_2026/fourth_slot.py`, output `
 
 - One trade a day at 09:35: SPCX's red day + gap up (sell 12:00), else FTNT's gap down over 0.25 ADR (sell the close), else MPC's gap down below its MA8
   (sell 14:00). Log every signal, also the ones that lose the slot, and the fills against the bar closes.
+- The log: `analysis_scripts/paper_slot/paper_log.py log` after the close (it catches up on missed days), `report` for the totals; it also follows ANT
+  (section 18) and FTNT after 10:30 (21.6). See its [README](../../analysis_scripts/paper_slot/README.md).
 - Decide after SPCX's Feb 9 2027 report: real money only if the slot is profitable by then and the 09:35 fills are close to the assumed costs.
 
 ## Caveats

@@ -1,0 +1,24 @@
+# Paper log of the shared fourth slot
+
+`paper_log.py` logs the paper trades of the extra slot shared by SPCX, FTNT and MPC, and the rules that are only watched (ANT every session, FTNT after
+10:30). Rules, backtests and the plan: sections 18 and 20–22 of
+[`intra_day_stock_pattern_discovery_dec_2026.md`](../../research/findings/intra_day_stock_pattern_discovery_dec_2026.md).
+It reads market data only and places no orders.
+
+From the repo root, with the virtualenv and the `ALPACA_*` keys set:
+
+| When | Command | What it does |
+| --- | --- | --- |
+| After the close (16:20 ET or any later day) | `python alpha_tech_tracker/op_momentum_strategy/analysis_scripts/paper_slot/paper_log.py log` | Adds every finished session since 2026-12-28 that is missing |
+| Any time | `… paper_log.py report` | Totals for the slot and each rule |
+| Optional, from 09:35 ET | `… paper_log.py signal` | Today's slot trade |
+| Optional | `… paper_log.py fill 2026-12-28 FTNT 201.50 203.10` | Notes your own fills, compared in the report |
+
+- Ledger: `logs/paper_slot/ledger.csv` (untracked), one row per rule and session, signals that lost the slot included.
+- `net` = bar closes less the study's cost; `quotes` = bought at the ask at the entry time, sold at the bid at the exit, no other cost.
+- Rows marked `NO DATA` and trades without quotes are tried again on every run.
+- When FTNT has two trades on a day, give `fill` the rule's name: `fill 2026-12-28 "FTNT gap down" 201.50 203.10`.
+- The data plan serves full-market bars 15 minutes late, so `signal` uses IEX prices until 09:51. On 128 sessions since 2026-06-23 they gave the
+  same slot trade on 121 days; the ledger always uses the full market.
+- Checked against `fourth_slot.py`: the same 65 slot trades from 2026-06-23 to 2026-12-24, each to the cent.
+- Tests: `tests/op_momentum_trade_engine/test_paper_log.py`.
