@@ -34,7 +34,7 @@ def history(until, count=25, level=100.0):
 @pytest.fixture
 def sessions():
     """Flat at 100 with a range of 2 for every ticker, and flat today: nothing signals but ANT."""
-    out = {t: history(DAY) for t in ("SPCX", "FTNT", "MPC", "ANT")}
+    out = {t: history(DAY) for t in sorted({r.ticker for r in pl.RULES})}
     for own in out.values():
         own[DAY] = bars(100, 100)
     return out
@@ -45,7 +45,7 @@ def quote(ticker, day, at):
 
 
 def rows(sessions, day=DAY):
-    return {r["rule"].split()[0] + ("*" if "after" in r["rule"] else ""): r for r in pl.day_rows(day, sessions, quote)}
+    return {r["rule"].split()[0] + ("*" if " after " in r["rule"] else ""): r for r in pl.day_rows(day, sessions, quote)}
 
 
 def red_yesterday(own):
@@ -54,7 +54,7 @@ def red_yesterday(own):
 
 def test_quiet_day_has_only_the_watched_rule(sessions):
     got = rows(sessions)
-    assert [got[k]["status"] for k in ("SPCX", "FTNT", "MPC", "ANT", "FTNT*")] == ["no signal"] * 3 + ["watched", "no signal"]
+    assert {k: r["status"] for k, r in got.items() if r["status"] != "no signal"} == {"ANT": "watched"} and len(got) == len(pl.RULES)
 
 
 def test_priority_and_lost_signals_keep_their_result(sessions):
@@ -62,7 +62,7 @@ def test_priority_and_lost_signals_keep_their_result(sessions):
     sessions["SPCX"][DAY] = bars(98, 99)
     sessions["FTNT"][DAY] = bars(99, 101)
     got = rows(sessions)
-    assert got["SPCX"]["status"] == "TRADE" and got["SPCX"]["sell_time"] == "12:00"
+    assert got["SPCX"]["status"] == "TRADE" and got["SPCX"]["exit_time"] == "12:00"
     assert got["FTNT"]["status"] == "lost the slot" and got["FTNT"]["net"] == pytest.approx(1e4 * (101 / 99 - 1) - 8, abs=0.01)
     assert sum(r["status"] == "TRADE" for r in got.values()) == 1
 
@@ -80,6 +80,62 @@ def test_mpc_sells_at_two(sessions):
     got = rows(sessions)["MPC"]
     assert got["status"] == "TRADE"
     assert got["exit_bar"] == pytest.approx(sessions["MPC"][DAY].close[time(13, 55)], abs=1e-4)
+
+
+def test_crwd_goes_before_ftnt_and_after_spcx(sessions):
+    sessions["CRWD"][DAY] = bars(98.9, 100)  # 0.55 ADR down, but the first bar has closed at its open
+    sessions["FTNT"][DAY] = bars(99, 101)
+    assert rows(sessions)["FTNT"]["status"] == "TRADE"
+    sessions["CRWD"][DAY].loc[time(9, 30), "close"] = 99.0
+    got = rows(sessions)
+    assert (got["CRWD"]["status"], got["FTNT"]["status"]) == ("TRADE", "lost the slot")
+    assert got["CRWD"]["exit_time"] == "16:00"
+    red_yesterday(sessions["SPCX"])
+    sessions["SPCX"][DAY] = bars(98, 99)
+    assert [rows(sessions)[k]["status"] for k in ("SPCX", "CRWD")] == ["TRADE", "lost the slot"]
+
+
+def test_dell_is_bought_after_a_gap_either_way_and_never_takes_the_slot(sessions):
+    for open_ in (99.4, 100.6):
+        sessions["DELL"][DAY] = bars(open_, 103)
+        sessions["DELL"][DAY].loc[time(9, 30), "close"] = open_ + 0.1
+        got = rows(sessions)
+        assert (got["DELL"]["status"], got["DELL"]["exit_time"], got["DELL*"]["status"]) == ("watched", "14:00", "no signal")
+
+
+@pytest.fixture
+def strong_close(sessions):
+    """DELL closed at the top of its range yesterday and falls today."""
+    own = sessions["DELL"]
+    last = max(d for d in own if d < DAY)
+    own[last] = bars(99, 101, width=0.1)
+    own[DAY] = bars(101, 97)
+    return sessions
+
+
+def test_the_dell_short_earns_when_it_falls(strong_close):
+    got, today = rows(strong_close)["DELL*"], strong_close["DELL"][DAY]
+    assert (got["status"], got["entry_time"], got["exit_time"]) == ("watched", "10:00", "16:00")
+    assert got["entry_bar"] == pytest.approx(today.close[time(9, 55)], abs=1e-4)
+    assert got["net"] == pytest.approx(-1e4 * (97 / today.close[time(9, 55)] - 1) - 7, abs=0.01) and got["net"] > 0
+    assert (got["entry_quote"], got["exit_quote"]) == (99.9, 100.1), "sold at the bid, bought back at the ask"
+    assert got["quotes"] == pytest.approx(-1e4 * (100.1 / 99.9 - 1), abs=0.01)
+
+
+def test_no_dell_short_under_the_short_sale_restriction_or_before_ten(strong_close):
+    facts, today = pl.facts_of(strong_close["DELL"], DAY), strong_close["DELL"][DAY]
+    assert pl.strong_close_then_down(facts, today[:5]) == (None, "yesterday closed at 95% of its range (needs over 70%), no bar ending 10:00")
+    today.loc[time(9, 40), "low"] = 90.0  # over 10% under yesterday's 101
+    assert "restriction" in rows(strong_close)["DELL*"]["why"]
+
+
+def test_fills_of_a_short(strong_close, tmp_path, capsys):
+    path = tmp_path / "ledger.csv"
+    pl.log(path, DAY, pd.Timestamp(f"{DAY} 17:00", tz=pl.NY), FakeMarket(strong_close))
+    pl.fill(path, str(DAY), "dell", 100.0, 99.0)
+    assert "yours +100" in capsys.readouterr().out
+    pl.report(path)
+    assert "1 trades +100" in capsys.readouterr().out
 
 
 def test_buying_at_the_ask_and_selling_at_the_bid(sessions):

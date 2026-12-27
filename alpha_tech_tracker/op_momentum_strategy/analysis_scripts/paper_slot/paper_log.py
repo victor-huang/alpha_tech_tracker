@@ -1,7 +1,8 @@
-"""Paper log of the shared fourth slot (SPCX, FTNT, MPC) and of the rules only watched (ANT, FTNT after 10:30).
+"""Paper log of the shared fourth slot (SPCX, CRWD, FTNT, MPC) and of the rules only watched (ANT, FTNT after 10:30, and DELL,
+which belongs in the book's three slots).
 
 It places no orders. Everything is worked out from Alpaca's SIP bars and quotes, so `log` can run any time after the close
-and fills in every session it has missed. Rules and priority: sections 18, 20-22 of
+and fills in every session it has missed. Rules and priority: sections 18, 20-23 of
 research/findings/intra_day_stock_pattern_discovery_dec_2026.md.
 
   signal            today's signals and the slot's trade, from 09:35 ET on. Until 09:51 the full-market bars are not served, so
@@ -10,7 +11,8 @@ research/findings/intra_day_stock_pattern_discovery_dec_2026.md.
   fill DAY NAME ENTRY EXIT    (NAME: ticker or rule) note your own fill prices for a logged trade
   report            totals for the slot and for each rule
 
-P&L is on $10k a trade: `net` = bar closes less the study's cost; `quotes` = bought at the ask, sold at the bid.
+P&L is on $10k a trade: `net` = bar closes less the study's cost; `quotes` = bought at the ask, sold at the bid
+(a short the other way round).
 usage: paper_log.py [--ledger CSV] [--start 2026-12-28] {signal,log,fill,report}"""
 import argparse
 import os
@@ -24,6 +26,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
+from alpha_tech_tracker.op_momentum_strategy.strategies.checks import short_sale_restricted  # noqa: E402
 from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import session_close  # noqa: E402
 
 LEDGER = ROOT / "logs" / "paper_slot" / "ledger.csv"
@@ -35,14 +38,14 @@ SIP_DELAY = timedelta(minutes=16)  # the account's data plan serves full-market 
 SETTLED = timedelta(minutes=20)  # after the close, until the last bars and quotes are served
 OPEN, FULL_CLOSE = time(9, 30), time(16, 0)
 
-Rule = namedtuple("Rule", "name ticker sell cost_bps in_slot find")
+Rule = namedtuple("Rule", "name ticker leave cost_bps in_slot find side", defaults=(1,))  # side: 1 buys, -1 shorts
 # facts of a day that are known at the open; None until there is enough history
-Facts = namedtuple("Facts", "open prev_open prev_close adr ma8 ma20")
-COLUMNS = ["day", "rule", "ticker", "status", "why", "buy_time", "sell_time", "shares", "entry_bar", "exit_bar", "entry_ask",
-           "exit_bid", "net", "quotes", "my_entry", "my_exit"]
+Facts = namedtuple("Facts", "open prev_open prev_high prev_low prev_close close_before adr ma8 ma20")
+COLUMNS = ["day", "rule", "ticker", "status", "why", "entry_time", "exit_time", "shares", "entry_bar", "exit_bar", "entry_quote",
+           "exit_quote", "net", "quotes", "my_entry", "my_exit"]
 
 
-# --- the rules: find(facts, bars) -> (start of the bar to buy at the close of, or None; the reason in words) ---
+# --- the rules: find(facts, bars) -> (start of the bar at whose close to enter, or None; the reason in words) ---
 def red_day_gap_up(f, bars):
     hit = f.prev_close < f.prev_open and f.open > f.prev_close
     return OPEN if hit else None, f"yesterday {f.prev_open:.2f} -> {f.prev_close:.2f}, open {f.open:.2f}"
@@ -56,6 +59,34 @@ def gap_down_quarter_adr(f, bars):
 def gap_down_below_ma8(f, bars):
     hit = f.prev_close < f.ma8 and f.open < f.prev_close
     return OPEN if hit else None, f"yesterday's close {f.prev_close:.2f} vs MA8 {f.ma8:.2f}, open {f.open:.2f}"
+
+
+def gap_down_first_bar_up(f, bars):
+    gap, first = (f.open - f.prev_close) / f.adr, bars.close[OPEN]
+    return OPEN if gap < -0.5 and first > f.open else None, f"gap {gap:+.2f} ADR (needs under -0.50), first bar {f.open:.2f} -> {first:.2f}"
+
+
+def gap_first_bar_up(f, bars):
+    gap, first = (f.open - f.prev_close) / f.adr, bars.close[OPEN]
+    hit = abs(gap) > 0.25 and first > f.open
+    return OPEN if hit else None, f"gap {gap:+.2f} ADR (needs over 0.25 either way), first bar {f.open:.2f} -> {first:.2f}"
+
+
+def strong_close_then_down(f, bars):
+    """The short at 10:00. The book has one trade a ticker and day, so none after DELL's 09:35 buy."""
+    share = (f.prev_close - f.prev_low) / max(f.prev_high - f.prev_low, 1e-9)
+    text = f"yesterday closed at {share:.0%} of its range (needs over 70%)"
+    if gap_first_bar_up(f, bars)[0]:
+        return None, "bought at 09:35 already"
+    at = time(9, 55)
+    if at not in bars.index:
+        return None, text + ", no bar ending 10:00"
+    text += f", open {f.open:.2f} -> {bars.close[at]:.2f}"
+    if not (share > 0.7 and bars.close[at] < f.open):
+        return None, text
+    if short_sale_restricted(bars.low[bars.index <= at].min(), f.prev_close, f.prev_low, f.close_before):
+        return None, text + "; short-sale restriction"
+    return at, text
 
 
 def every_day(f, bars):
@@ -78,11 +109,15 @@ def dip_below_ma20(f, bars):
 
 RULES = [  # the slot's rules come first, in its order of priority
     Rule("SPCX red day + gap up", "SPCX", time(12, 0), 15, True, red_day_gap_up),
+    Rule("CRWD gap down + first bar up", "CRWD", FULL_CLOSE, 15, True, gap_down_first_bar_up),
     Rule("FTNT gap down", "FTNT", FULL_CLOSE, 8, True, gap_down_quarter_adr),
     Rule("MPC gap down below MA8", "MPC", time(14, 0), 7, True, gap_down_below_ma8),
+    Rule("DELL gap + first bar up", "DELL", time(14, 0), 7, False, gap_first_bar_up),
+    Rule("DELL short after strong close", "DELL", FULL_CLOSE, 7, False, strong_close_then_down, -1),
     Rule("ANT every session", "ANT", FULL_CLOSE, 15, False, every_day),
     Rule("FTNT after 10:30", "FTNT", FULL_CLOSE, 5, False, dip_below_ma20),
 ]
+SIDE = {r.name: r.side for r in RULES}
 
 
 def bar_end(t):
@@ -97,7 +132,9 @@ def facts_of(sessions, day):
     closes = [b.close.iloc[-1] for b in past]
     ranges = [b.high.max() - b.low.min() for b in past]
     mean = lambda values, n: float(np.mean(values[-n:])) if len(values) >= n else None
-    return Facts(sessions[day].open.iloc[0], past[-1].open.iloc[0], closes[-1], mean(ranges, 20), mean(closes, 8), mean(closes, 20))
+    last = past[-1]
+    return Facts(sessions[day].open.iloc[0], last.open.iloc[0], last.high.max(), last.low.min(), closes[-1], closes[-2] if len(closes) > 1 else None,
+                 mean(ranges, 20), mean(closes, 8), mean(closes, 20))
 
 
 def day_rows(day, sessions, quote):
@@ -131,19 +168,20 @@ def day_rows(day, sessions, quote):
         else:
             row["status"], holder = "TRADE", rule.ticker
         entry = bars.close[start]
-        held = bars[[bar_end(t) <= rule.sell for t in bars.index]] if rule.sell != FULL_CLOSE else bars
+        held = bars[[bar_end(t) <= rule.leave for t in bars.index]] if rule.leave != FULL_CLOSE else bars
         ends = held.index[-1]
-        row.update(buy_time=bar_end(start).strftime("%H:%M"), sell_time=rule.sell.strftime("%H:%M"), entry_bar=round(entry, 4))
+        row.update(entry_time=bar_end(start).strftime("%H:%M"), exit_time=rule.leave.strftime("%H:%M"), entry_bar=round(entry, 4))
         row["shares"] = int(DOLLARS // entry)
-        if rule.sell != bar_end(ends):
-            row.update(status="NO DATA", why=f"{row['why']}; no bar ending {rule.sell:%H:%M}")
+        if rule.leave != bar_end(ends):
+            row.update(status="NO DATA", why=f"{row['why']}; no bar ending {rule.leave:%H:%M}")
             continue  # the slot stays used: at 09:35 nobody knew that the exit would be missing
         leave = held.close.iloc[-1]
-        ask, bid = quote(rule.ticker, day, bar_end(start))[1], quote(rule.ticker, day, rule.sell)[0]
-        row.update(exit_bar=round(leave, 4), entry_ask=ask, exit_bid=bid,
-                   net=round(DOLLARS * (leave / entry - 1) - DOLLARS * rule.cost_bps / 1e4, 2))
-        if ask and bid:
-            row["quotes"] = round(DOLLARS * (bid / ask - 1), 2)
+        near, far = (1, 0) if rule.side > 0 else (0, 1)  # of (bid, ask): a buy pays the ask and is sold at the bid
+        enter, out = quote(rule.ticker, day, bar_end(start))[near], quote(rule.ticker, day, rule.leave)[far]
+        row.update(exit_bar=round(leave, 4), entry_quote=enter, exit_quote=out,
+                   net=round(rule.side * DOLLARS * (leave / entry - 1) - DOLLARS * rule.cost_bps / 1e4, 2))
+        if enter and out:
+            row["quotes"] = round(rule.side * DOLLARS * (out / enter - 1), 2)
     return rows
 
 
@@ -268,7 +306,8 @@ def signal(now, market):
         action = "-"
         if start is not None:
             price = bars.close[start]
-            action = f"BUY {int(DOLLARS // price)} at about {price:.2f}, sell {rule.sell:%H:%M}"
+            words = ("BUY", "sell") if rule.side > 0 else ("SHORT", "cover")
+            action = f"{words[0]} {int(DOLLARS // price)} at about {price:.2f}, {words[1]} {rule.leave:%H:%M}"
             if rule.in_slot and holder:
                 action = f"signal, but {holder} has the slot"
             elif rule.in_slot:
@@ -291,7 +330,8 @@ def fill(path, day, name, entry, leave):
     ledger.loc[rows[0], ["my_entry", "my_exit"]] = [entry, leave]
     write(path, ledger)
     r = ledger.loc[rows[0]]
-    print(f"{r.rule}: yours {DOLLARS * (leave / entry - 1):+.0f}, bars {DOLLARS * (r.exit_bar / r.entry_bar - 1):+.0f} before costs")
+    side = SIDE[r.rule]
+    print(f"{r.rule}: yours {side * DOLLARS * (leave / entry - 1):+.0f}, bars {side * DOLLARS * (r.exit_bar / r.entry_bar - 1):+.0f} before costs")
 
 
 def report(path):
@@ -310,7 +350,8 @@ def report(path):
               f"{x.quotes.mean():+9.0f}{x.net.min():+8.0f}")
     mine = ledger[ledger.my_entry.notna() & ledger.my_exit.notna() & ledger.net.notna()]
     if len(mine):
-        own, bars = DOLLARS * (mine.my_exit / mine.my_entry - 1), DOLLARS * (mine.exit_bar / mine.entry_bar - 1)
+        dollars = mine.rule.map(SIDE) * DOLLARS
+        own, bars = dollars * (mine.my_exit / mine.my_entry - 1), dollars * (mine.exit_bar / mine.entry_bar - 1)
         print(f"your fills: {len(mine)} trades {own.sum():+.0f}, {(bars - own).mean() / DOLLARS * 1e4:+.1f} bps a trade behind the bar closes")
     lost = ledger[ledger.status == "lost the slot"]
     print(f"signals that lost the slot: {len(lost)} ({lost.net.sum():+.0f}); rows without data: {(ledger.status == 'NO DATA').sum()}; "
