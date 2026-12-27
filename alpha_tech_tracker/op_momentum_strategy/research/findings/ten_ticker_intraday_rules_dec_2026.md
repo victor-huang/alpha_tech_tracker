@@ -1636,7 +1636,7 @@ Added money goes in at that bar's close, pays the same cost, leaves with the tra
 
 Asked: how do the idle slot and the doubling change with the fourth slot shared by SPCX, FTNT and MPC (section 22 of
 [intra_day_stock_pattern_discovery_dec_2026.md](intra_day_stock_pattern_discovery_dec_2026.md)), and is there a better use of the free slot and the backup
-cash? `sizing_four_slots.py`, 15 plans, to 2026-12-24, BE buys only, output `logs/stock_pattern_20261212/sizing_four_slots_out.txt`.
+cash? `sizing_four_slots.py`, 18 plans, to 2026-12-24, BE buys only, output `logs/stock_pattern_20261212/sizing_four_slots_out.txt`.
 
 **Decision: don't change the idle-slot and doubling rules.** They count and add to the book's own trades only; the fourth slot's trade stays at $10k. No plan
 improves the return for the risk: they move profit, drawdown and cash together.
@@ -1670,8 +1670,34 @@ What $10k added earned, by where it went:
 - Adding only to trades that are ahead: no consistent difference.
 - With $70k of own cash, $17.5k a slot and no additions comes to about the same (+$70.5k in 2026, drawdown about −$3.0k; 2020–25 about −$6.7k). Additions
   only make sense if the backup is margin or cash used elsewhere.
-- If the rules are ever changed, the candidate is doubling the book's trades on days with two or more. The 15 plans were compared on the years the rules
+- If the rules are ever changed, the candidate is doubling the book's trades on days with two or more. The 18 plans were compared on the years the rules
   were found on, and the engine still can't add to an open trade.
+
+**Tested, not adopted: doubling on two or more trades** (four slots, against today's rule)
+
+| | Today's rule | 2+ book trades | 2+ trades, the slot's counted and doubled too |
+| --- | --- | --- | --- |
+| 2026 | +$64,358 | +$68,945 | +$71,093 |
+| Drawdown / worst day / Sharpe, 2026 | −$2,941 / −$1,510 / 5.07 | −$3,932 / −$1,662 / 5.04 | −$3,932 / −$1,662 / 4.94 |
+| 2020–25 | +$118,711 | +$128,654 | +$144,252 |
+| Drawdown / worst day / Sharpe, 2020–25 | −$4,667 / −$2,194 / 1.84 | −$4,667 / −$2,979 / 1.86 | −$5,265 / −$2,979 / 1.88 |
+| Peak cash | $70k | $70k | $80k |
+
+- It differs from today's rule only on days with two book trades: $10k more in each instead of the idle $10k split. Better in all 7 years, for a third more drawdown in
+  2026; the money added beyond today's rule earned +$62–68 per $10k, against +$86–131 for today's additions.
+
+**Tested, not adopted: doubling only on a fourth signal** (three book trades and a trade in the shared slot, which is known from 09:35)
+
+| $10k added to each book trade earned | With a fourth signal | Slot empty | Gap as large by chance |
+| --- | --- | --- | --- |
+| 2020–25 | +$214 (40 days) | +$114 (19 days) | 19% |
+| 2026 | +$130 (34 days) | +$62 (36 days) | 7% |
+| All | +$175 (74 days) | +$80 (55 days) | 3% |
+
+- As a rule it gives up +$6.2k in 2026 and +$6.5k over 2020–25: +$58,147 (Sharpe 5.11, drawdown −$2,325) and +$112,241 (1.79). Three-signal days pay too.
+- Not proven: one of many comparisons on the same years, and on two-trade days a slot trade went with worse results in 2020–25 (+$47 against +$81) and better in
+  2026 (+$91 against +$39). By the slot's ticker: FTNT +$181 (49 days), MPC +$216 (18), SPCX +$31 (7).
+- Track three- and four-signal days apart in paper trading. If the gap holds, add more on four-signal days rather than nothing on the others.
 
 ## 23. IONQ: in place of QBTS, and rules of its own (`ionq_rules.py`, `intraday_capture.py`, `against_qqq.py`)
 

@@ -89,6 +89,12 @@ def winners(m, d, base):
     return [(t, b, sum(u for *_, u in x) / len(keep)) for t, b in keep]
 
 
+def when(m, d, slot_too, base=today, slot_trade=False):
+    """Today's plan, but doubled only on the three-trade days on which the slot has a trade (four signals), or only on the others."""
+    if len(d.book) == 3 and bool(d.slot) != slot_too: return []
+    return base(m, d) + (each(m, d.slot, third(d.book), 10_000) if slot_trade and len(d.book) == 3 else [])
+
+
 PLANS = {  # name: (uses the slot, plan)
     "A  book only, no additions": (0, None),
     "B  book only, today's plan (idle + double)": (0, today),
@@ -104,6 +110,9 @@ PLANS = {  # name: (uses the slot, plan)
     "I  D, 3-trade days tripled (x3)": (1, lambda m, d: today(m, d, 10_000, 20_000)),
     "J  D, only into trades that are ahead": (1, lambda m, d: winners(m, d, today)),
     "K  F, only into trades that are ahead": (1, lambda m, d: winners(m, d, empty_slot)),
+    "M  D, doubled only with 4 signals (3 book + slot)": (1, lambda m, d: when(m, d, True)),
+    "N  M, the slot's trade doubled too": (1, lambda m, d: when(m, d, True, slot_trade=True)),
+    "O  D, doubled only with 3 signals (slot empty)": (1, lambda m, d: when(m, d, False)),
     "L  every trade x2": (1, lambda m, d: [(t, t.entry_bar, 10_000) for t in d.book + d.slot])}
 
 
@@ -142,6 +151,16 @@ def main():
             a = sum(m.added(t, bar) * usd / 10_000 for t, bar, usd in x); pnl.append(sum(t.pct for t in flat) * 100 + a); used.append(len(flat) * 10_000 + sum(u for *_, u in x)); add.append(a); addusd.append(sum(u for *_, u in x))
         p, u, a, au = pd.Series(pnl, days), np.array(used), np.array(add), np.array(addusd); base[name] = p
         print(f"{name:54s} peak ${u.max() / 1000:.0f}k | " + " | ".join(f"{k} {p[w].sum():+8,.0f} dd {fall(p[w]):+7,.0f} worst {p[w].min():+6,.0f} sharpe {p[w].mean() / p[w].std() * 252 ** .5:.2f} avg ${u[w].mean() / 1000:4.1f}k" + (f" added {a[w].sum():+7,.0f} = {a[w].sum() / au[w].sum() * 1e4:+4.0f} per $10k" if au[w].sum() else "") for k, w in per.items()))
+    print("\n3. three book trades: does a trade in the slot (a fourth signal) make them better?  $ per $10k added to the book's trades, by day")
+    F = E[(E.n == 3) & (E.to == "book trade")]; G = F.groupby(["day", "slot"]).usd.mean().reset_index(); G["base"] = [np.mean([t.pct for t in b[d]]) * 100 for d in G.day]
+    rng = np.random.default_rng(6)
+    for k, g in [("2020-25", G[G.day < "2026"]), ("2026", G[G.day >= "2026"]), ("all", G)]:
+        four, thr = g[g.slot == "slot trade too"], g[g.slot != "slot trade too"]; diff = four.usd.mean() - thr.usd.mean(); z = g.usd.values; n = len(four)
+        by = np.array([(lambda q: q[:n].mean() - q[n:].mean())(rng.permutation(z)) for _ in range(5000)])
+        q = lambda x: f"{len(x)} days {x.usd.mean():+.0f} (sd {x.usd.std():.0f}, up {(x.usd > 0).mean():.0%}, mean/sd {x.usd.mean() / x.usd.std():.2f}; without the 3 best {x.usd.sort_values()[:-3].mean():+.0f}; the trades themselves {x.base.mean():+.0f})"
+        print(f"  {k}: with a 4th {q(four)} | without {q(thr)} | difference {diff:+.0f}, by chance as large {(by >= diff).mean():.0%}")
+    y = G.assign(y=G.day.dt.year).pivot_table(index="y", columns="slot", values="usd", aggfunc=["size", "mean"]).round(0); print(y.to_string())
+    who = {d: s[d][0].ticker for d in G.day if d in s}; g = G[G.slot == "slot trade too"]; print("  by the slot's ticker:", {t: (len(x), round(x.usd.mean())) for t, x in g.groupby(g.day.map(who))})
     print("\nby year"); print(pd.DataFrame(base).resample("Y").sum().round(0).astype(int).set_axis(range(2020, 2027)).T.to_string())
     pd.DataFrame(base).round(2).to_csv("logs/stock_pattern_20261212/sizing_four_slots_days.csv")
 
