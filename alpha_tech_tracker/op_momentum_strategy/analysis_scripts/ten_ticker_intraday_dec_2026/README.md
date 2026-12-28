@@ -117,5 +117,14 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `half_days.py` | The 13 rules on random halves of the days (section 5). |
 | `rule_turns.py [TICKER]`, `rule_turns_chart.py [TICKER]` | A ticker's whole rule universe month by month, 2025–26, and its chart (section 6). |
 | `chart_regime.py [--show DELL]` | Daily and weekly trend as a way to choose rules (section 7). |
+| `why_rules_fade.py [TICKER] [YEAR]` | A ticker's best rules of one year taken apart: days right, best days, quarters, coin-flip check (section 9). |
+| `app_red_day_bounce.py` | APP's red-day bounce by year, next to the book's APP rule (section 9). |
+| `monthly_best.py [YEAR]`, `pick_month.py`, `percentile_bands.py` | Best rules of each month, picks at every month end, and middle-ranked rules, with what they made next (section 10). The first needs the `ALPACA_*` keys, the last the outputs of `blind_pick.py` and `intraday_share.py`. |
+| `rules_to_2024.py`, `top_rules_2024_vs_2025.py` | Rules chosen on 2020–24 in 2025 and 2026; the top 20% of 2024 against that of 2025 (section 11). |
+| `intraday_by_year.py`, `daily_trend_direction.py` | Intraday and overnight gain by year; 30 daily and weekly chart readings as the day's direction (section 12). |
+| `setup_families.py` | Eleven classic setups with fixed definitions, buy and short, with or against QQQ (section 13). |
+| `rule_groups.py`, `group_agreement.py` | The rule pool grouped by idea and likeness; trading when the groups agree (section 14). |
+| `own_rule_and_stage.py` | APP's red-day bounce on the other tickers; each ticker's own rules by stage; what tells a rule's next year (section 15). |
+| `new_rule.py [TICKER] [START]`, `gap_follow_size.py` | A ticker's best rules since a date against the days before; gap follow by gap size on 30 tickers (section 16, CRWV). |
 | `be_check.py [--end DATE]` | BE's gap fade by side, year and month, its last trades against earlier runs, pause limits per side, and the book with BE both ways, buying only, shorting only or left out (section 25). Counts BE's shorts although the config only buys. Run from the repo root. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |
