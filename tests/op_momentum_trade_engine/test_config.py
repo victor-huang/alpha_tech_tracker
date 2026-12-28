@@ -490,6 +490,37 @@ class TestAlpacaPaperKeys:
 
         assert client._api_key == "ENV_KEY"
 
+    def _two_accounts(self, tmp_path):
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps({
+            "alpaca": {"api_key": "PK_FIRST", "secret_key": "first_secret"},
+            "alpaca_paper": {"api_key": "PK_SECOND", "secret_key": "second_secret"},
+        }))
+        return str(config_file)
+
+    def test_an_engine_can_name_its_own_paper_section(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("ALPACA_API_KEY", "ENV_KEY")
+        monkeypatch.setenv("ALPACA_SECRET_KEY", "env_secret")
+        monkeypatch.setenv("ALPACA_PAPER_SECTION", "alpaca")
+
+        _load_config(self._two_accounts(tmp_path))
+        client = build_execution_client(is_paper=True, broker="alpaca")
+
+        assert (client._api_key, client._secret_key, client._is_paper_trading) == ("PK_FIRST", "first_secret", True)
+
+    @pytest.mark.parametrize("section", [None, {}, {"api_key": "PK"}, {"api_key": "PK", "secret_key": ""}])
+    def test_a_named_paper_section_without_keys_is_refused(self, tmp_path, monkeypatch, section):
+        monkeypatch.setenv("ALPACA_PAPER_SECTION", "mine")
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps({
+            "alpaca_paper": {"api_key": "PK_OTHER", "secret_key": "other"}, **({} if section is None else {"mine": section})}))
+
+        with pytest.raises(ValueError, match="mine"):
+            _load_config(str(config_file))
+
+        assert config_module._ALPACA_PAPER_KEYS == {}
+
+
 class TestFmtOption:
     """Issue 3: _fmt_option must label the strike as strike price, not fill price."""
 
