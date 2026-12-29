@@ -10,7 +10,6 @@ import pandas as pd
 from alpaca.data.enums import DataFeed
 
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_stats_report import (
-    MARKET_OPEN,
     build_extension_caps,
     build_ma20_distance,
     build_regime_state,
@@ -22,6 +21,7 @@ from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import (
     fetch_bars,
     fetch_daily_bars,
 )
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import regular_bars
 from alpha_tech_tracker.trade_api.alpaca_client.client import (
     AlpacaAPIClient,
     main_monthly_expiry,
@@ -133,7 +133,12 @@ def simulate_session(regular, or_bars, exit_time, trailing_ma, trailing_start_ba
 
 def build_session_outcomes(bars, or_bars, exit_time, trailing_start_bars, use_hard_stop,
                            ma_period, stop_pct=None, confirm_ma_period=None):
-    """Simulate every session for one ticker, keyed by date."""
+    """Simulate every session for one ticker, keyed by date.
+
+    Only regular-session bars count; on early-close days the time exit is the 13:00 close
+    at the latest.
+    """
+    bars = regular_bars(bars)
     period = ma_period if ma_period else 1
     trailing_ma = bars["Close"].rolling(period).mean().to_dict()
     confirm_ma = (
@@ -142,8 +147,7 @@ def build_session_outcomes(bars, or_bars, exit_time, trailing_start_bars, use_ha
     )
     outcomes = {}
     volume_history = []
-    for _, frame in bars.groupby(bars.index.date):
-        regular = frame[frame.index.time >= MARKET_OPEN]
+    for _, regular in bars.groupby(bars.index.date):
         if len(regular) <= or_bars:
             continue
         outcome = simulate_session(

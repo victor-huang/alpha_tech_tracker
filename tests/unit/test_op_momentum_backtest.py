@@ -424,16 +424,17 @@ class TestComputeSignalsBullishReentry:
 #   Post-open close=99.0 arms (99.0 < 103), close=99.5 does not hit hard_stop (99.5 < 103).
 #   Trade holds to EOD.
 
+# The window starts at 09:45 so the lookback bars are regular-session ones.
 _NARROW_OR_OPENING = [
-    ("09:30", 99.8, 100.0, 99.5, 99.8, 101.0, 101.0, _MA200),
-    ("09:35", 99.5,  99.8, 99.0, 99.4, 101.0, 101.0, _MA200),
-    ("09:40", 99.2,  99.5, 99.0, 99.1, 101.0, 101.0, _MA200),  # close=99.1 ≤ threshold=99.2 → BEARISH
+    ("09:45", 99.8, 100.0, 99.5, 99.8, 101.0, 101.0, _MA200),
+    ("09:50", 99.5,  99.8, 99.0, 99.4, 101.0, 101.0, _MA200),
+    ("09:55", 99.2,  99.5, 99.0, 99.1, 101.0, 101.0, _MA200),  # close=99.1 ≤ threshold=99.2 → BEARISH
 ]
 
 _NARROW_OR_PRE_OPEN = [
-    ("09:15", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
-    ("09:20", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
-    ("09:25", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
+    ("09:30", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
+    ("09:35", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
+    ("09:40", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
 ]
 
 
@@ -602,11 +603,11 @@ class TestOrVolRatioAccelerationBoost:
 class TestOrBarLookbackEffectiveOrRange:
     def test_narrow_or_range_changes_hard_stop_when_lookback_enabled(self):
         df = _make_bars("2025-01-02", _NARROW_OR_PRE_OPEN + _NARROW_OR_OPENING + [
-            ("09:45",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
-            ("09:50",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
+            ("10:00",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
+            ("10:05",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
         ])
         result = compute_signals_with_backtest(
-            df, opening_bars=3, or_bar_lookback=3
+            df, opening_bars=3, opening_start_time="09:45", or_bar_lookback=3
         )
 
         # With effective_or_range=10, bear_hard_stop=103 — close=99.5 doesn't hit it.
@@ -615,11 +616,11 @@ class TestOrBarLookbackEffectiveOrRange:
 
     def test_narrow_or_range_not_substituted_when_lookback_disabled(self):
         df = _make_bars("2025-01-02", _NARROW_OR_PRE_OPEN + _NARROW_OR_OPENING + [
-            ("09:45",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
-            ("09:50",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
+            ("10:00",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
+            ("10:05",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
         ])
         result = compute_signals_with_backtest(
-            df, opening_bars=3, or_bar_lookback=0
+            df, opening_bars=3, opening_start_time="09:45", or_bar_lookback=0
         )
 
         # Without substitution, bear_hard_stop=99.4 — close=99.5 hits it.

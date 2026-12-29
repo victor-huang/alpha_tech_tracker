@@ -73,5 +73,22 @@ def regular_session(bars):
     return bars[(clock >= MARKET_OPEN) & (clock < session_close(bars.index[0].date()))]
 
 
+def regular_bars(bars):
+    """`regular_session` for bars spanning any number of days."""
+    if bars.empty:
+        return bars
+    minutes = bars.index.hour * 60 + bars.index.minute
+    days = bars.index.normalize()
+    keep = (minutes >= _minute_of_day(MARKET_OPEN)) & (minutes < _minute_of_day(REGULAR_CLOSE))
+    early = [day for day in days.unique() if session_close(day.date()) < REGULAR_CLOSE]
+    if early:
+        keep &= ~(days.isin(early) & (minutes >= _minute_of_day(EARLY_CLOSE)))
+    return bars if keep.all() else bars[keep]
+
+
+def _minute_of_day(clock):
+    return clock.hour * 60 + clock.minute
+
+
 def period_start(timestamp):
     return timestamp.replace(second=0, microsecond=0) - timedelta(minutes=timestamp.minute % BAR_MINUTES)
