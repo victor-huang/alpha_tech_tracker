@@ -14,6 +14,11 @@ from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import (
     fetch_bars,
     fetch_daily_bars,
 )
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import (
+    is_trading_day,
+    regular_session,
+    session_close,
+)
 from alpha_tech_tracker.trade_api.alpaca_client.client import (
     AlpacaAPIClient,
     is_standard_contract,
@@ -80,6 +85,42 @@ def clamp_end_for_sip(end_date: date, feed: DataFeed, now_et=None):
     if feed != DataFeed.SIP:
         return end_date
     return min(end_date, latest_sip_date(now_et))
+
+
+def with_next_session(daily: pd.DataFrame, now_et=None):
+    """Add a placeholder row for the session after the last completed one.
+
+    The gate and trend builders label each row with what was known before that session
+    opened, so their newest state is one close behind. The placeholder makes the newest
+    state the coming session, judged on the last completed close. If the last row is
+    today's and the market is still open, that row already is the coming session.
+    """
+    if daily.empty:
+        return daily
+    now_et = now_et or pd.Timestamp.now(tz=MARKET_TIMEZONE)
+    last = daily.index[-1]
+    last_day = last.date() if hasattr(last, "date") else last
+    if last_day == now_et.date() and now_et.time() < session_close(last_day):
+        return daily
+    next_day = last_day + timedelta(days=1)
+    while not is_trading_day(next_day):
+        next_day += timedelta(days=1)
+    placeholder = daily.iloc[[-1]].copy()
+    placeholder.index = [last + (next_day - last_day)]
+    return pd.concat([daily, placeholder])
+
+
+def pending_close_note(entering, now_et=None):
+    """Warn when the gates are for today although today's session is already over.
+
+    SIP serves today's bars only from 20:00 ET, so a run between the close and then
+    cannot judge the next session yet. Returns "" when there is nothing to warn about.
+    """
+    now_et = now_et or pd.Timestamp.now(tz=MARKET_TIMEZONE)
+    if entering != now_et.date() or now_et.time() < session_close(entering):
+        return ""
+    return (f"NOTE: gates and trends are for today ({entering}), which has closed."
+            " Run again after 20:00 ET for the next session.")
 
 
 def build_ma20_distance(daily: pd.DataFrame):
@@ -340,7 +381,7 @@ def _print_watchlist(rows, week_count, regime_note):
     print("=" * 108)
     print(
         f"{'':11}{'tkr':6} {'days':>5} {'intraday hit':>13} {'EOD hit':>8}"
-        f" {'avg 15:50':>10} {'worst':>8} {'trend':>20} {'C/P':>6} {'vol':>7} {'gate':>7}"
+        f" {'avg EOD':>10} {'worst':>8} {'trend':>20} {'C/P':>6} {'vol':>7} {'gate':>7}"
     )
     order = {"long-bias": 0, "short-bias": 1, "no-bias": 2, "no-data": 3}
     for row in sorted(rows, key=lambda r: (order[r["bucket"]], -r.get("edge", 0))):
@@ -359,7 +400,8 @@ def _print_watchlist(rows, week_count, regime_note):
         )
     print("\nintraday hit = share of sessions whose move in the OR's direction reached the"
           " follow-through bar (default 0.25xADR)")
-    print("EOD hit      = share of sessions still profitable in that direction at 15:50")
+    print("EOD hit      = share of sessions still profitable in that direction at 15:50"
+          " (12:50 on early-close days)")
     print("gate: EXT = too far from the daily MA20 to enter that side;"
           " REGIME = benchmark below its MA20 blocks longs")
     print("bias labels describe the trailing window only — a 73-session walk-forward"
@@ -375,7 +417,7 @@ def _print_trend_table(results, lookback, flat_pct):
     print("=" * 104)
     print(
         f"{'tkr':6} {'trend':>20} {'MA20':>5} {'MA50':>5} {'MA200':>6}"
-        f" {'vs MA50':>8} {'runway':>8} {'50-200 gap':>11} {'thrust':>7} {'as of':>12}"
+        f" {'vs MA50':>8} {'runway':>8} {'50-200 gap':>11} {'thrust':>7} {'entering':>12}"
     )
     for ticker, stats in results.items():
         trend = stats["trend"]
@@ -402,9 +444,10 @@ def _session_frames(bars: pd.DataFrame):
 
 
 def _price_before_close(session_bars: pd.DataFrame, minutes_before: int):
-    """Close of the last 5-min bar ending at or before `minutes_before` before 16:00."""
+    """Close of the last 5-min bar ending at or before `minutes_before` before the close."""
+    session = session_bars.index[0].date()
     cutoff = (
-        datetime.combine(date.today(), SESSION_END) - timedelta(minutes=minutes_before)
+        datetime.combine(session, session_close(session)) - timedelta(minutes=minutes_before)
     ).time()
     prior = session_bars[session_bars.index.time < cutoff]
     return float(prior["Close"].iloc[-1]) if not prior.empty else None
@@ -415,7 +458,7 @@ def session_or_outcome(regular: pd.DataFrame, or_bars: int, followthrough_pct: f
 
     Bull sessions close the window above the midpoint, bear sessions below it.
     Excursion and 15:50 returns are signed in the direction of the setup, so a
-    positive number favours the trade on either side.
+    positive number favours the trade on either side. Early-close days use 12:50.
     """
     opening = regular.iloc[:or_bars]
     rest = regular.iloc[or_bars:]
@@ -458,7 +501,7 @@ def compute_or_direction_stats(
     """
     per_session = []
     for _, frame in _session_frames(bars):
-        regular = frame[frame.index.time >= MARKET_OPEN]
+        regular = regular_session(frame)
         if len(regular) <= or_bars:
             continue
         outcome = session_or_outcome(regular, or_bars, followthrough_pct)
@@ -503,7 +546,7 @@ def compute_session_snapshot(bars: pd.DataFrame, or_bars: int, session: date, ch
     by the OR's own direction call.
     """
     frame = bars[bars.index.date == session]
-    regular = frame[frame.index.time >= MARKET_OPEN]
+    regular = regular_session(frame)
     if len(regular) <= or_bars:
         return None
 
@@ -556,7 +599,7 @@ def session_split_factors(bars: pd.DataFrame, daily: pd.DataFrame):
     }
     factors = {}
     for session_date, frame in _session_frames(bars):
-        regular = frame[(frame.index.time >= MARKET_OPEN) & (frame.index.time < SESSION_END)]
+        regular = regular_session(frame)
         if regular.empty or not adjusted.get(session_date):
             continue
         ratio = float(regular["Close"].iloc[-1]) / adjusted[session_date]
@@ -572,7 +615,7 @@ def compute_opening_volume_stats(bars: pd.DataFrame, or_bars: int, baseline_sess
     split_factors = split_factors or {}
     opening_volumes = []
     for session_date, frame in _session_frames(bars):
-        regular = frame[frame.index.time >= MARKET_OPEN]
+        regular = regular_session(frame)
         if len(regular) < or_bars:
             continue
         volume = float(regular.iloc[:or_bars]["Volume"].sum()) * split_factors.get(session_date, 1.0)
@@ -905,7 +948,7 @@ def _print_or_direction_table(results, weeks):
         " returns signed with the setup)"
     )
     print("intraday hit = the move reached the follow-through bar;"
-          " EOD hit = still profitable at 15:50")
+          " EOD hit = still profitable at 15:50 (12:50 on early-close days)")
     print("=" * 128)
     for week_count in weeks:
         for direction in ("bull", "bear"):
@@ -913,7 +956,7 @@ def _print_or_direction_table(results, weeks):
             print(
                 f"{'tkr':6} {'days':>5} {'share':>7} {'bar':>14} {'intraday hit':>15}"
                 f" {'avg max gain':>13} {'best max gain':>14}"
-                f" {'EOD hit':>15} {'avg 15:50':>10} {'best':>8} {'worst':>8}"
+                f" {'EOD hit':>15} {'avg EOD':>10} {'best':>8} {'worst':>8}"
             )
             for ticker, stats in results.items():
                 summary = stats["or_direction"].get(week_count)
@@ -1254,7 +1297,7 @@ def collect_results(args):
     benchmark = fetch_daily_bars(
         [args.regime_symbol], daily_start, end_date, feed=feed
     ).get(args.regime_symbol, pd.DataFrame())
-    benchmark_regime = build_regime_state(benchmark, DAILY_MA_PERIOD)
+    benchmark_regime = build_regime_state(with_next_session(benchmark), DAILY_MA_PERIOD)
     benchmark_allows_longs = (
         benchmark_regime[max(benchmark_regime)] if benchmark_regime else None
     )
@@ -1265,6 +1308,7 @@ def collect_results(args):
     for ticker in args.tickers:
         bars = intraday.get(ticker, pd.DataFrame())
         daily_bars = daily.get(ticker, pd.DataFrame())
+        entry_daily = with_next_session(daily_bars)
         split_factors = session_split_factors(bars, daily_bars)
         spot, spot_source = reference_price(client, ticker, daily_bars)
         pin_price, pin_asof = compute_week_pin_price(daily_bars, end_date)
@@ -1295,9 +1339,9 @@ def collect_results(args):
                 bars, args.or_bars, end_date, checkpoints
             ) if snapshot_enabled and not bars.empty else None,
             "movement": movement,
-            "gate": gate_state(daily_bars, benchmark_allows_longs),
+            "gate": gate_state(entry_daily, benchmark_allows_longs),
             "trend": classify_daily_trend(
-                daily_bars, args.trend_slope_lookback, args.trend_flat_pct,
+                entry_daily, args.trend_slope_lookback, args.trend_flat_pct,
                 args.trend_cross_lookback, args.trend_thrust_vol,
             ) if not daily_bars.empty else {},
             "option_skew": {"error": "skipped"} if args.skip_options
@@ -1329,6 +1373,7 @@ def collect_results(args):
         "expiry": expiry,
         "feed": args.feed,
         "benchmark_allows_longs": benchmark_allows_longs,
+        "pending_close_note": pending_close_note(max(benchmark_regime, default=None)),
         "regime_symbol": args.regime_symbol,
         "snapshot_checkpoint_labels": [label for label, _ in checkpoints],
     }
@@ -1353,6 +1398,8 @@ def main():
             f" {'ABOVE' if benchmark_allows_longs else 'BELOW'} its daily MA20"
             f" -> longs {'allowed' if benchmark_allows_longs else 'BLOCKED'}"
         )
+    if context["pending_close_note"]:
+        regime_note += f"\n{context['pending_close_note']}"
     _print_watchlist(build_watchlist(results, longest), longest, regime_note)
     _print_trend_table(results, args.trend_slope_lookback, args.trend_flat_pct)
     _print_or_direction_table(results, sorted(args.weeks))

@@ -65,5 +65,13 @@ def session_close(day):
     return REGULAR_CLOSE
 
 
+def regular_session(bars):
+    """One day's bars from 09:30 up to that day's close, without premarket and after-hours bars."""
+    if bars.empty:
+        return bars
+    clock = bars.index.time
+    return bars[(clock >= MARKET_OPEN) & (clock < session_close(bars.index[0].date()))]
+
+
 def period_start(timestamp):
     return timestamp.replace(second=0, microsecond=0) - timedelta(minutes=timestamp.minute % BAR_MINUTES)

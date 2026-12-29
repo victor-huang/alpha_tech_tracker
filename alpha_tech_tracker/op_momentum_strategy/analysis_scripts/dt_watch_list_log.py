@@ -174,7 +174,7 @@ def _candidate_table(rows):
     if not rows:
         return "_none enterable_\n"
     header = (
-        "| tkr | intraday hit | EOD hit | avg 15:50 | worst | trend | C/P | vol | opt vol |\n"
+        "| tkr | intraday hit | EOD hit | avg EOD | worst | trend | C/P | vol | opt vol |\n"
         "|---|---:|---:|---:|---:|---|---:|---:|---:|\n"
     )
     lines = []
@@ -242,6 +242,8 @@ def write_watchlist(out_dir, enterable, blocked, context, week_count, results=No
              f"{'ABOVE' if allows else 'BELOW'} its daily MA20 -> longs "
              f"{'allowed' if allows else 'BLOCKED'}"
     )
+    if context.get("pending_close_note"):
+        gate_line += f". {context['pending_close_note']}"
     body = f"""# Watch list — as of {context['end_date']}
 
 Ranked over the trailing {week_count} week(s). **{gate_line}**
