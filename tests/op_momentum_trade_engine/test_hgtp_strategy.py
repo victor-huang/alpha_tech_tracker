@@ -265,6 +265,42 @@ class TestRefusedAndFailedEntries:
         assert [i.message for i in d.of(SYSTEM)] == [f"NOT TRADED AA | gap_fade short @ 107.00 | {RESTRICTED}"]
 
 
+class TestTheLastBar:
+    """At the closing-order time the clock is often ahead of the bar that ends then (12-28-2026: DELL's came a second late)."""
+
+    def _open(self, new_day, *tickers, **options):
+        d = new_day(*(_rule(t, FADE) for t in tickers), **options)
+        for t in tickers:
+            d.bar(t, "09:30", 107, open_=106)
+        for t in tickers:
+            d.report(FILLED, t)
+        return d
+
+    def test_is_waited_for_by_each_position_on_its_own(self, day):
+        d = self._open(day, "AA", "BB").bar("AA", "15:45", 105).bar("BB", "15:45", 105).bar("BB", "15:50", 103, late=0)
+        d.tick("15:55")
+        assert d.orders()[2:] == [("COVER", "BB", MOC, 103.0)]
+        d.bar("AA", "15:50", 104).tick("15:55:02").tick("15:55:40")
+        assert d.orders()[3:] == [("COVER", "AA", MOC, 104.0)], "at its price, once"
+
+    def test_for_30_seconds_at_most(self, day):
+        d = self._open(day, "AA").bar("AA", "15:45", 105).tick("15:55:29")
+        assert not d.of(EXIT)
+        assert d.tick("15:55:30").orders()[1:] == [("COVER", "AA", MOC, 105.0)]
+
+    def test_on_a_half_day(self, day):
+        d = self._open(day, "AA", day=HALF_DAY).bar("AA", "12:45", 105).tick("12:55")
+        assert not d.of(EXIT)
+        assert d.bar("AA", "12:50", 104).tick("12:55:02").orders()[1:] == [("COVER", "AA", MOC, 104.0)]
+
+    def test_is_the_one_that_ended_before_a_closing_time_inside_a_bar(self, day):
+        """Closing-auction orders go out at 15:48: the bar that ends at 15:45."""
+        d = self._open(day, "AA").bar("AA", "15:40", 105)
+        d.strategy.context = replace(d.strategy.context, close_orders_at=time(15, 48))
+        assert not d.tick("15:47:59").of(EXIT)
+        assert d.tick("15:48").orders()[1:] == [("COVER", "AA", MOC, 105.0)]
+
+
 class TestStops:
     def _open(self, day):
         """Long at 104 with the stop at 101."""
@@ -273,11 +309,11 @@ class TestStops:
     def test_on_a_close_beyond_it(self, day):
         d = self._open(day).report(FILLED, "AA").bar("AA", "10:00", 101, low=90)
         assert len(d.orders()) == 1, "the low doesn't count, nor a close at the stop"
-        d.bar("AA", "10:05", 100.9).bar("AA", "10:10", 99).tick("15:55")
+        d.bar("AA", "10:05", 100.9).bar("AA", "10:10", 99).tick("15:55:30")
         assert d.orders()[1:] == [("SELL", "AA", STOP, 100.9)]
 
     def test_not_on_the_last_bars(self, day):
-        d = self._open(day).report(FILLED, "AA").bar("AA", "15:45", 90).tick("15:55")
+        d = self._open(day).report(FILLED, "AA").bar("AA", "15:45", 90).tick("15:55:30")
         assert d.orders()[1:] == [("SELL", "AA", MOC, 90.0)]
 
     def test_that_was_hit_while_the_entry_was_still_out(self, day):
@@ -289,7 +325,7 @@ class TestStops:
     def test_a_failed_close_is_left_to_the_runner(self, day):
         d = self._open(day).report(FILLED, "AA").bar("AA", "10:00", 100).report(CLOSE_FAILED, "AA").tick("10:05:30")
         assert len(d.orders()) == 2
-        d.report(CLOSED, "AA").tick("15:55")
+        d.report(CLOSED, "AA").tick("15:55:30")
         assert len(d.orders()) == 2
 
     def test_the_slot_stays_used(self, day):
@@ -412,7 +448,7 @@ class TestAdditions:
 
 
 def test_a_fill_after_the_closing_time_is_closed_at_once(day):
-    d = day(_rule("BE", FADE)).bar("BE", "09:30", 107, open_=106).tick("15:55").report(FILLED, "BE").tick("15:55:01")
+    d = day(_rule("BE", FADE)).bar("BE", "09:30", 107, open_=106).tick("15:55:30").report(FILLED, "BE").tick("15:55:31")
     assert d.orders()[1:] == [("COVER", "BE", MOC, 107.0)]
 
 
@@ -421,14 +457,14 @@ def test_a_position_without_bars_today_doesn_t_keep_the_others_open(day):
     d = day(_rule("AA", FADE), _rule("BB", FADE)).bar("AA", "09:30", 94, open_=94).bar("BB", "09:30", 93, open_=94)
     d.report(FILLED, "AA").report(FILLED, "BB")
     d.bars["AA"] = d.bars["AA"].iloc[:0]
-    d.tick("15:55")
+    d.tick("15:55:30")
     assert d.orders()[2:] == [("SELL", "AA", MOC, 94.0), ("SELL", "BB", MOC, 93.0)]
 
 
 def test_a_report_may_come_twice(day):
     d = day(_rule("AA", FADE), _rule("BB", FADE)).bar("AA", "09:30", 94, open_=94).bar("BB", "09:30", 94, open_=94)
     d.report(FILLED, "AA").report(FILLED, "AA").report(ENTRY_FAILED, "BB").report(ENTRY_FAILED, "BB")
-    d.tick("15:55").report(CLOSED, "AA").report(CLOSED, "AA").report(FILLED, "AA").tick("15:56")
+    d.tick("15:55:30").report(CLOSED, "AA").report(CLOSED, "AA").report(FILLED, "AA").tick("15:56")
     assert d.orders()[2:] == [("SELL", "AA", MOC, 94.0)]
 
 

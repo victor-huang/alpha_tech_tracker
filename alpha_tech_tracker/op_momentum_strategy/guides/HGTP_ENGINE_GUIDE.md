@@ -18,7 +18,7 @@ live account. The closing-auction exit isn't built (Alpaca has to allow those or
 | after each entry time | Additions: idle or backup money goes into open positions when the config's condition is met |
 | 14:00 | A rule with an `exit` time closes its position once the bar that ends then is in, 30 s later without it, with an ordinary exit order |
 | until 15:45 | A stop is a 5-min **close** beyond the stop price, then an exit order. No stop rests at the broker |
-| 15:55 to 15:57:30 | Timed exit: a limit at the mid, from 15:56 at the bid (ask), from 15:57:30 a market order |
+| 15:55 to 15:57:30 | Each position is closed once its bar that ends at 15:55 is in, at most 30 s later without it. Timed exit: a limit at the mid, from 15:56 at the bid (ask), from 15:57:30 a market order |
 | 15:58:30 | Whatever is still open gets another market order |
 | until 16:15 | Whatever the close left over: extended-hours limit orders, and an alert |
 

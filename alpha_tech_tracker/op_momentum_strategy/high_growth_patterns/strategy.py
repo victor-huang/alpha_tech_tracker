@@ -29,7 +29,7 @@ from .trades import CLOSE, STOP, TIME, PatternTrade
 logger = logging.getLogger(__name__)
 
 HISTORY_DAYS = 110  # calendar days: more than the 61 sessions the moving-average stage needs, with a data gap or two
-BAR_WAIT = timedelta(seconds=30)  # after the decision bar's end, for a ticker whose bar hasn't come
+BAR_WAIT = timedelta(seconds=30)  # after the end of the bar an entry or an exit is decided on, for one that hasn't come
 MAX_LATE = timedelta(seconds=60)  # after that wait
 MAX_CLOSE_DIFFERENCE = 0.01  # between the last 5-min bar's close and the official one, from the closing auction
 MISSED = "missed: too late"
@@ -85,7 +85,7 @@ class HighGrowthTickerPatternsStrategy:
                 continue
             if not self.trades[ticker].is_open:  # an exit that was not sent, or not finished, before a restart
                 self._exit(ticker)
-            elif now.time() >= self.context.close_orders_at:
+            elif self._closing_due(ticker, now):
                 self._close(ticker)
             elif self._overdue(ticker, now):  # its last bar hasn't come
                 self._close(ticker, TIME)
@@ -341,6 +341,15 @@ class HighGrowthTickerPatternsStrategy:
     def _overdue(self, ticker, now) -> bool:
         exit_at = self.trades[ticker].exit_at
         return exit_at is not None and now >= self._at(exit_at) + BAR_WAIT
+
+    def _closing_due(self, ticker, now) -> bool:
+        """From the closing-order time on, once the ticker's last bar that ended by then is in, or BAR_WAIT later without it: the
+        clock is often ahead of the bar by a second, and the exit would get the price of five minutes before."""
+        due = self._at(self.context.close_orders_at)
+        if now < due:
+            return False
+        last_bar = due - timedelta(minutes=due.minute % BAR_MINUTES + BAR_MINUTES)
+        return now >= due + BAR_WAIT or self._latest(ticker)[0] >= last_bar
 
     def _close(self, ticker, reason=CLOSE):
         self.trades[ticker].close_at(*self._latest(ticker), reason)
