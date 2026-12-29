@@ -595,3 +595,21 @@ class TestGetStockQuoteWithFallback:
 
             with pytest.raises(RuntimeError, match="Both quote sources failed"):
                 client.get_stock_quote("TSLA", feed=DataFeed.IEX)
+
+
+def test_every_request_to_alpaca_has_a_time_limit():
+    """The SDK sets none, and the client adds it to the SDK's private session: an update of the SDK could undo that."""
+    with patch("requests.sessions.Session.request", side_effect=TimeoutError) as request:
+        client = AlpacaAPIClient(api_key="key", secret_key="secret")
+        for call in (
+            lambda: client.place_stock_order("AAPL", 1),
+            lambda: client.order_status("61e69015-8549-4bfd-b9c3-01e75843f47d"),
+            lambda: client.find_order("id"),
+            client.get_open_positions,
+            lambda: client._fetch_alpaca_quote(["AAPL"], DataFeed.IEX),
+            lambda: client.get_option_quote_by_occ("AAPL261218C00200000"),
+        ):
+            request.reset_mock()
+            with pytest.raises(TimeoutError):
+                call()
+            assert request.call_args[1]["timeout"] == 30

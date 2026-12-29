@@ -913,8 +913,10 @@ Watch it on the first days all the same.
 Before step d the user's own uncommitted change to `op_momentum_strategy/CLAUDE.md` has to be committed: the branch edits that
 file too, and git refuses the merge otherwise.
 
-**To fix before paper (stage 2):** an order request to Alpaca has no time limit. One that hangs holds up that ticker's later
-orders, its exit included. It is shared code, so the fix also reaches the live stock engine and needs its own deploy window.
+**Nothing to fix before paper.** This plan said until 2026-12-28 that an order request to Alpaca has no time limit. It has one,
+30 seconds without an answer, on every request since 2026-04-13 (`AlpacaAPIClient._apply_request_timeout`). Checked against a
+local server that never answers: placing, status, cancel and lookup each give up after 30 s. The engine then looks for the order
+by its ID before it sends anything else (H0). With Alpaca silent all the time it gives up on an exit order after about 90 s, alerts, and tries the close again later.
 
 **Known gaps, accepted for mock and paper:**
 
