@@ -116,7 +116,8 @@ def _tracked(engine):
 
 
 def test_every_field_of_a_position_survives_the_checkpoint():
-    samples = {"bool": True, "int": 7, "str": "text", "Decimal": Decimal("1.5"), "datetime": NOW}
+    samples = {"bool": True, "int": 7, "str": "text", "Decimal": Decimal("1.5"), "datetime": NOW,
+               "dict": {"order": 5}}
     values = {}
     for field in fields(ActivePosition):
         kind = field.type if isinstance(field.type, type) else field.type.__args__[0]  # Optional[...]
@@ -273,7 +274,7 @@ def test_shares_sold_before_the_restart_are_not_counted_again(alerts):
     # 60 of 100 were sold and recorded apart, the close of the other 40 failed
     session_state.save([
         _closed(shares=40, slot_capital=_D("4000"), exit_fill_price=None, close_order_failed=True,
-                exit_order_id="exit-1", exit_time=NOW - timedelta(minutes=2)),
+                exit_order_id="exit-1", exit_time=NOW - timedelta(minutes=2), accounted_fills={"exit-1": 60}),
         _closed(shares=60, slot_capital=_D("6000"), is_qty_sync_close=True, entry_order_id="entry-BBB",
                 exit_time=NOW - timedelta(minutes=1)),
     ], DAY)
@@ -345,10 +346,11 @@ def test_an_entry_still_working_is_followed_after_the_restart(alerts, monkeypatc
     followed = []
     monkeypatch.setattr(trade_engine.OpMomentumTradeEngine, "_follow_entry_in_background",
                         lambda self, pos, order, tracked: followed.append((pos.ticker, order, tracked)))
-    session_state.save([_position("AAA"), _position("BBB", shares=40)], DAY)
+    session_state.save([_position("AAA"), _position("BBB", shares=40, entry_earlier_qty=10)], DAY)
     broker = StubBroker(held={"BBB": 40}, orders={
         "entry-AAA": {"status": "open", "filled_qty": 0},
-        "entry-BBB": {"status": "partially_filled", "filled_qty": 30, "filled_avg_price": 100}})
+        # 30 of it were counted before the restart
+        "entry-BBB": {"status": "partially_filled", "filled_qty": 35, "filled_avg_price": 100}})
 
     engine = _restart(broker)
 
@@ -447,3 +449,91 @@ def test_an_exit_is_found_by_its_time_in_either_brokers_format(alerts, opened):
     engine = _restart(StubBroker(today=[_order(side="Sell", at=opened), early]))
 
     assert _tracked(engine)["BBB"].exit_order_id == "exit-1"
+
+
+def test_a_close_taken_for_done_is_sent_when_the_broker_shows_the_shares_again(alerts):
+    session_state.save([_cut_off(exit_time=NOW - timedelta(minutes=20))], DAY)
+    broker = StubBroker()
+    engine = _restart(broker)
+    engine._monitor.close_all()
+    assert broker.placed == []  # the broker holds nothing
+
+    broker.held = {"BBB": 100}
+    engine._monitor.close_all()
+
+    assert [o["quantity"] for o in broker.placed] == [100]
+
+
+def test_the_reconciliation_reopens_a_close_the_broker_still_holds_shares_for(alerts):
+    session_state.save([_cut_off(exit_time=NOW - timedelta(minutes=20))], DAY)
+    broker = StubBroker()
+    engine = _restart(broker)
+    assert not engine._monitor.has_unfinished_closes()
+
+    broker.held = {"BBB": 100}
+    engine._monitor._reconcile_stuck_positions()
+
+    assert engine._monitor.has_unfinished_closes()
+
+
+def test_only_the_rest_of_a_partly_filled_exit_is_sent(alerts):
+    session_state.save([_cut_off(), _position("BBB", entry_order_id="second")], DAY)
+    broker = StubBroker(held={"BBB": 160}, orders={"second": FILLED},
+                        today=[_order(status="canceled", filled=40)])
+
+    engine = _restart(broker)
+    assert engine._daily_realized_pnl == _D("-400")
+    lost = next(p for p in engine._monitor._positions if p.is_closed)
+    engine._monitor._close_stock_position(lost, "end_of_day")
+
+    assert [o["quantity"] for o in broker.placed] == [60]
+    broker.today = ()
+    assert _restart(broker)._window_returned["W1"] >= _D("9600")  # the parts add up to one slot
+
+
+@pytest.mark.parametrize("kind", ["stock", "options"])
+def test_a_cancel_that_fails_does_not_stop_the_engine(alerts, kind):
+    symbol = "BBB270115C00100000" if kind == "options" else "BBB"
+    values = dict(trade_type="options", option_symbol=symbol, shares=0, contracts=2) if kind == "options" else {}
+    session_state.save([_cut_off(**values)], DAY)
+    broker = StubBroker(held={symbol: 2}, orders={"exit-1": {"status": "pending_cancel", "type": "limit"}}, today=[
+        _order(symbol, status="pending_cancel", filled=0, quantity=2.0, order_type="Limit")])
+    broker.cancel_order = Mock(side_effect=ConnectionError("too late"))
+
+    engine = _restart(broker)
+
+    assert broker.cancel_order.called and engine._monitor.has_unfinished_closes() and broker.placed == []
+
+
+def test_a_replaced_order_is_not_waited_for(alerts):
+    session_state.save([_cut_off()], DAY)
+    broker = StubBroker(held={"BBB": 100}, today=[_order(status="replaced", filled=0)])
+
+    _restart(broker)._monitor.close_all()
+
+    assert len(broker.placed) == 1
+
+
+def test_a_sale_by_hand_before_the_close_is_not_taken_for_a_part_of_it(alerts):
+    broker = StubBroker(held={"AAA": 50}, orders={"entry-AAA": FILLED},
+                        today=[_order("AAA", "by-hand", filled=50, at=NOW - timedelta(minutes=5))])
+    engine = _restart(broker)
+    engine._monitor.add_position(_position())
+    broker.place_stock_order = Mock(side_effect=ConnectionError("lost"))
+    engine._monitor.close_all()
+
+    broker.today.append(_order("AAA", "exit", filled=50, quantity=50.0, filled_avg_price=75.0))
+    broker.held = {}
+    again = _restart(broker)
+
+    assert again._daily_realized_pnl == _D("-1750")  # 50 at 90 and 50 at 75
+
+
+def test_an_option_entry_still_working_is_cancelled_and_kept(alerts):
+    symbol = "AAA270115C00100000"
+    session_state.save([_position(trade_type="options", option_symbol=symbol, shares=0, contracts=2)], DAY)
+    broker = StubBroker(orders={"entry-AAA": {"status": "open", "filled_qty": 0}})
+
+    engine = _restart(broker)
+
+    assert "AAA" in _tracked(engine) and broker.cancelled == ["entry-AAA"] and "AAA" in alerts[0]

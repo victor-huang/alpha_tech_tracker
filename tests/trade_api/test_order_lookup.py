@@ -68,7 +68,8 @@ def test_alpaca_todays_orders_asks_for_every_state_of_the_symbol():
         id="7", client_order_id="abc", symbol="BE", qty="5", filled_qty="2", side=SimpleNamespace(value="sell"),
         type=SimpleNamespace(value="limit"), status=SimpleNamespace(value="new"), limit_price="10", stop_price=None,
         filled_avg_price="10", submitted_at=datetime.now(timezone.utc), filled_at=None, canceled_at=None, expired_at=None)
-    client._trading_client.get_orders.return_value = [order]
+    by_amount = SimpleNamespace(**dict(vars(order), qty=None))  # has no share count; the engine never sends one
+    client._trading_client.get_orders.return_value = [by_amount, order]
     found, = client.get_todays_orders("BE")
     request = client._trading_client.get_orders.call_args[0][0]
     assert request.symbols == ["BE"] and request.status.value == "all" and request.after.hour in (4, 5, 0)

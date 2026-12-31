@@ -1,7 +1,7 @@
 import csv
 import json
 import threading
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pandas as pd
@@ -471,6 +471,23 @@ class TestFailedCloses:
         pos = next(iter(second.positions.values()))
         assert (pos.close_order_failed, pos.close_retry_count) == (True, 0)
         assert pos.exit_unverified  # the old process's order is looked for before one is sent
+
+
+    def test_the_exit_time_is_when_the_close_was_decided(self, tmp_path, mocker):
+        # after a restart the exit's order is looked for from this time on
+        runner, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(runner, trade)
+        decided = runner.now.value
+
+        def close(pos, reason, exit_stock_price_override=None, order_options=None):
+            runner.now.value = decided + timedelta(seconds=40)
+            pos.close_order_failed = True
+
+        mocker.patch.object(runner.position_monitor, "_close_stock_position", side_effect=close)
+        _exit(runner, trade, 99.0)
+
+        assert next(iter(runner.positions.values())).exit_time == decided
 
 
 def _pending_exit(tmp_path, mocker, settle_outcome):

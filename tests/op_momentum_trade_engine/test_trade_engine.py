@@ -4161,7 +4161,7 @@ class TestRecoverSession:
     def test_skips_position_when_broker_order_not_filled(self):
         engine = self._make_live_engine()
         pos = _make_checkpoint_position(is_closed=False)
-        engine._client.order_status.return_value = {"status": "new"}
+        engine._client.order_status.return_value = {"status": "canceled"}
 
         with patch(_LOAD_SESSION_PATH, return_value=[pos]):
             result = engine._recover_session(date(2026, 4, 11))

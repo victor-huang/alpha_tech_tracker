@@ -623,6 +623,7 @@ class OpMomentumTradeEngine:
                         filled_qty,
                     )
                     pos.shares = filled_qty
+        pos.entry_earlier_qty = int(order.get("earlier_filled_qty") or 0)
         self._monitor.add_position(pos)
         self._flush_session_state()
         if order.get("still_working") and not self._mock_trade_execution:
@@ -1652,11 +1653,20 @@ class OpMomentumTradeEngine:
             if price is not None and _D(str(price)) > _D("0"):
                 pos.entry_fill_price = _D(str(price))
 
-        working = answered and state not in ENDED_ORDER_STATUSES and pos.trade_type == "stock"
+        working = answered and state not in ENDED_ORDER_STATUSES
+        if working and pos.trade_type != "stock":  # kept: the quantity sync takes off what didn't fill
+            try:
+                self._client.cancel_order(pos.entry_order_id)
+            except Exception:
+                logger.warning("Could not cancel the working entry of %s", name, exc_info=True)
+            _notify(f"RECOVERED UNCONFIRMED {name}: its entry order {pos.entry_order_id} was still working and is "
+                    f"cancelled; the engine manages what it filled — check the broker")
+            return True
         if filled or held_qty(at_broker, pos) > 0:
             logger.warning("RECOVERED position %s (order %s)", name, pos.entry_order_id)
             if working:
-                earlier = max(0, pos.shares - int(float(status.get("filled_qty") or 0)))
+                # shares sold by hand since then were bought by this order or the ones before
+                earlier = pos.entry_earlier_qty - sum(pos.accounted_fills.values())
                 self._follow_entry_in_background(
                     pos, {"order_id": pos.entry_order_id, "earlier_filled_qty": earlier}, tracked=True)
             return True

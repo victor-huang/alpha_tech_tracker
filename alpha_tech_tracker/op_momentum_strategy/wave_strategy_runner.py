@@ -669,17 +669,18 @@ class WaveStrategyRunner:
 
     def _send_close(self, pos, reason, price, order_options=None):
         override = _D(str(price)) if price is not None else None
+        decided = self.now()  # the exit's order is looked for from here on after a restart
         try:
             self.position_monitor._close_position(pos, reason, exit_stock_price_override=override,
                                                   order_options=order_options)
         except Exception:
             logger.exception("WAVE close failed for %s", pos.ticker)
             pos.is_closed, pos.exit_reason, pos.close_order_failed = True, reason, True
+        pos.exit_time = decided
         if self.mock and override is not None and not pos.close_order_failed:
             pos.simulated_exit_mid = override  # PositionMonitor rounds its simulated fill to the cent
 
     def _record_close(self, pos, reason, price, action, order, setup=None):
-        pos.exit_time = self.now()
         if pos.close_order_failed:
             self._system_alert(f"CLOSE FAILED {pos.ticker} x{pos.shares} | {reason}: retried on the next bars, then "
                                f"at the end of the session")

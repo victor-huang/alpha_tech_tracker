@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Optional
@@ -123,6 +123,10 @@ class ActivePosition:
     unresolved_order_id: Optional[str] = None
     # closed before a restart, the exit's fate unknown: the broker's orders are read before one is sent
     exit_unverified: bool = False
+    # shares or contracts already taken off the position, by the order that sold them
+    accounted_fills: dict = field(default_factory=dict)
+    # shares bought by the orders before entry_order_id
+    entry_earlier_qty: int = 0
     use_ma_fast: bool = False
     max_favorable_move: Decimal = Decimal("0")
     timed_exit_minutes: Optional[int] = None
@@ -187,6 +191,8 @@ class ActivePosition:
             "reconcile_pending_count": self.reconcile_pending_count,
             "unresolved_order_id": self.unresolved_order_id,
             "exit_unverified": self.exit_unverified,
+            "accounted_fills": dict(self.accounted_fills),
+            "entry_earlier_qty": self.entry_earlier_qty,
             "is_qty_sync_close": self.is_qty_sync_close,
         }
 
@@ -248,6 +254,8 @@ class ActivePosition:
             reconcile_pending_count=d.get("reconcile_pending_count", 0),
             unresolved_order_id=d.get("unresolved_order_id"),
             exit_unverified=d.get("exit_unverified", False),
+            accounted_fills=dict(d.get("accounted_fills") or {}),
+            entry_earlier_qty=d.get("entry_earlier_qty", 0),
             is_qty_sync_close=d.get("is_qty_sync_close", False),
         )
 

@@ -720,7 +720,8 @@ class AlpacaAPIClient(ExecutionClient):
         now = datetime.now(pytz.timezone("America/New_York"))
         request = GetOrdersRequest(symbols=[symbol], status=QueryOrderStatus.ALL, limit=500,
                                    after=now.replace(hour=0, minute=0, second=0, microsecond=0))
-        return [self._order_dict(order) for order in self._trading_client.get_orders(request)]
+        # an order placed by dollar amount has no quantity
+        return [self._order_dict(order) for order in self._trading_client.get_orders(request) if order.qty]
 
     def cancel_order(self, order_id):
         try:
