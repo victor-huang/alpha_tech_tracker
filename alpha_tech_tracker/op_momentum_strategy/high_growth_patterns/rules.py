@@ -1,12 +1,13 @@
 """The entry rules, one pure function per rule type. They see a ticker's prior-session values and the session's 5-min bars
 by start time ({ticker: {time: bar}}, a bar being a mapping with open / high / low / close), and read only the 09:30 bar and
-the decision bar: the one that ends at the rule's entry time."""
+the decision bar, the one that ends at the rule's entry time; a `whole_day` rule also the bars in between, with their volume."""
 
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from math import isfinite
 from typing import Callable, Dict, Mapping, Optional
 
-from ..strategies.daily_context import DayContext, stage_name
+from ..strategies.daily_context import MIN_BAR_SHARE, DayContext, stage_name
 from ..wave_strategy.session import BAR_MINUTES, MARKET_OPEN
 
 LONG, SHORT = 1, -1
@@ -61,20 +62,26 @@ class RuleType:
     reference: Optional[str] = None  # another ticker whose bars it reads
     long_only: bool = False
     short_only: bool = False
+    whole_day: bool = False  # reads all bars up to the decision, and their volume
 
 
 RULE_TYPES: Dict[str, RuleType] = {}
 
 
-def rule_type(name, *params, distance, reference=None, long_only=False, short_only=False):
+def rule_type(name, *params, distance, reference=None, long_only=False, short_only=False, whole_day=False):
     def register(decide):
-        RULE_TYPES[name] = RuleType(decide, params, distance, reference, long_only, short_only)
+        RULE_TYPES[name] = RuleType(decide, params, distance, reference, long_only, short_only, whole_day)
         return decide
     return register
 
 
 def _sign(x) -> int:
     return int(x > 0) - int(x < 0)
+
+
+def _minutes(t) -> int:
+    """Since the open."""
+    return (t.hour - MARKET_OPEN.hour) * 60 + t.minute - MARKET_OPEN.minute
 
 
 class _View:
@@ -91,6 +98,12 @@ class _View:
         if reference is not None:
             needed += [self.reference_first, self.reference_last]
         self.complete = all(bar is not None for bar in needed)
+        if RULE_TYPES[spec.rule].whole_day:
+            self.bars = [bar for start, bar in own.items() if start <= spec.decision_bar]
+            expected = _minutes(spec.entry) // BAR_MINUTES
+            self.complete = (self.complete and len(self.bars) >= MIN_BAR_SHARE * expected
+                             and all(isfinite(bar.get("volume", float("nan"))) for bar in self.bars)
+                             and sum(bar["volume"] for bar in self.bars) > 0)
 
     @property
     def gap(self):
@@ -108,6 +121,13 @@ class _View:
     @property
     def move(self):
         return self.last["close"] - self.first["open"]
+
+    @property
+    def vwap_distance(self):
+        """The price against the day's VWAP, in ADR."""
+        volume = sum(bar["volume"] for bar in self.bars)
+        vwap = sum((bar["high"] + bar["low"] + bar["close"]) / 3 * bar["volume"] for bar in self.bars) / volume
+        return (self.last["close"] - vwap) / self.ctx.adr
 
     @property
     def reference_move(self):
@@ -188,6 +208,25 @@ def _down_day_gap_down_buy(v, gap_adr):
 def _up_day_gap_down_short(v):
     """The prior session closed above its open, and today opens below that close."""
     return SHORT if v.prior_move > 0 and v.gap < 0 else 0
+
+
+@rule_type("down_day_gap_up_buy", distance=lambda v: min(-v.prior_move, v.gap), long_only=True)
+def _down_day_gap_up_buy(v):
+    """The prior session closed below its open, and today opens above that close."""
+    return LONG if v.prior_move < 0 and v.gap > 0 else 0
+
+
+@rule_type("gap_down_below_ma8_buy", distance=lambda v: min(v.ctx.ma8 - v.ctx.prior_close, v.ctx.prior_close - v.first["open"]) / v.ctx.adr,
+           long_only=True)
+def _gap_down_below_ma8_buy(v):
+    """The prior session closed below the 8-day average, and today opens below that close."""
+    return LONG if v.ctx.prior_close < v.ctx.ma8 and v.gap < 0 else 0
+
+
+@rule_type("vwap_dip_buy", "vwap_adr", distance=lambda v, vwap_adr: -v.vwap_distance - vwap_adr, long_only=True, whole_day=True)
+def _vwap_dip_buy(v, vwap_adr):
+    """The price is that far below the day's volume-weighted average price."""
+    return LONG if v.vwap_distance < -vwap_adr else 0
 
 
 def can_fire(spec: RuleSpec, ctx: DayContext) -> bool:

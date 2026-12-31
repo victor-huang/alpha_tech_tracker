@@ -3,7 +3,7 @@
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import time
 from pathlib import Path
 from typing import Optional, Tuple
@@ -21,7 +21,7 @@ LAST_ENTRY = time(15, 40)
 SHARES = {"range_share"}  # params that are a part of something, 1 at most
 _TICKER = re.compile(r"[A-Z]+(\.[A-Z]+)?")
 _BOOK_KEYS = {"account", "capital", "slots", "allocation", "exit", "restrictions", "reference_tickers", "rules",
-              "backup_capital", "max_position", "additions", "max_shares"}
+              "backup_capital", "max_position", "additions", "max_shares", "fourth_slot"}
 _RULE_KEYS = {"ticker", "rule", "entry", "side", "stage", "params", "stop_adr", "exit", "rank", "mode"}
 _ADDITION_KEYS = {"name", "source", "when", "into", "mode"}
 _WHEN_KEYS = {"trades", "no_more_entries", "latest"}
@@ -46,11 +46,35 @@ class BookConfig:
     max_position: float = 2.0  # one position with its additions, in slots
     additions: Tuple[AdditionRule, ...] = ()
     max_shares: Optional[int] = None  # the most one order may have, for a first test with real money
+    fourth_slot: str = "off"  # live, shadow (its signals are only logged) or off (its tickers are not even read)
+    fourth_slot_rules: Tuple[RuleSpec, ...] = ()  # in the order of their priority
+
+    @property
+    def book_rules(self) -> Tuple[RuleSpec, ...]:
+        """The live and shadow rules of the book's own slots."""
+        return tuple(r for r in self.rules if r.mode != "off")
+
+    @property
+    def fourth_rules(self) -> Tuple[RuleSpec, ...]:
+        """The live and shadow rules of the fourth slot, with the slot's switch."""
+        if self.fourth_slot == "off":
+            return ()
+        shown = tuple(r for r in self.fourth_slot_rules if r.mode != "off")
+        return shown if self.fourth_slot == "live" else tuple(replace(r, mode="shadow") for r in shown)
 
     @property
     def active_rules(self) -> Tuple[RuleSpec, ...]:
-        """Live and shadow rules."""
-        return tuple(r for r in self.rules if r.mode != "off")
+        """Live and shadow rules, the fourth slot's too."""
+        return self.book_rules + self.fourth_rules
+
+    @property
+    def total_slots(self) -> int:
+        return self.slots + (self.fourth_slot == "live")
+
+    @property
+    def total_capital(self) -> float:
+        """The fourth slot has as much money as each of the others, on top of the capital."""
+        return self.capital / self.slots * self.total_slots
 
     @property
     def tickers(self) -> Tuple[str, ...]:
@@ -91,10 +115,32 @@ def parse_config(raw: dict) -> BookConfig:
                                                                                 raw.get("reference_tickers", []))),
         rules=tuple(_parse_rule(r) for r in _list("rules", raw["rules"])),
         backup_capital=raw.get("backup_capital", 0.0), max_position=raw.get("max_position", 2.0),
-        additions=tuple(_parse_addition(a) for a in _list("additions", raw.get("additions", []))), max_shares=most)
+        additions=tuple(_parse_addition(a) for a in _list("additions", raw.get("additions", []))), max_shares=most,
+        **_parse_fourth_slot(raw.get("fourth_slot")))
     _check_rules(config)
+    _check_fourth_slot(config)
     _check_additions(config)
     return config
+
+
+def _parse_fourth_slot(raw) -> dict:
+    if raw is None:
+        return {}
+    _known_keys("fourth_slot", raw, {"mode", "rules"}, required={"mode", "rules"})
+    rules = _list("fourth_slot: rules", raw["rules"])
+    if any(isinstance(r, dict) and "rank" in r for r in rules):
+        raise ConfigError("fourth_slot: its rules have no rank, the first in the list goes first")
+    return dict(fourth_slot=_one_of("fourth_slot: mode", raw["mode"], MODES),
+                fourth_slot_rules=tuple(_parse_rule(r) for r in rules))
+
+
+def _check_fourth_slot(config):
+    if config.fourth_slot == "live" and not any(r.mode == "live" for r in config.fourth_rules):
+        raise ConfigError("fourth_slot: it is live, but none of its rules is")
+    for rule in config.fourth_rules:
+        later = [r.key for r in config.book_rules if r.ticker == rule.ticker and r.entry > rule.entry]
+        if later:  # one trade a ticker and day: it would keep the book from its own
+            raise ConfigError(f"fourth_slot: {rule.key} enters before the book's {', '.join(later)}")
 
 
 def _parse_rule(raw) -> RuleSpec:
@@ -184,15 +230,16 @@ def _check_additions(config):
 def _check_rules(config):
     if not any(r.mode == "live" for r in config.rules):
         raise ConfigError("rules: none is live")
-    keys = [r.key for r in config.rules]
+    rules = config.rules + config.fourth_slot_rules
+    keys = [r.key for r in rules]
     twice = sorted({k for k in keys if keys.count(k) > 1})
     if twice:
         raise ConfigError(f"rules listed twice: {', '.join(twice)}")
-    for rule in config.rules:
+    for rule in rules:
         reference = RULE_TYPES[rule.rule].reference
         if reference is not None and reference not in config.reference_tickers:
             raise ConfigError(f"rule {rule.key} reads {reference}, which is not in reference_tickers")
-    both = sorted(set(config.reference_tickers) & {r.ticker for r in config.rules})
+    both = sorted(set(config.reference_tickers) & {r.ticker for r in rules})
     if both:
         raise ConfigError(f"traded and only read at the same time: {', '.join(both)}")
 

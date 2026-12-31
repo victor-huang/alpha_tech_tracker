@@ -16,7 +16,7 @@ from ..accounts import AccountError, reach_account
 from ..config import _notify
 from ..high_growth_patterns.config import ConfigError, load_config
 from ..strategies.exits import EXIT_MODES
-from ..strategies.runner import StrategyRunner, money_in_state, open_in_state
+from ..strategies.runner import StrategyRunner, money_in_state, open_in_state, open_setups
 from ..wave_strategy.session import _now_et
 from .clients import _build_sip_quote_client
 from .daemon import _LOG_DIR
@@ -98,6 +98,18 @@ def check_start(args, client, quotes):
     return why
 
 
+def check_open_rules(args):
+    """A position's rule has to stay in the config until it is closed: without the ticker's bars the strategy can't look after
+    it, and without the rule a trade of the fourth slot would count as one of the book."""
+    state, config = _state(state_file(args)), book_config(args)
+    if args.mock_trade_execution and state.get("session") != _now_et().date().isoformat():
+        return
+    lost = sorted({":".join(setup) for setup in open_setups(state)} - {r.key for r in config.active_rules})
+    if lost:
+        raise StartRefused(f"{', '.join(lost)} still open, but not in the config any more (a rule or the fourth slot switched "
+                           f"off?): put it back until the position is closed")
+
+
 def _obstacle(config, client, quotes, invested):
     """invested: what the open positions cost; the buying power is already without it."""
     if quotes is None:
@@ -106,9 +118,9 @@ def _obstacle(config, client, quotes, invested):
         money = float(client.get_accounts()["buying_power"])
     except Exception as exc:
         return f"the buying power could not be read ({type(exc).__name__})"
-    needed = config.capital - invested
+    needed = config.total_capital - invested
     if money < needed * (1 - MAX_SHORT):
-        return f"the account's buying power is well below the capital of ${config.capital:,.0f}"
+        return f"the account's buying power is well below the capital of ${config.total_capital:,.0f}"
     if money < needed:
         logger.warning("The buying power is a little below the capital: the last trade of a full day may be refused")
     return None
@@ -131,7 +143,7 @@ def build_hgtp_runner(args, client=None, blocked=None):
     journal = DecisionLog(_LOG_DIR, hgtp_prefix(args), config, _now_et)
     runner = HighGrowthRunner(
         HighGrowthTickerPatternsStrategy(config, bars.official_closes, journal), bars, execution_client=client, mock=mock,
-        capital=config.capital, slots=config.slots, state_file=state_file(args), exit_mode=config.exit_mode,
+        capital=config.total_capital, slots=config.total_slots, state_file=state_file(args), exit_mode=config.exit_mode,
         parallel_orders=True, after_close_minutes=AFTER_CLOSE_MINUTES, pause_file=pause_file(args), max_shares=config.max_shares,
         blocked=blocked, account="mock" if mock else account_id(args.broker_account))
     runner.file_prefix = hgtp_prefix(args)
@@ -160,6 +172,7 @@ def run_hgtp_engine(args):
     try:
         with _only_engine(state_file(args)):
             client = blocked = None
+            check_open_rules(args)
             if not args.mock_trade_execution:
                 quotes = quote_client()
                 client = reach_account(args.broker_account, sip_quote_client=quotes)

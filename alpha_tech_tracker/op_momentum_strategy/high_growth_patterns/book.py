@@ -8,6 +8,7 @@ from .rules import RuleSpec, Signal, can_fire
 
 TAKEN = "taken"
 CAPPED = "no slot left"
+SLOT_TAKEN = "the fourth slot is taken"
 SAME_TRADE = "same trade as another rule"
 TICKER_TRADED = "ticker already traded today"
 SHADOW = "shadow rule"
@@ -26,15 +27,17 @@ class Decision:
 
 class DailyBook:
     """At most `slots` trades a day: a slot is used once, also when its trade ends early. Entry times are offered in order;
-    within one the best score goes first, ties in the config's order. The signals of shadow rules are only reported: they
+    within one the best score goes first, ties in the config's order. The fourth slot is a book of its own with one slot. The signals of shadow rules are only reported: they
     are not entered, take no slot and don't stand in a live rule's way. One book per session; state() and restore() carry it
     over a restart."""
 
-    def __init__(self, slots: int, ranks):
+    def __init__(self, slots: int, ranks, traded: Optional[set] = None, capped: str = CAPPED):
+        """traded: another book's, when a ticker has only one trade a day over both. capped: the reason when no slot is left."""
         self.slots = slots
+        self.capped = capped
         self.ranks = ranks
         self.holders = set()  # tickers that use a slot
-        self.traded = set()  # tickers done for the day
+        self.traded = set() if traded is None else traded  # tickers done for the day
 
     @property
     def used(self) -> int:
@@ -44,7 +47,9 @@ class DailyBook:
         return {"holders": sorted(self.holders), "traded": sorted(self.traded)}
 
     def restore(self, state: dict):
-        self.holders, self.traded = set(state["holders"]), set(state["traded"])
+        self.holders = set(state["holders"])
+        self.traded.clear()
+        self.traded.update(state["traded"])
 
     def select(self, signals: Sequence[Signal], enter: Callable[[Signal], Optional[str]]) -> List[Decision]:
         """The signals of one entry time, in the config's order. enter(signal) sends the entry and returns None, or why it
@@ -63,8 +68,8 @@ class DailyBook:
         return decisions
 
     def free_slot(self, ticker: str):
-        """The ticker's sent entry failed: its slot can be used at a later entry time, the ticker stays done for the day.
-        A second report of the same failure changes nothing."""
+        """The ticker's sent entry failed, or its trade in the fourth slot is over: the slot can be used at a later entry time,
+        the ticker stays done for the day. A second report of the same changes nothing."""
         self.holders.discard(ticker)
 
     def more_entries(self, rules: Sequence[RuleSpec], contexts: Mapping, after: time) -> bool:
@@ -77,7 +82,7 @@ class DailyBook:
         if signal.ticker in self.traded:
             return TICKER_TRADED
         if self.used >= self.slots:
-            return CAPPED
+            return self.capped
         self.holders.add(signal.ticker)  # before sending: a crash on the way must not lead to a second order
         self.traded.add(signal.ticker)
         refusal = enter(signal)

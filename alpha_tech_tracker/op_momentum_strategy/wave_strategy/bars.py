@@ -12,14 +12,14 @@ class FiveMinAggregator:
 
     A period is finished when its fifth minute arrives, when a later minute arrives, or
     FLUSH_GRACE_SECONDS after it ends (flush_due). `bar` is a dict: time (period start), open,
-    high, low, close, minutes (1-min bars it was built from).
+    high, low, close, volume (0 when the minutes had none), minutes (1-min bars it was built from).
     """
 
     def __init__(self, on_bar):
         self._on_bar = on_bar
         self._buffers = {}
 
-    def add(self, ticker, timestamp, open_, high, low, close):
+    def add(self, ticker, timestamp, open_, high, low, close, volume=0.0):
         start = period_start(timestamp)
         buffer = self._buffers.get(ticker)
         if buffer and buffer["time"] != start:
@@ -29,10 +29,11 @@ class FiveMinAggregator:
             buffer = None
         if buffer is None:
             buffer = self._buffers[ticker] = {"time": start, "open": open_, "high": high, "low": low,
-                                              "close": close, "minutes": 0}
+                                              "close": close, "volumes": {}, "minutes": 0}
         buffer["high"] = max(buffer["high"], high)
         buffer["low"] = min(buffer["low"], low)
         buffer["close"] = close
+        buffer["volumes"][timestamp] = volume  # a reconnected stream sends the last minutes again
         buffer["minutes"] += 1
         if timestamp.minute % BAR_MINUTES == BAR_MINUTES - 1:
             self._emit(ticker)
@@ -45,4 +46,5 @@ class FiveMinAggregator:
     def _emit(self, ticker):
         bar = self._buffers.pop(ticker, None)
         if bar:
+            bar["volume"] = float(sum(bar.pop("volumes").values()))
             self._on_bar(ticker, bar)

@@ -4,7 +4,11 @@ knows before the open, when an entry time is decided, and what becomes of its tr
 Once the orders of an entry time have ended, the config's additions to open positions are decided (`strategies/additions.py`).
 
 An entry time is decided once every ticker that has a rule then (and the ticker such a rule reads) has its bars, or 30 seconds
-after the bar's end with those that have. Later than a minute after that, as after a restart, it is only reported as missed."""
+after the bar's end with those that have. Later than a minute after that, as after a restart, it is only reported as missed.
+
+The fourth slot (config: `fourth_slot`) has rules and entry times of its own. It never holds up the book or changes what the
+book does: it is decided after it, additions don't count its trades or add to them, and a ticker the book has traded is not for
+it. It has one position at a time; when that is closed, a rule with a later entry time can have the slot."""
 
 import logging
 from dataclasses import replace
@@ -20,7 +24,7 @@ from ..strategies.daily_context import daily_bars, day_context, last_sessions
 from ..wave_strategy.intents import ADD, BAR_CLOSE, ENTER, EXIT, INFO, MOC, SKIP, SYSTEM, Intent
 from ..wave_strategy.intents import STOP as STOP_ORDER
 from ..wave_strategy.session import BAR_MINUTES, ET, MARKET_OPEN
-from .book import SHADOW, DailyBook, Decision
+from .book import SHADOW, SLOT_TAKEN, DailyBook, Decision
 from .config import BookConfig
 from .ranks import FixedRanks
 from .rules import LONG, RULE_TYPES, can_fire, evaluate, inputs
@@ -37,6 +41,23 @@ ADD_WITHIN = timedelta(minutes=5)  # of the entry time; the prices have moved on
 SENT, OPEN, CLOSING, DONE = "sent", "open", "closing", "done"  # what became of a trade's orders
 
 
+class _Part:
+    """The book, or the fourth slot: its rules, its slots and the entry times it has decided."""
+
+    def __init__(self, rules, book):
+        self.rules = rules
+        self.book = book
+        self.entry_times = sorted({r.entry for r in rules})
+        self.decided = set()
+
+    def state(self) -> dict:
+        return {"book": self.book.state(), "decided": sorted(t.isoformat() for t in self.decided)}
+
+    def restore(self, state: dict):
+        self.book.restore(state["book"])
+        self.decided = {time.fromisoformat(t) for t in state["decided"]}
+
+
 class HighGrowthTickerPatternsStrategy:
     sink = None  # set by the runner
 
@@ -47,18 +68,31 @@ class HighGrowthTickerPatternsStrategy:
         self.config = config
         self.journal = journal
         self.official_closes = official_closes
-        self.entry_times = sorted({r.entry for r in config.active_rules})
+        self.fourth_keys = {r.key for r in config.fourth_slot_rules}  # also of a slot that is off
+
+    @property
+    def book(self) -> DailyBook:
+        return self.main.book
+
+    @property
+    def decided(self) -> set:
+        """The book's entry times that are decided."""
+        return self.main.decided
+
+    def _in_fourth(self, ticker) -> bool:
+        return f"{ticker}:{self.trades[ticker].rule}" in self.fourth_keys
 
     # --- the runner's calls -----------------------------------------------------
 
     def universe(self) -> Universe:
-        return Universe(self.config.tickers, self.config.reference_tickers, HISTORY_DAYS)
+        return Universe(self.config.tickers, self.config.reference_tickers, HISTORY_DAYS,
+                        volume=any(RULE_TYPES[r.rule].whole_day for r in self.config.active_rules))
 
     def start_session(self, context):
         self.context = context
         self.started = context.now()
-        self.book = DailyBook(self.config.slots, FixedRanks())
-        self.decided = set()  # entry times
+        self.main = _Part(self.config.book_rules, DailyBook(self.config.slots, FixedRanks()))
+        self.fourth = _Part(self.config.fourth_rules, DailyBook(1, FixedRanks(), self.main.book.traded, SLOT_TAKEN))
         self.decisions = []  # since the start of the engine
         self.trades = {}  # ticker -> PatternTrade
         self.status = {}  # ticker -> SENT, OPEN, CLOSING or DONE
@@ -102,9 +136,10 @@ class HighGrowthTickerPatternsStrategy:
         elif report.kind == ENTRY_FAILED and status == SENT:
             self.status[report.ticker] = DONE
             if not report.unconfirmed:
-                self.book.free_slot(report.ticker)
+                (self.fourth if self._in_fourth(report.ticker) else self.main).book.free_slot(report.ticker)
         elif report.kind == CLOSED:
             self.status[report.ticker] = DONE
+            self.fourth.book.free_slot(report.ticker)  # nothing for a trade of the book, whose slots are used once a day
         elif report.kind == ADDED:
             for row in self.added:
                 if (row["ticker"], row["name"]) == (report.ticker, report.name):
@@ -112,15 +147,16 @@ class HighGrowthTickerPatternsStrategy:
         # CLOSE_FAILED: the runner goes on trying
 
     def state(self) -> dict:
-        return {"book": self.book.state(), "decided": sorted(t.isoformat() for t in self.decided),
+        return {**self.main.state(), "fourth": self.fourth.state(),
                 "trades": {ticker: trade.to_dict() for ticker, trade in self.trades.items()}, "status": dict(self.status),
                 "fills": dict(self.fills), "grown": dict(self.grown), "additions": self.additions.state(),
                 "added_for": sorted(t.isoformat() for t in self.added_for), "pending": list(self.pending),
                 "added": [dict(row) for row in self.added]}
 
     def restore(self, state: dict):
-        self.book.restore(state["book"])
-        self.decided = {time.fromisoformat(t) for t in state["decided"]}
+        self.main.restore(state)
+        if "fourth" in state:  # not in a state from before there was one
+            self.fourth.restore(state["fourth"])
         self.trades = {ticker: PatternTrade.from_dict(d) for ticker, d in state["trades"].items()}
         self.fills = {ticker: tuple(fill) for ticker, fill in state["fills"].items()}
         self.grown, self.pending, self.added = dict(state["grown"]), list(state["pending"]), list(state["added"])
@@ -169,21 +205,27 @@ class HighGrowthTickerPatternsStrategy:
     # --- entries ----------------------------------------------------------------
 
     def _decide_due(self, bar_time=None):
+        for part in (self.main, self.fourth):
+            self._decide_part(part, bar_time)
+
+    def _decide_part(self, part, bar_time):
         """The entry times in order: a later one waits for the one before it. bar_time: of the bar that has just come. After a
         start during the session the day's bars come one after the other: an entry time waits for its own."""
-        for entry in self.entry_times:
-            if entry in self.decided:
+        for entry in part.entry_times:
+            if entry in part.decided:
                 continue
+            if part is self.fourth and any(t <= entry and t not in self.main.decided for t in self.main.entry_times):
+                return  # the book first: they may want the same ticker
             now, ends = self.context.now(), self._at(entry)
             if bar_time is not None and bar_time < ends - timedelta(minutes=BAR_MINUTES):
                 return
-            rules = [r for r in self.config.active_rules if r.entry == entry and can_fire(r, self.day[r.ticker])]
+            rules = [r for r in part.rules if r.entry == entry and can_fire(r, self.day[r.ticker])]
             missing = self._missing(rules)
             if now < ends or (missing and now < ends + BAR_WAIT):
                 return
             late = now >= ends + BAR_WAIT + MAX_LATE or self.started >= ends + BAR_WAIT
-            self._decide(entry, rules, missing, late)
-            self.decided.add(entry)
+            self._decide(part, entry, rules, missing, late)
+            part.decided.add(entry)
 
     def _missing(self, rules):
         """The tickers these rules need that have no 09:30 or decision bar yet."""
@@ -194,31 +236,31 @@ class HighGrowthTickerPatternsStrategy:
                     needed.setdefault(ticker, rule.decision_bar)
         return [t for t, bar in needed.items() if not {MARKET_OPEN, bar} <= set(self._today(t).index.time)]
 
-    def _decide(self, entry, rules, missing, late):
+    def _decide(self, part, entry, rules, missing, late):
         for ticker in missing:
             self._say(SKIP, f"SKIP {entry:%H:%M} {ticker} | no 09:30 or no {rules[0].decision_bar:%H:%M} bar", ticker)
         bars = {t: {stamp.time(): row for stamp, row in zip(frame.index, frame.to_dict("records"))}
                 for t, frame in ((t, self._today(t)) for t in self.config.tickers + self.config.reference_tickers)}
         signals = [s for s in (evaluate(r, self.day[r.ticker], bars) for r in rules) if s is not None]
         if late:
-            decisions = [Decision(s, MISSED) for s in signals if s.ticker not in self.book.traded]
-            self._say(INFO, f"{entry:%H:%M} came too late to trade: {len(decisions)} signals missed")
+            decisions = [Decision(s, MISSED) for s in signals if s.ticker not in part.book.traded]
+            self._say(INFO, f"{entry:%H:%M}{' fourth slot' if part is self.fourth else ''} came too late to trade: {len(decisions)} signals missed")
         else:
-            decisions = self.book.select(signals, self._enter)
+            decisions = part.book.select(signals, self._enter)
         self.decisions += decisions
-        self._write_down(entry, bars, missing, decisions)
+        self._write_down(part, entry, bars, missing, decisions)
         for d in decisions:
             if not d.taken:
                 score = "" if d.score is None else f" | score {d.score:.2f}"
                 self._say(INFO if d.outcome == SHADOW else SKIP,
                           f"SKIP {entry:%H:%M} {self._words(d.signal)} | {d.outcome}{score}", d.signal.ticker)
 
-    def _write_down(self, entry, bars, missing, decisions):
+    def _write_down(self, part, entry, bars, missing, decisions):
         """One row for each rule of this entry time. Whatever goes wrong here must not keep the book from trading."""
         if self.journal is None:
             return
         done = {d.signal.key: d for d in decisions}
-        for rule in (r for r in self.config.active_rules if r.entry == entry):
+        for rule in (r for r in part.rules if r.entry == entry):
             try:
                 ctx, d = self.day[rule.ticker], done.get(rule.key)
                 row = dict(entry=f"{entry:%H:%M}", kind="rule", name=rule.key, ticker=rule.ticker, mode=rule.mode)
@@ -268,7 +310,7 @@ class HighGrowthTickerPatternsStrategy:
 
     def _add_due(self, now):
         """The entry times in order, each once none of the day's entries is out any more."""
-        for entry in self.entry_times:
+        for entry in self.main.entry_times:
             if entry in self.added_for:
                 continue
             ends = self._at(entry)
@@ -276,9 +318,10 @@ class HighGrowthTickerPatternsStrategy:
                 break
             if now < ends + ADD_WITHIN:
                 last_bar = ends - timedelta(minutes=BAR_MINUTES)
-                behind = {t for t, status in self.status.items() if status == OPEN
+                status_of = {t: status for t, status in self.status.items() if not self._in_fourth(t)}
+                behind = {t for t, status in status_of.items() if status == OPEN
                           and (self._today(t).empty or self._latest(t)[0] < last_bar)}
-                if SENT in self.status.values() or (behind and now < ends + BAR_WAIT):
+                if SENT in status_of.values() or (behind and now < ends + BAR_WAIT):
                     break
                 self._decide_additions(entry, behind)
             self.added_for.add(entry)
@@ -294,14 +337,15 @@ class HighGrowthTickerPatternsStrategy:
         """behind: positions whose price and stop aren't known at this entry time."""
         positions = []
         for ticker, trade in self.trades.items():
-            if self.status[ticker] != OPEN or not trade.is_open or ticker in behind:
+            if self._in_fourth(ticker) or self.status[ticker] != OPEN or not trade.is_open or ticker in behind:
                 continue
             today, (shares, price) = self._today(ticker), self.fills[ticker]
             if entry_refusal(trade.side, self.day[ticker], today["open"].iloc[0], today["low"].min()) is None:
                 positions.append(Position(ticker, shares * price, (trade.entry_time + timedelta(minutes=BAR_MINUTES)).time(),
                                           self.grown.get(ticker, 0.0)))
-        more = self.book.more_entries(self.config.active_rules, self.day, entry)
-        for a in self.additions.decide(entry, len(self.fills), more, positions):
+        more = self.book.more_entries(self.main.rules, self.day, entry)
+        filled = sum(not self._in_fourth(t) for t in self.fills)
+        for a in self.additions.decide(entry, filled, more, positions):
             price = self._latest(a.ticker)[1]
             row = dict(entry=f"{entry:%H:%M}", name=a.rule.name, mode=a.rule.mode, ticker=a.ticker, money=a.money, price=price,
                        shares=a.shares(price))
@@ -380,11 +424,10 @@ class HighGrowthTickerPatternsStrategy:
     def _at(self, clock) -> datetime:
         return ET.localize(datetime.combine(self.context.session, clock))
 
-    @staticmethod
-    def _words(signal):
+    def _words(self, signal):
         stop = "" if signal.stop is None else f" | stop {signal.stop:.2f}"
         return (f"{signal.ticker} | {signal.spec.rule} {'long' if signal.side == LONG else 'short'} "
-                f"@ {signal.entry_price:.2f}{stop}")
+                f"@ {signal.entry_price:.2f}{stop}{' | fourth slot' if signal.key in self.fourth_keys else ''}")
 
     def _send(self, kind, trade, action, order, price, text):
         return self.sink(Intent(kind, f"{action} {text}", action, ticker=trade.ticker, setup=trade.rule, price=price,

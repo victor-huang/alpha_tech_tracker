@@ -34,6 +34,7 @@ OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 LOGS = ROOT / "logs"
 LEDGERS = OP / "backtest_result" / "hgtp_baseline"
 BASELINES = tuple(LEDGERS / f"live_signals{of}.csv" for of in ("_2026-12-31", "_2026-12-28", ""))  # the book as it is now, then the ones before
+FOURTH_SLOT = LEDGERS / "fourth_slot_signals.csv"
 UNIT = 10_000  # $ a trade, in the backtest and here
 DRAWS = 20_000
 JUDGE, JUDGE_LONG = 30, 60  # trades
@@ -145,11 +146,13 @@ def thresholds(baseline):
     return out
 
 
-def read_baseline(paths=BASELINES):
-    """The taken trades of each rule, from the first ledger that has the rule."""
+def read_baseline(paths=BASELINES, fourth_slot=()):
+    """The taken trades of each rule, from the first ledger that has the rule; of the fourth slot's rules from its own ledger."""
     out = []
-    for path in paths:
+    for path in ((FOURTH_SLOT,) if fourth_slot else ()) + tuple(paths):
         ledger = pd.read_csv(path, parse_dates=["day"])
+        if path == FOURTH_SLOT:
+            ledger = ledger[(ledger.ticker + ":" + ledger.rule).isin(fourth_slot)]
         known = {key for part in out for key in part.ticker + ":" + part.rule}
         out.append(ledger[ledger.taken & ~(ledger.ticker + ":" + ledger.rule).isin(known)])
     return pd.concat(out, ignore_index=True)
@@ -302,15 +305,16 @@ def fill_lines(trades):
     return lines
 
 
-def day_lines(day, trades, booked, decisions):
-    """What happened on one day: every trade, what was left of earlier ones, and the signals that became none."""
+def day_lines(day, trades, booked, decisions, fourth=()):
+    """What happened on one day: every trade, what was left of earlier ones, and the signals that became none. fourth: the
+    fourth slot's rules."""
     lines = []
     for t in trades[trades.day == day].itertuples():
         extra = "".join(f", {name} {_usd(usd)}" for name, usd in t.added.items())
         left = f", {t.open_shares} shares STILL OPEN" if t.open_shares else ""
         left += f", {t.unpriced} sold by hand at an unknown price" if t.unpriced else ""
         end = "" if t.exit is None or np.isnan(t.exit) else f" -> {t.exit:.2f}"
-        lines.append(f"  {'long ' if t.side == 1 else 'short'} {t.key} x{t.shares} {t.entry:.2f}{end}  {_usd(t.own)}{extra}{left}")
+        lines.append(f"  {'long ' if t.side == 1 else 'short'} {t.key} x{t.shares} {t.entry:.2f}{end}  {_usd(t.own)}{extra}{left}{' (fourth slot)' if t.key in fourth else ''}")
     lines += [f"  closed {row['key']} of {row['entered'] or 'an unknown day'}  {_usd(row['pnl'])}" for row in booked
               if row["day"] == day and row["entered"] != day]
     today = decisions[(decisions.session == day.isoformat()) & (decisions.kind == "rule")]
@@ -464,10 +468,13 @@ def main(argv=None):
     still_open = trades[(trades.open_shares != 0)] if len(trades) else trades
     if len(still_open):
         alerts.append("still open: " + ", ".join(f"{t.key} x{t.open_shares} of {t.day}" for t in still_open.itertuples()))
-    table, flags = rules_table(trades, thresholds(read_baseline()))
-    alerts += flags
+    fourth = {r.key for r in config.fourth_slot_rules}
+    limits = thresholds(read_baseline(fourth_slot=fourth))
+    table, flags = rules_table(trades[~trades.key.isin(fourth)], {k: v for k, v in limits.items() if k not in fourth})
+    fourth_table, more = rules_table(trades[trades.key.isin(fourth)], {k: v for k, v in limits.items() if k in fourth})
+    alerts += flags + more
 
-    today = day_lines(args.day, trades, booked, decisions)
+    today = day_lines(args.day, trades, booked, decisions, fourth)
     todays = float(daily.get(args.day, 0.0))
     print(f"{args.day}: {_usd(todays)} in {int(counts.get(args.day, 0))} trades")
     print("\n".join(today or ["  no trades, no signals"]))
@@ -477,11 +484,19 @@ def main(argv=None):
     if lacking:
         alerts.append(f"no decision was written for {len(lacking)} of {len(config.active_rules)} rules: {', '.join(lacking)}")
     total = float(daily.sum())
-    print(f"\nBook: {_usd(total)} in {int(counts.sum())} trades on {int((counts > 0).sum())} days, deepest fall "
-          f"{_usd(_drawdown(daily.values))}, capital ${config.capital:,.0f}")
+    print()
+    for name, capital, part in (("Book", config.capital, False), (f"Fourth slot ({config.fourth_slot})", config.capital / config.slots, True)):
+        if part and not fourth:
+            continue
+        usd, count = book_days(trades[trades.key.isin(fourth) == part], [row for row in booked if (row["key"] in fourth) == part])
+        print(f"{name}: {_usd(usd.sum())} in {int(count.sum())} trades on {int((count > 0).sum())} days, deepest fall "
+              f"{_usd(_drawdown(usd.values))}, capital ${capital:,.0f}")
     print(f"Stop rule{'' if since is None else f' (since {since:%Y-%m-%d %H:%M})'}: {fired or 'not fired'}")
     print(f"\nRules, $ per ${UNIT:,} put in:")
     print("\n".join(table))
+    if fourth:
+        print("\nThe fourth slot's rules:")
+        print("\n".join(fourth_table))
     for title, lines in (("Additions", additions_lines(trades, decisions)), ("Same bet", same_bet_lines(trades)),
                          ("Fills", fill_lines(trades))):
         if lines:

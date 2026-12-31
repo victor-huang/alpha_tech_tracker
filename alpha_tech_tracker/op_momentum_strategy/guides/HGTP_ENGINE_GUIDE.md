@@ -3,6 +3,8 @@
 `--strategy high-growth-ticker-patterns` trades 13 intraday rules on 11 volatile stocks: at most 3 trades a day, each held
 to the close (DELL's buy to 14:00) or stopped out. It runs in the shared `StrategyRunner`, on an Alpaca account of its own.
 
+A **fourth slot** with rules and money of its own can be switched on next to them (below).
+
 Why it is built this way, the backtest and the steps to live: `dev/active/HIGH_GROWTH_TICKER_PATTERNS_PLAN.md`. Where the
 rules come from: `research/findings/ten_ticker_intraday_rules_dec_2026.md`.
 
@@ -35,7 +37,7 @@ such a day set the ticker's rules to `off`.
 
 ## Set up
 
-1. **The book:** copy `monitor_configs/2026-12-31_hgtp.json` (DELL is in the book and CRWD is not since 2026-12-26, BE has two new rules since 2026-12-30) to `logs/hgtp_engine_config.json` and edit it there. It isn't in
+1. **The book:** copy `monitor_configs/2027-01-04_hgtp.json` (the book of 2026-12-31 and the fourth slot, switched on; DELL is in the book and CRWD is not since 2026-12-26, BE has two new rules since 2026-12-30) to `logs/hgtp_engine_config.json` and edit it there. It isn't in
    git, so a `git pull` never collides with it. A wrong or unknown setting stops the start.
 2. **The account** (not for mock): a section in `accounts.json` next to `config.json`, with the name the config has under
    `account`. Never in git.
@@ -46,7 +48,7 @@ such a day set the ticker's rules to `off`.
 
 3. **Data:** Alpaca's data keys (`config.json` or `ALPACA_API_KEY` / `ALPACA_SECRET_KEY`) for the history, and
    `--market-data-source` for today's bars. Orders also need a TradeStation session, for quotes of all exchanges.
-4. With `local_ts_broadcast` the broadcaster's `--tickers` must have the 11 tickers and QQQ. A ticker that is new to the book has to be
+4. With `local_ts_broadcast` the broadcaster's `--tickers` must have the 11 tickers and QQQ, with the fourth slot also SPCX, CRWD, FTNT and MPC. A ticker that is new to the book has to be
    added there, and the engine's own config replaced: neither comes with a `git pull`.
 
 ## Run it
@@ -100,12 +102,44 @@ Positions of an earlier session are sold at the open. An entry time that passed 
 | `mode` | `live`, `shadow` (logged, never traded) or `off`; for additions too |
 | `additions` | `source` `idle` (slots nobody used today) or `backup` (`backup_capital` on top of the capital); `when`; `share` or `multiple`; `into` `all_open` or `just_opened` |
 | `max_position` | the most one position may hold, in slots |
+| `fourth_slot` | `mode` and `rules`, see below. Without it there is no fourth slot |
 | `exit.mode` | `timed`; `moc` (closing auction) is refused until it is built |
 
 As checked in: on two-trade days the third slot's money is split over the two; when the third trade
 comes by 10:00, **every position opened at that same entry time is doubled** from backup money. That can be one, two or all
 three: then $60,000 is in the market on $30,000 of capital, and a 20% fall in all three costs 40% of the capital. **For the live account set both `third_trade` additions to `shadow`** until you have decided
 otherwise. The changes take effect at the next start.
+
+## The fourth slot
+
+One more trade at a time, next to the book's three slots, with as much money as each of them ($10,000 on top of the $30,000). Study: sections 18, 20–23 and 27 of
+`research/findings/intra_day_stock_pattern_discovery_dec_2026.md` on the live branch.
+
+**Switch it on or off** with `fourth_slot.mode` in the engine's config; it counts from the next start:
+
+| `mode` | What happens |
+|---|---|
+| `live` | it trades (with mock fills in the mock engine) |
+| `shadow` | its signals are logged, nothing is traded |
+| `off` | nothing; its tickers aren't even read. The same as a config without `fourth_slot` |
+
+The order of the rules in the config is their priority (they have no `rank`); each rule has a `mode` of its own too:
+
+| | Rule | Entry | Sold |
+|---|---|---|---|
+| 1 | SPCX: closed below its open yesterday, opens above that close | 09:35 | 12:00 |
+| 2 | CRWD: opens more than 0.5 ADR down, first bar up | 09:35 | close |
+| 3 | FTNT: opens more than 0.25 ADR down | 09:35 | close |
+| 4 | MPC: closed below its 8-day average, opens below that close | 09:35 | 14:00 |
+| 5 | ALAB, APP, BE: uptrend, more than 0.3 ADR below the day's VWAP | 12:30 | close |
+
+- **The book does the same with or without it.** The slot never holds up the book's entries, and the idle-money and doubling rules neither count its trades nor add to them.
+- **One trade a ticker and day:** ALAB, APP or BE is not bought at 12:30 when the book has traded it that day.
+- **When its trade is closed the slot is free again** for a rule with a later entry time (after SPCX's sale at 12:00, the 12:30 rules).
+- **It can't be switched off or a rule taken out while it holds shares:** the start is refused until they are sold. A running engine goes on.
+- The money checked at the start is $40,000 instead of $30,000 with the slot `live`. The stop rule counts its trades with the book's, still against 25% of $30,000.
+- The report shows its P&L and rules apart. Replayed 2020 to 2026-12-18 at 15 bps: 692 trades, +$23,147, of it the 12:30 rules 91 trades, +$5,011.
+- The 12:30 rules need the bars' volume. With `--feed iex` that is one small exchange's; use TradeStation or the broadcaster.
 
 ## Pause and review
 
@@ -205,6 +239,8 @@ They read the study's cached bars, which end on 2026-12-18.
 | `high_growth_patterns/` | `strategy.py`, `rules.py`, `book.py` (slots, ranks), `trades.py` (stops), `config.py`, `journal.py` (decision log), `heartbeat.py` |
 | `strategies/` | shared by strategies: `runner.py`, `base.py`, `additions.py`, `slots.py`, `daily_context.py` (values known before the open), `checks.py`, `exits.py`, `broker_side.py` (what the broker holds and did), `history.py` (Alpaca history), `sim_broker.py` (for replays and tests) |
 | `cli/hgtp.py`, `cli/strategies.py`, `accounts.py` | start-up checks, files, accounts |
+
+The fourth slot is in `strategy.py` (`_Part`) and `config.py`; its tests are in `test_hgtp_fourth_slot.py`.
 
 Tests, in `tests/op_momentum_trade_engine/`: `test_hgtp_*.py`, `test_high_growth_patterns.py`, `test_strategy_runner*.py`,
 `test_engine_history.py`, `test_daily_context.py`.

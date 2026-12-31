@@ -130,7 +130,7 @@ class TestStream:
             feed.on_minute_bar(_minute(f"2026-10-06 09:{minute}", price))
 
         assert received["bars"] == [("AMD", {"time": _ts("2026-10-06 09:35"), "open": 1.0, "high": 3.0, "low": 0.5,
-                                             "close": 2.5, "minutes": 5})]
+                                             "close": 2.5, "volume": 0.0, "minutes": 5})]
 
     def test_the_period_streaming_started_in_is_refetched_whole(self, client, clock, received):
         client.fetch_bars.return_value = {"AMD": _frame([("2026-10-06 09:30", 7.0)])}

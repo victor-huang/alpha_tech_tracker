@@ -34,6 +34,7 @@ class Universe:
     traded: Tuple[str, ...]
     read: Tuple[str, ...] = ()  # bars only, no orders
     history_days: int = 20  # calendar days of 5-min bars before today
+    volume: bool = False  # the bars have a volume column
 
     def __post_init__(self):
         both = set(self.traded) & set(self.read)

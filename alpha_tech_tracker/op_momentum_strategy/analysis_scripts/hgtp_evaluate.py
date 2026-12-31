@@ -31,8 +31,9 @@ FEW = 30  # trades below which a rank is mostly luck
 
 
 def with_every_rule(config):
-    """Shadow rules evaluated like live ones."""
-    return replace(config, rules=tuple(replace(r, mode="live") for r in config.active_rules))
+    """Shadow rules evaluated like live ones, a fourth slot in shadow too."""
+    return replace(config, fourth_slot="off" if config.fourth_slot == "off" else "live", rules=tuple(replace(r, mode="live") for r in config.book_rules),
+                   fourth_slot_rules=tuple(replace(r, mode="live") for r in config.fourth_slot_rules if r.mode != "off"))
 
 
 def rule_rows(signals, config, live=None):
@@ -54,11 +55,19 @@ def rule_rows(signals, config, live=None):
     return pd.DataFrame(rows)
 
 
+def of_book(signals, config):
+    """Without the fourth slot's."""
+    return signals[~(signals.ticker + ":" + signals.rule).isin([r.key for r in config.fourth_slot_rules])]
+
+
 def by_year(signals, config):
     taken = signals[signals.taken]
     table = (taken.pct * 100).groupby([taken.ticker + ":" + taken.rule, taken.day.dt.year]).sum().unstack(fill_value=0)
     table = table.reindex([r.key for r in config.active_rules]).fillna(0)
-    table.loc["book"] = table.sum()
+    book = table.loc[[r.key for r in config.book_rules]].sum()
+    if config.fourth_rules:
+        table.loc["fourth slot"] = table.loc[[r.key for r in config.fourth_rules]].sum()
+    table.loc["book"] = book
     return table
 
 
@@ -86,7 +95,7 @@ def main(argv=None):
         parser.error(f"{args.write_config} exists; a new config gets a new name")
     config = load_config(args.config)
     signals = run_book(with_every_rule(config), args.start, args.end)
-    signals["tradable"] = signals.taken | signals.outcome.isin(["no slot left", "ticker already traded today",
+    signals["tradable"] = signals.taken | signals.outcome.isin(["no slot left", "the fourth slot is taken", "ticker already traded today",
                                                                 "same trade as another rule"])
     live = None if args.live is None else load_trades(args.live, "hgtp_engine")[0]
     rows = rule_rows(signals, config, live)
@@ -100,6 +109,7 @@ def main(argv=None):
     print()
     for slots in sorted({config.slots, *args.slots}):
         book = signals if slots == config.slots else run_book(replace(with_every_rule(config), slots=slots, additions=()), args.start, args.end)
+        book = of_book(book, config)
         taken = book[book.taken]
         print(summary(f"{slots} slots of ${config.capital / slots:,.0f}", dollars(taken, config.capital, slots), taken.day,
                       config.capital))

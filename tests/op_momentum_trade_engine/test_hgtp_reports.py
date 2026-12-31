@@ -411,7 +411,7 @@ def test_replayed_fills_are_told_to_nobody(monkeypatch, mocker):
     from alpha_tech_tracker.op_momentum_strategy import position_monitor
     sent = mocker.patch.object(position_monitor, "_notify")
     stamps = pd.date_range(_at("09:30"), periods=78, freq="5min")
-    frame = pd.DataFrame(dict(Open=106.0, High=106.0, Low=106.0, Close=106.0), index=stamps)
+    frame = pd.DataFrame(dict(Open=106.0, High=106.0, Low=106.0, Close=106.0, Volume=100.0), index=stamps)
     from alpha_tech_tracker.op_momentum_strategy.high_growth_patterns import strategy as strategy_module
     monkeypatch.setattr(strategy_module, "day_context", lambda ticker, daily, session: _ctx(ticker))
     _, _, positions, left = hgtp_replay.run_day(_config(_rule("AAA", FADE)), DAY, {"AAA": frame, "QQQ": frame})

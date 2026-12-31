@@ -33,9 +33,10 @@ DOUBLE = {"name": "double", "source": "backup", "when": {"trades": 2, "latest": 
           "into": "just_opened"}
 
 
-def _config(*rules, slots=3, additions=()):
+def _config(*rules, slots=3, additions=(), fourth=(), switch="live"):
     return parse_config({"account": "x", "capital": 30_000, "slots": slots, "reference_tickers": ["QQQ"],
                          "additions": list(additions), "backup_capital": 20_000,
+                         **({"fourth_slot": {"mode": switch, "rules": list(fourth)}} if fourth else {}),
                          "rules": [dict(rank=0.0, **r) if "rank" not in r else r for r in rules]})
 
 
@@ -57,11 +58,11 @@ def _at(text, day=DAY):
 class Day:
     """A session the test moves by hand. `answer`: what sink says to an entry."""
 
-    def __init__(self, monkeypatch, *rules, slots=3, now="09:00", contexts=None, day=DAY, additions=()):
+    def __init__(self, monkeypatch, *rules, slots=3, now="09:00", contexts=None, day=DAY, additions=(), **slot):
         contexts = contexts or {}
         monkeypatch.setattr(strategy_module, "day_context", lambda ticker, daily, session: contexts.get(ticker, _ctx(ticker)))
         self.day, self.clock, self.intents, self.answer = day, _at(now, day), [], {}
-        self.config = _config(*rules, slots=slots, additions=additions)
+        self.config = _config(*rules, slots=slots, additions=additions, **slot)
         self.start()
 
     def start(self):
@@ -90,10 +91,11 @@ class Day:
             json.dumps(self.strategy.state())
             return self.answer.get(intent.ticker)
 
-    def bar(self, ticker, start, close, open_=None, low=None, late=1):
+    def bar(self, ticker, start, close, open_=None, low=None, late=1, volume=None):
         open_ = close if open_ is None else open_
         stamp = _at(start, self.day)
         row = dict(open=open_, high=max(open_, close), low=min(open_, close) if low is None else low, close=close)
+        row.update({} if volume is None else dict(volume=volume))
         self.bars[ticker] = pd.concat([self.bars[ticker], pd.DataFrame(row, index=pd.DatetimeIndex([stamp]), dtype=float)])
         self.clock = max(self.clock, stamp + timedelta(minutes=5, seconds=late))
         self.strategy.on_bar(ticker, dict(row, time=stamp))

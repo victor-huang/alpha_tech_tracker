@@ -42,6 +42,7 @@ class DayContext:
     ma50: float
     stage: int  # UP, DOWN or FLAT
     stage_unknown: Optional[str] = None  # why the stage is FLAT for lack of data: rules bound to a stage can't fire
+    ma8: float = np.nan
 
 
 def stage_name(stage: int) -> str:
@@ -74,6 +75,7 @@ def context_table(daily: pd.DataFrame) -> pd.DataFrame:
     """For each day of the daily bars, the values known before its open (nothing of the day itself)."""
     prior = daily.shift(1)
     adr = (daily.high - daily.low).rolling(ADR_SESSIONS).mean().shift(1)
+    ma8 = daily.close.rolling(8).mean().shift(1)
     ma20 = daily.close.rolling(20).mean().shift(1)
     ma50 = daily.close.rolling(50).mean().shift(1)
     slope = ma50 - ma50.shift(SLOPE_SESSIONS)
@@ -85,7 +87,7 @@ def context_table(daily: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "prior_open": prior.open, "prior_high": prior.high, "prior_low": prior.low, "prior_close": prior.close,
         "close_before_prior": daily.close.shift(2),
-        "adr": adr, "prior_adr": adr.shift(1), "ma20": ma20, "ma50": ma50,
+        "adr": adr, "prior_adr": adr.shift(1), "ma8": ma8, "ma20": ma20, "ma50": ma50,
         "stage": np.where(up, UP, np.where(down, DOWN, FLAT)), "efficiency20": efficiency,
     }, index=daily.index)
 
@@ -108,7 +110,7 @@ def context_at(ticker: str, before: pd.DataFrame, row: pd.Series, session: date,
     return DayContext(
         ticker=ticker, session=session, tradable=reason is None, skip_reason=reason, raw_prior_close=float(raw),
         stage=int(row.stage), stage_unknown=_stage_unknown(before), **{name: float(row[name]) for name in (
-            "prior_open", "prior_high", "prior_low", "prior_close", "close_before_prior", "adr", "prior_adr", "ma20",
+            "prior_open", "prior_high", "prior_low", "prior_close", "close_before_prior", "adr", "prior_adr", "ma8", "ma20",
             "ma50")})
 
 

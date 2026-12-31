@@ -41,7 +41,9 @@ class BarFeed:
     """
 
     def __init__(self, client, on_bar, on_backfill, alert, now=_now_et, lock=None,
-                 history_days=WARMUP_CALENDAR_DAYS):
+                 history_days=WARMUP_CALENDAR_DAYS, volume=False):
+        """volume: the bars have a volume column too."""
+        self.volume = volume
         self.history_days = history_days
         self.client = client
         self.on_bar = on_bar
@@ -61,6 +63,12 @@ class BarFeed:
         self.last_reconnect_at = None
         self.outage_from = None
 
+    def _regular(self, frame):
+        bars = regular_hours(frame)
+        if self.volume:
+            bars["volume"] = frame["Volume"].reindex(bars.index)
+        return bars
+
     # --- history ---------------------------------------------------------
 
     def history(self, method, tickers, start, end):
@@ -74,7 +82,7 @@ class BarFeed:
         bars_by_ticker = {}
         for ticker in tickers:
             frame = history.get(ticker)
-            bars = regular_hours(frame) if frame is not None and not frame.empty else empty_bars()
+            bars = self._regular(frame) if frame is not None and not frame.empty else empty_bars()
             bars_by_ticker[ticker] = bars[bars.index + timedelta(minutes=BAR_MINUTES) <= now]
         failed = [ticker for ticker in tickers if ticker in history and history[ticker].attrs.get(WARMUP_FAILED)]
         if failed:
@@ -138,7 +146,8 @@ class BarFeed:
                 self.schedule_backfill(self.outage_from, now)
                 self.outage_from = None
             self.last_minute_at = now
-            self.aggregator.add(ticker, timestamp, float(bar.open), float(bar.high), float(bar.low), float(bar.close))
+            volume = float(bar.volume) if self.volume else 0.0
+            self.aggregator.add(ticker, timestamp, float(bar.open), float(bar.high), float(bar.low), float(bar.close), volume)
 
     def on_five_min_bar(self, ticker, bar):
         with self.lock:
@@ -156,9 +165,10 @@ class BarFeed:
                                    partial["time"] + timedelta(minutes=BAR_MINUTES))
             frame = fetched.get(ticker)
             if frame is not None and not frame.empty:
-                row = regular_hours(frame).loc[partial["time"]]
+                row = self._regular(frame).loc[partial["time"]]
                 return {"time": partial["time"], "open": float(row["open"]), "high": float(row["high"]),
-                        "low": float(row["low"]), "close": float(row["close"]), "minutes": BAR_MINUTES}
+                        "low": float(row["low"]), "close": float(row["close"]),
+                        "volume": float(row["volume"]) if self.volume else 0.0, "minutes": BAR_MINUTES}
         except Exception:
             logger.warning("%s: refetch of the %s bar failed; using the streamed minutes", ticker,
                            f"{partial['time']:%H:%M}", exc_info=True)
@@ -183,7 +193,7 @@ class BarFeed:
             logger.warning("Backfill of %s-%s failed", f"{gap_start:%H:%M}", f"{gap_end:%H:%M}", exc_info=True)
             self.on_backfill(gap_start, None)
             return
-        self.on_backfill(gap_start, {ticker: regular_hours(fetched[ticker]) for ticker in self.tickers
+        self.on_backfill(gap_start, {ticker: self._regular(fetched[ticker]) for ticker in self.tickers
                                      if fetched.get(ticker) is not None and not fetched[ticker].empty})
 
     def watchdog(self, now):

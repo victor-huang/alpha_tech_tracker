@@ -1,0 +1,894 @@
+day,ticker,rule,side,entry_bar,exit_bar,stopped,entry,exit,pct,score,taken,outcome
+2020-01-03,FTNT,gap_fade,1,0,77,False,108.7524,111.20000000000002,2.1006169978777636,0.0,True,taken
+2020-01-06,FTNT,gap_fade,1,0,77,False,110.16999999999999,112.0,1.5110692566034314,0.0,True,taken
+2020-01-06,MPC,gap_down_below_ma8_buy,1,0,53,False,57.355,58.2,1.3232804463429617,0.0,False,the fourth slot is taken
+2020-01-07,MPC,gap_down_below_ma8_buy,1,0,53,False,57.54,58.366,1.2855231143552417,0.0,True,taken
+2020-01-08,MPC,gap_down_below_ma8_buy,1,0,53,False,58.88,58.13,-1.4237771739130487,0.0,True,taken
+2020-01-09,MPC,gap_down_below_ma8_buy,1,0,53,False,58.08,58.81,1.1068870523416154,0.0,True,taken
+2020-01-21,MPC,gap_down_below_ma8_buy,1,0,53,False,56.43,55.785,-1.29300903774589,0.0,True,taken
+2020-01-23,MPC,gap_down_below_ma8_buy,1,0,53,False,54.32,55.65,2.298453608247414,0.0,True,taken
+2020-01-24,MPC,gap_down_below_ma8_buy,1,0,53,False,55.068,54.215,-1.6989939710902733,0.0,True,taken
+2020-01-27,CRWD,gap_down_bounce,1,0,77,False,57.3275,58.06,1.1277462823252429,0.0,True,taken
+2020-01-27,FTNT,gap_fade,1,0,77,False,114.04560000000001,114.48,0.23090027147035244,0.0,False,the fourth slot is taken
+2020-01-27,MPC,gap_down_below_ma8_buy,1,0,53,False,52.592,53.01,0.6447976878612595,0.0,False,the fourth slot is taken
+2020-01-30,FTNT,gap_fade,1,0,77,False,117.94,118.33,0.18067661522807602,0.0,True,taken
+2020-01-30,MPC,gap_down_below_ma8_buy,1,0,53,False,53.45,53.78,0.46739943872778367,0.0,False,the fourth slot is taken
+2020-01-31,MPC,gap_down_below_ma8_buy,1,0,53,False,54.753,54.8,-0.06415995470569466,0.0,True,taken
+2020-02-07,FTNT,gap_fade,1,0,77,False,117.56,117.14,-0.5072643756379668,0.0,True,taken
+2020-02-10,FTNT,gap_fade,1,0,77,False,115.55,118.755,2.6236910428385998,0.0,True,taken
+2020-02-13,FTNT,gap_fade,1,0,77,False,117.29,119.14,1.427287066246047,0.0,True,taken
+2020-02-20,BE,vwap_dip_buy,1,35,77,False,12.84,12.71,-1.1624610591900284,0.0,True,taken
+2020-02-24,CRWD,gap_down_bounce,1,0,77,False,58.45,58.09,-0.7659110350727137,0.0,True,taken
+2020-02-24,FTNT,gap_fade,1,0,77,False,107.43,108.69,1.022856743926265,0.0,False,the fourth slot is taken
+2020-02-25,BE,vwap_dip_buy,1,35,77,False,10.98,10.72,-2.5179417122040024,0.0,True,taken
+2020-02-27,FTNT,gap_fade,1,0,77,False,103.03,102.69999999999999,-0.47029505969136676,0.0,True,taken
+2020-02-27,MPC,gap_down_below_ma8_buy,1,0,53,False,49.557900000000004,48.97,-1.3362891688308118,0.0,False,the fourth slot is taken
+2020-02-28,CRWD,gap_down_bounce,1,0,77,False,57.36,59.64,3.824895397489542,0.0,True,taken
+2020-02-28,FTNT,gap_fade,1,0,77,False,101.3239,101.99,0.5073967247609058,0.0,False,the fourth slot is taken
+2020-02-28,MPC,gap_down_below_ma8_buy,1,0,53,False,46.54,46.4814,-0.2759131929522983,0.0,False,the fourth slot is taken
+2020-03-03,MPC,gap_down_below_ma8_buy,1,0,53,False,46.99,45.25,-3.8529155139391422,0.0,True,taken
+2020-03-05,FTNT,gap_fade,1,0,77,False,105.0,104.0,-1.102380952380949,0.0,True,taken
+2020-03-05,MPC,gap_down_below_ma8_buy,1,0,53,False,40.8,40.94,0.19313725490195957,0.0,False,the fourth slot is taken
+2020-03-06,CRWD,gap_down_bounce,1,0,77,False,54.33,51.96,-4.512230811706236,0.0,True,taken
+2020-03-06,FTNT,gap_fade,1,0,77,False,101.97,99.53,-2.542860645287831,0.0,False,the fourth slot is taken
+2020-03-06,MPC,gap_down_below_ma8_buy,1,0,53,False,38.48,39.68,2.9685031185031243,0.0,False,the fourth slot is taken
+2020-03-09,CRWD,gap_down_bounce,1,0,77,False,46.85,45.725,-2.5512806830309485,0.0,True,taken
+2020-03-09,FTNT,gap_fade,1,0,77,False,94.16,87.14,-7.605395072217497,0.0,False,the fourth slot is taken
+2020-03-09,MPC,gap_down_below_ma8_buy,1,0,53,False,32.0,34.715,8.33437500000001,0.0,False,the fourth slot is taken
+2020-03-11,FTNT,gap_fade,1,0,77,False,89.23,87.95,-1.5844951249579795,0.0,True,taken
+2020-03-11,MPC,gap_down_below_ma8_buy,1,0,53,False,33.58,30.68,-8.786092912447879,0.0,False,the fourth slot is taken
+2020-03-12,FTNT,gap_fade,1,0,77,False,82.60999999999999,75.82,-8.369343905096244,0.0,True,taken
+2020-03-12,MPC,gap_down_below_ma8_buy,1,0,53,False,27.83,23.765,-14.756539705353928,0.0,False,the fourth slot is taken
+2020-03-18,CRWD,gap_down_bounce,1,0,77,False,37.245,38.72,3.798406299300568,0.0,True,taken
+2020-03-18,FTNT,gap_fade,1,0,77,False,73.44,76.6,4.152832244008714,0.0,False,the fourth slot is taken
+2020-03-18,MPC,gap_down_below_ma8_buy,1,0,53,False,18.57,16.43,-11.673963381798607,0.0,False,the fourth slot is taken
+2020-03-23,MPC,gap_down_below_ma8_buy,1,0,53,False,18.51,16.96,-8.523851971907076,0.0,True,taken
+2020-03-27,FTNT,gap_fade,1,0,77,False,97.9,97.19,-0.8752298263534352,0.0,True,taken
+2020-04-01,FTNT,gap_fade,1,0,77,False,98.15,100.5,2.24429444727457,0.0,True,taken
+2020-04-15,FTNT,gap_fade,1,0,77,False,107.57,109.93,2.0439202379845702,0.0,True,taken
+2020-04-21,FTNT,gap_fade,1,0,77,False,110.09,101.25,-8.179793805068586,0.0,True,taken
+2020-05-01,FTNT,gap_fade,1,0,77,False,106.7,104.35,-2.35243673851922,0.0,True,taken
+2020-05-11,FTNT,gap_fade,1,0,77,False,137.79,140.47,1.7949887509979114,0.0,True,taken
+2020-05-14,FTNT,gap_fade,1,0,77,False,135.255,138.11,1.9608276958338169,0.0,True,taken
+2020-05-14,MPC,gap_down_below_ma8_buy,1,0,53,False,29.78,30.625,2.687474815312291,0.0,False,the fourth slot is taken
+2020-05-15,FTNT,gap_fade,1,0,77,False,138.34,143.3675,3.4841622090501736,0.0,True,taken
+2020-05-15,MPC,gap_down_below_ma8_buy,1,0,53,False,29.96,30.4313,1.4230974632843787,0.0,False,the fourth slot is taken
+2020-05-29,MPC,gap_down_below_ma8_buy,1,0,53,False,34.575,34.575,-0.15,0.0,True,taken
+2020-06-04,CRWD,gap_down_bounce,1,0,77,False,94.325,95.98,1.6045719586535836,0.0,True,taken
+2020-06-08,FTNT,gap_fade,1,0,77,False,136.6202,137.51,0.5012946108993889,0.0,True,taken
+2020-06-11,MPC,gap_down_below_ma8_buy,1,0,53,False,36.07,36.285,0.4460632104241581,0.0,True,taken
+2020-06-15,FTNT,gap_fade,1,0,77,False,127.51999999999998,135.92,6.437202007528225,0.0,True,taken
+2020-06-15,MPC,gap_down_below_ma8_buy,1,0,53,False,34.8801,36.91,5.669650746414129,0.0,False,the fourth slot is taken
+2020-06-17,MPC,gap_down_below_ma8_buy,1,0,53,False,38.3,37.72,-1.664360313315921,0.0,True,taken
+2020-06-18,MPC,gap_down_below_ma8_buy,1,0,53,False,37.21,38.605,3.598992206396129,0.0,True,taken
+2020-06-25,MPC,gap_down_below_ma8_buy,1,0,53,False,35.36,36.37,2.706334841628949,0.0,True,taken
+2020-06-26,MPC,gap_down_below_ma8_buy,1,0,53,False,35.94,35.25,-2.069866444073448,0.0,True,taken
+2020-06-30,MPC,gap_down_below_ma8_buy,1,0,53,False,35.03,36.62,4.388966600057081,0.0,True,taken
+2020-07-07,FTNT,gap_fade,1,0,77,False,138.36,137.94,-0.45355594102342567,0.0,True,taken
+2020-07-09,BE,vwap_dip_buy,1,35,77,False,12.305,13.01,5.579378301503462,0.0,True,taken
+2020-07-10,MPC,gap_down_below_ma8_buy,1,0,53,False,33.41,35.645,6.539613888057488,0.0,True,taken
+2020-07-15,FTNT,gap_fade,1,0,77,False,127.54999999999998,129.32,1.2376911015288097,0.0,True,taken
+2020-07-16,FTNT,gap_fade,1,0,77,False,127.005,127.374,0.1405397425298162,0.0,True,taken
+2020-07-17,BE,vwap_dip_buy,1,35,77,False,17.2113,17.0,-1.3776818136921718,0.0,True,taken
+2020-07-24,FTNT,gap_fade,1,0,77,False,132.59,133.08,0.21956029866506147,0.0,True,taken
+2020-07-29,BE,vwap_dip_buy,1,35,77,False,12.79,12.8519,0.33397185301016774,0.0,True,taken
+2020-07-30,FTNT,gap_fade,1,0,77,False,135.7413,136.75,0.5931047146299718,0.0,True,taken
+2020-07-31,MPC,gap_down_below_ma8_buy,1,0,53,False,37.26,37.88,1.5139828234031207,0.0,True,taken
+2020-08-04,MPC,gap_down_below_ma8_buy,1,0,53,False,36.69,38.3312,4.323153447805944,0.0,True,taken
+2020-08-06,MPC,gap_down_below_ma8_buy,1,0,53,False,36.39,35.885,-1.5377438856828904,0.0,True,taken
+2020-08-07,FTNT,gap_fade,1,0,77,False,129.8534,131.1,0.8100056679301527,0.0,True,taken
+2020-08-07,MPC,gap_down_below_ma8_buy,1,0,53,False,35.525,36.015,1.229310344827589,0.0,False,the fourth slot is taken
+2020-08-19,MPC,gap_down_below_ma8_buy,1,0,53,False,36.8825,37.67,1.9851589507218939,0.0,True,taken
+2020-08-19,BE,vwap_dip_buy,1,35,77,False,17.3101,16.9,-2.51913709337323,0.0,False,the fourth slot is taken
+2020-08-20,MPC,gap_down_below_ma8_buy,1,0,53,False,36.21,36.04,-0.6194835680751242,0.0,True,taken
+2020-08-21,MPC,gap_down_below_ma8_buy,1,0,53,False,35.231700000000004,35.13,-0.43866049608733404,0.0,True,taken
+2020-08-25,FTNT,gap_fade,1,0,77,False,131.66,133.29,1.0880373689806935,0.0,True,taken
+2020-08-26,MPC,gap_down_below_ma8_buy,1,0,53,False,36.29,36.06,-0.7837834114080954,0.0,True,taken
+2020-08-31,BE,vwap_dip_buy,1,35,77,False,15.69,15.67,-0.2774697259400881,0.0,True,taken
+2020-09-01,MPC,gap_down_below_ma8_buy,1,0,53,False,34.93,35.01,0.07902948754650599,0.0,True,taken
+2020-09-03,CRWD,gap_down_bounce,1,0,77,False,131.02,129.28,-1.4780415203785755,0.0,True,taken
+2020-09-03,FTNT,gap_fade,1,0,77,False,128.5,120.7,-6.220038910505838,0.0,False,the fourth slot is taken
+2020-09-04,CRWD,gap_down_bounce,1,0,77,False,129.18,125.25,-3.1922666047375756,0.0,True,taken
+2020-09-08,CRWD,gap_down_bounce,1,0,77,False,122.147,125.55,2.635987375866772,0.0,True,taken
+2020-09-08,FTNT,gap_fade,1,0,77,False,115.06,115.51,0.24110029549800363,0.0,False,the fourth slot is taken
+2020-09-08,MPC,gap_down_below_ma8_buy,1,0,53,False,33.1,32.83,-0.9657099697885251,0.0,False,the fourth slot is taken
+2020-09-15,MPC,gap_down_below_ma8_buy,1,0,53,False,32.405,31.65,-2.479887363061267,0.0,True,taken
+2020-09-17,FTNT,gap_fade,1,0,77,False,114.18,115.4,0.9184883517253496,0.0,True,taken
+2020-09-21,CRWD,gap_down_bounce,1,0,77,False,128.68,138.2,7.248197078022983,0.0,True,taken
+2020-09-22,MPC,gap_down_below_ma8_buy,1,0,53,False,31.34,31.1,-0.915794511805995,0.0,True,taken
+2020-09-23,MPC,gap_down_below_ma8_buy,1,0,53,False,30.95,30.15,-2.734814216478193,0.0,True,taken
+2020-09-23,BE,vwap_dip_buy,1,35,77,False,16.0418,15.24,-5.148192222817877,0.0,False,the fourth slot is taken
+2020-09-24,MPC,gap_down_below_ma8_buy,1,0,53,False,28.17,29.051,2.9774405395810946,0.0,True,taken
+2020-09-25,MPC,gap_down_below_ma8_buy,1,0,53,False,27.84,28.45,2.0410919540229835,0.0,True,taken
+2020-09-29,MPC,gap_down_below_ma8_buy,1,0,53,False,29.7,29.37,-1.261111111111107,0.0,True,taken
+2020-10-01,MPC,gap_down_below_ma8_buy,1,0,53,False,28.73,27.675,-3.822119735468149,0.0,True,taken
+2020-10-02,FTNT,gap_fade,1,0,77,False,118.735,116.38,-2.133408430538591,0.0,True,taken
+2020-10-02,MPC,gap_down_below_ma8_buy,1,0,53,False,27.15,28.21,3.754235727440164,0.0,False,the fourth slot is taken
+2020-10-15,FTNT,gap_fade,1,0,77,False,128.69,131.77,2.243348356515679,0.0,True,taken
+2020-10-21,MPC,gap_down_below_ma8_buy,1,0,53,False,28.405,28.955,1.7862788241506613,0.0,True,taken
+2020-10-21,BE,vwap_dip_buy,1,35,77,False,16.78,16.4,-2.4146007151370883,0.0,False,the fourth slot is taken
+2020-10-22,MPC,gap_down_below_ma8_buy,1,0,53,False,28.43,29.12,2.2770137179036367,0.0,True,taken
+2020-10-26,FTNT,gap_fade,1,0,77,False,129.71,123.18,-5.184307300901997,0.0,True,taken
+2020-10-27,MPC,gap_down_below_ma8_buy,1,0,53,False,28.3876,28.62,0.6686673054432214,0.0,True,taken
+2020-10-28,FTNT,gap_fade,1,0,77,False,121.1,119.0,-1.884104046242768,0.0,True,taken
+2020-10-28,MPC,gap_down_below_ma8_buy,1,0,53,False,26.99,27.6631,2.343886624675823,0.0,False,the fourth slot is taken
+2020-10-29,MPC,gap_down_below_ma8_buy,1,0,53,False,26.98,28.51,5.520867309117877,0.0,True,taken
+2020-11-10,FTNT,gap_fade,1,0,77,False,116.22,111.29000000000002,-4.3919549130958355,0.0,True,taken
+2020-12-02,MPC,gap_down_below_ma8_buy,1,0,53,False,39.01,40.55,3.797705716482952,0.0,True,taken
+2020-12-09,FTNT,gap_fade,1,0,77,False,128.31,125.16,-2.604991816693941,0.0,True,taken
+2020-12-09,BE,vwap_dip_buy,1,35,77,False,25.35,25.01,-1.4912228796844227,0.0,False,the fourth slot is taken
+2020-12-11,BE,vwap_dip_buy,1,35,77,False,23.93,24.68,2.9841412452987828,0.0,True,taken
+2020-12-16,MPC,gap_down_below_ma8_buy,1,0,53,False,41.88,41.8001,-0.34078319006686775,0.0,True,taken
+2020-12-18,MPC,gap_down_below_ma8_buy,1,0,53,False,40.258,40.0872,-0.5742635004222728,0.0,True,taken
+2020-12-21,FTNT,gap_fade,1,0,77,False,143.465,146.0,1.616981493744102,0.0,True,taken
+2020-12-21,MPC,gap_down_below_ma8_buy,1,0,53,False,39.03,39.9,2.079054573405076,0.0,False,the fourth slot is taken
+2020-12-22,MPC,gap_down_below_ma8_buy,1,0,53,False,40.0,40.04,-0.05000000000001101,0.0,True,taken
+2020-12-22,BE,vwap_dip_buy,1,35,77,False,28.9602,30.32,4.545409562088648,0.0,False,the fourth slot is taken
+2020-12-28,BE,vwap_dip_buy,1,35,77,False,28.9349,28.23,-2.5861584107772893,0.0,True,taken
+2021-01-04,BE,vwap_dip_buy,1,35,77,False,27.3251,27.27,-0.35164610559522125,0.0,True,taken
+2021-01-05,FTNT,gap_fade,1,0,77,False,140.685,141.71,0.5785780289298937,0.0,True,taken
+2021-01-06,FTNT,gap_fade,1,0,77,False,137.31,138.06,0.39620930740660876,0.0,True,taken
+2021-01-11,FTNT,gap_fade,1,0,77,False,144.9875,148.24,2.093296835934139,0.0,True,taken
+2021-01-12,BE,vwap_dip_buy,1,35,77,False,34.165,35.65,4.196553490414173,0.0,True,taken
+2021-01-25,BE,vwap_dip_buy,1,35,77,False,38.8288,38.5,-0.9967941321905426,0.0,True,taken
+2021-01-27,FTNT,gap_fade,1,0,77,False,143.63,145.83,1.3817134303418634,0.0,True,taken
+2021-01-27,MPC,gap_down_below_ma8_buy,1,0,53,False,44.35,44.94,1.1803269447576095,0.0,False,the fourth slot is taken
+2021-01-28,BE,vwap_dip_buy,1,35,77,False,36.0368,36.33,0.6636127514096758,0.0,True,taken
+2021-01-29,FTNT,gap_fade,1,0,77,False,146.86,144.54,-1.7297358028054153,0.0,True,taken
+2021-01-29,MPC,gap_down_below_ma8_buy,1,0,53,False,45.201,43.54,-3.8246974624455197,0.0,False,the fourth slot is taken
+2021-02-18,FTNT,gap_fade,1,0,77,False,164.716,167.68,1.6494608902595966,0.0,True,taken
+2021-02-22,FTNT,gap_fade,1,0,77,False,168.075,170.35,1.2035623977391166,0.0,True,taken
+2021-02-23,FTNT,gap_fade,1,0,77,False,163.54,168.78,3.054109086462026,0.0,True,taken
+2021-03-04,FTNT,gap_fade,1,0,77,False,167.73,163.92,-2.4215077803612925,0.0,True,taken
+2021-03-12,FTNT,gap_fade,1,0,77,False,184.6411,188.4,1.8857872651322052,0.0,True,taken
+2021-03-17,FTNT,gap_fade,1,0,77,False,186.33000000000004,182.61,-2.1464578972790247,0.0,True,taken
+2021-03-17,MPC,gap_down_below_ma8_buy,1,0,53,False,56.3,55.66,-1.286767317939613,0.0,False,the fourth slot is taken
+2021-03-18,FTNT,gap_fade,1,0,77,False,178.9198,173.06,-3.4250986754959465,0.0,True,taken
+2021-03-18,MPC,gap_down_below_ma8_buy,1,0,53,False,54.84,54.91,-0.022355944566026936,0.0,False,the fourth slot is taken
+2021-03-22,MPC,gap_down_below_ma8_buy,1,0,53,False,53.27,53.79,0.8261591890369736,0.0,True,taken
+2021-03-23,MPC,gap_down_below_ma8_buy,1,0,53,False,52.005,52.835,1.446000384578411,0.0,True,taken
+2021-03-25,FTNT,gap_fade,1,0,77,False,168.31,171.24,1.5908353633177055,0.0,True,taken
+2021-03-25,MPC,gap_down_below_ma8_buy,1,0,53,False,51.75,53.3,2.845169082125604,0.0,False,the fourth slot is taken
+2021-03-30,FTNT,gap_fade,1,0,77,False,180.48,181.51,0.42070035460993205,0.0,True,taken
+2021-03-31,MPC,gap_down_below_ma8_buy,1,0,53,False,53.67,53.53,-0.41085336314515264,0.0,True,taken
+2021-04-06,FTNT,gap_fade,1,0,77,False,188.66,194.67,3.0356249337432364,0.0,True,taken
+2021-04-07,MPC,gap_down_below_ma8_buy,1,0,53,False,53.6,53.95,0.5029850746268772,0.0,True,taken
+2021-04-08,MPC,gap_down_below_ma8_buy,1,0,53,False,52.6891,53.235,0.8860776707136754,0.0,True,taken
+2021-04-09,MPC,gap_down_below_ma8_buy,1,0,53,False,53.5158,52.78,-1.5249210513530507,0.0,True,taken
+2021-04-13,MPC,gap_down_below_ma8_buy,1,0,53,False,51.83,52.545,1.2295099363303144,0.0,True,taken
+2021-04-21,MPC,gap_down_below_ma8_buy,1,0,53,False,51.77,53.04,2.303158199729555,0.0,True,taken
+2021-04-22,FTNT,gap_fade,1,0,77,False,202.72500000000002,201.15000000000003,-0.9269145394006638,0.0,True,taken
+2021-04-26,MPC,gap_down_below_ma8_buy,1,0,53,False,52.95,53.23,0.3788007554296481,0.0,True,taken
+2021-05-11,CRWD,gap_down_bounce,1,0,77,False,180.09,195.26,8.273565994780379,0.0,True,taken
+2021-05-11,FTNT,gap_fade,1,0,77,False,200.37,206.42,2.869414083944705,0.0,False,the fourth slot is taken
+2021-05-12,FTNT,gap_fade,1,0,77,False,203.07999999999998,197.03,-3.1291215284616922,0.0,True,taken
+2021-05-17,FTNT,gap_fade,1,0,77,False,204.34,204.32999999999998,-0.15489380444358422,0.0,True,taken
+2021-05-19,CRWD,gap_down_bounce,1,0,77,False,193.265,198.7,2.662200864098524,0.0,True,taken
+2021-05-19,FTNT,gap_fade,1,0,77,False,203.13,207.77,2.1342514645793345,0.0,False,the fourth slot is taken
+2021-05-20,MPC,gap_down_below_ma8_buy,1,0,53,False,59.08,59.425,0.4339539607312094,0.0,True,taken
+2021-06-03,FTNT,gap_fade,1,0,77,False,214.79,215.33999999999997,0.10606406257274728,0.0,True,taken
+2021-06-17,MPC,gap_down_below_ma8_buy,1,0,53,False,63.5999,61.47,-3.4989046366425134,0.0,True,taken
+2021-06-18,MPC,gap_down_below_ma8_buy,1,0,53,False,59.74,59.505,-0.5433712755272878,0.0,True,taken
+2021-06-22,MPC,gap_down_below_ma8_buy,1,0,53,False,60.6,61.11,0.6915841584158423,0.0,True,taken
+2021-06-29,FTNT,gap_fade,1,0,77,False,243.11,243.21,-0.10886635679320786,0.0,True,taken
+2021-06-29,BE,vwap_dip_buy,1,35,77,False,27.1495,27.16,-0.11132525460874607,0.0,False,the fourth slot is taken
+2021-07-06,MPC,gap_down_below_ma8_buy,1,0,53,False,60.18,59.43,-1.3962612163509522,0.0,True,taken
+2021-07-06,BE,vwap_dip_buy,1,35,77,False,25.8,25.96,0.47015503875969544,0.0,False,the fourth slot is taken
+2021-07-07,MPC,gap_down_below_ma8_buy,1,0,53,False,58.98,58.01,-1.7946252967107443,0.0,True,taken
+2021-07-08,CRWD,gap_down_bounce,1,0,77,False,260.36,263.4,1.017614072822243,0.0,True,taken
+2021-07-08,FTNT,gap_fade,1,0,77,False,248.76,253.07,1.5825936645762986,0.0,False,the fourth slot is taken
+2021-07-08,MPC,gap_down_below_ma8_buy,1,0,53,False,56.93,57.42,0.710706130335509,0.0,False,the fourth slot is taken
+2021-07-12,MPC,gap_down_below_ma8_buy,1,0,53,False,57.74,58.51,1.1835642535504012,0.0,True,taken
+2021-07-13,MPC,gap_down_below_ma8_buy,1,0,53,False,57.75,58.11,0.4733766233766147,0.0,True,taken
+2021-07-14,MPC,gap_down_below_ma8_buy,1,0,53,False,57.53,55.695,-3.3396401877281376,0.0,True,taken
+2021-07-15,MPC,gap_down_below_ma8_buy,1,0,53,False,54.93,54.09,-1.6792190060076426,0.0,True,taken
+2021-07-19,FTNT,gap_fade,1,0,77,False,253.9404,256.65,0.9170220256406626,0.0,True,taken
+2021-07-19,MPC,gap_down_below_ma8_buy,1,0,53,False,51.55,50.78,-1.6436954413190983,0.0,False,the fourth slot is taken
+2021-07-22,MPC,gap_down_below_ma8_buy,1,0,53,False,53.03,53.64,1.0002922873845024,0.0,True,taken
+2021-07-23,MPC,gap_down_below_ma8_buy,1,0,53,False,53.4382,53.44,-0.1466316230711527,0.0,True,taken
+2021-07-30,FTNT,gap_fade,1,0,77,False,262.8,272.36,3.4877473363774727,0.0,True,taken
+2021-08-03,MPC,gap_down_below_ma8_buy,1,0,53,False,54.58,55.53,1.590564309270809,0.0,True,taken
+2021-08-18,MPC,gap_down_below_ma8_buy,1,0,53,False,56.88,57.57,1.0630801687763705,0.0,True,taken
+2021-08-19,FTNT,gap_fade,1,0,77,False,290.45,295.66,1.6437682905835973,0.0,True,taken
+2021-08-19,MPC,gap_down_below_ma8_buy,1,0,53,False,55.845,53.87,-3.6865744471304582,0.0,False,the fourth slot is taken
+2021-08-20,MPC,gap_down_below_ma8_buy,1,0,53,False,53.83,54.57,1.2246981237228396,0.0,True,taken
+2021-09-01,CRWD,gap_down_bounce,1,0,77,False,278.7,269.97,-3.282400430570492,0.0,True,taken
+2021-09-03,MPC,gap_down_below_ma8_buy,1,0,53,False,58.02,57.76,-0.5981213374698423,0.0,True,taken
+2021-09-09,MPC,gap_down_below_ma8_buy,1,0,53,False,57.01,57.19,0.16573408174003781,0.0,True,taken
+2021-09-20,CRWD,gap_down_bounce,1,0,77,False,257.8,257.67,-0.20042668735453226,0.0,True,taken
+2021-09-20,FTNT,gap_fade,1,0,77,False,294.17,297.05,0.8290257334194585,0.0,False,the fourth slot is taken
+2021-09-24,FTNT,gap_fade,1,0,77,False,308.21,311.7,0.9823448298238281,0.0,True,taken
+2021-09-27,FTNT,gap_fade,1,0,77,False,307.495,300.57,-2.4020691393356106,0.0,True,taken
+2021-09-28,FTNT,gap_fade,1,0,77,False,297.95,287.88,-3.529761704984052,0.0,True,taken
+2021-10-04,FTNT,gap_fade,1,0,77,False,293.95,288.88,-1.8747831263820456,0.0,True,taken
+2021-10-06,FTNT,gap_fade,1,0,77,False,299.59,301.86,0.6077021929971117,0.0,True,taken
+2021-11-10,FTNT,gap_fade,1,0,77,False,337.04999999999995,333.4,-1.2329253819908068,0.0,True,taken
+2021-11-15,APP,vwap_dip_buy,1,35,77,False,104.9699,102.76,-2.2552701774508574,0.0,True,taken
+2021-11-16,FTNT,gap_fade,1,0,77,False,335.0,341.01,1.6440298507462594,0.0,True,taken
+2021-11-23,FTNT,gap_fade,1,0,77,False,326.095,327.4200000000001,0.2563233106916808,0.0,True,taken
+2021-11-30,MPC,gap_down_below_ma8_buy,1,0,53,False,60.99,60.26,-1.3469175274635257,0.0,True,taken
+2021-12-06,FTNT,gap_fade,1,0,77,False,293.83,292.01,-0.7694057788517116,0.0,True,taken
+2021-12-14,FTNT,gap_fade,1,0,77,False,318.48,316.08,-0.9035795026375469,0.0,True,taken
+2021-12-14,MPC,gap_down_below_ma8_buy,1,0,53,False,61.94,62.775,1.1980787859218691,0.0,False,the fourth slot is taken
+2021-12-17,FTNT,gap_fade,1,0,77,False,321.975,333.8299999999999,3.531962885317147,0.0,True,taken
+2021-12-17,MPC,gap_down_below_ma8_buy,1,0,53,False,62.38,62.87,0.6355081756973359,0.0,False,the fourth slot is taken
+2021-12-20,FTNT,gap_fade,1,0,77,False,326.2,330.91,1.2938994481912993,0.0,True,taken
+2021-12-20,MPC,gap_down_below_ma8_buy,1,0,53,False,60.57,60.81,0.24623576027736363,0.0,False,the fourth slot is taken
+2022-01-05,FTNT,gap_fade,1,0,77,False,314.44,303.49,-3.632381376415211,0.0,True,taken
+2022-01-06,FTNT,gap_fade,1,0,77,False,300.55,314.39,4.454891033105973,0.0,True,taken
+2022-01-07,FTNT,gap_fade,1,0,77,False,312.315,314.44,0.5304027984566918,0.0,True,taken
+2022-01-10,FTNT,gap_fade,1,0,77,False,306.4,324.71,5.825848563968666,0.0,True,taken
+2022-01-11,FTNT,gap_fade,1,0,77,False,316.29,323.55000000000007,2.1453618514654385,0.0,True,taken
+2022-01-18,FTNT,gap_fade,1,0,77,False,306.505,308.48,0.4943614296667288,0.0,True,taken
+2022-01-21,MPC,gap_down_below_ma8_buy,1,0,53,False,71.42,70.96,-0.7940772892747249,0.0,True,taken
+2022-01-24,FTNT,gap_fade,1,0,77,False,278.12,290.73,4.384014094635408,0.0,True,taken
+2022-01-24,MPC,gap_down_below_ma8_buy,1,0,14,False,69.4,69.1299,-0.5391930835734914,0.0,False,the fourth slot is taken
+2022-01-25,FTNT,gap_fade,1,0,77,False,282.83,272.95,-3.643264505179794,0.0,True,taken
+2022-02-03,FTNT,gap_fade,1,0,77,False,300.74,297.0,-1.3935991221653286,0.0,True,taken
+2022-02-10,FTNT,gap_fade,1,0,77,False,323.8,325.67999999999995,0.4306053119209231,0.0,True,taken
+2022-02-16,FTNT,gap_fade,1,0,77,False,316.05,320.01,1.1029663028001848,0.0,True,taken
+2022-02-24,CRWD,gap_down_bounce,1,0,77,False,157.07,182.96,16.333096708473946,0.0,True,taken
+2022-02-24,FTNT,gap_fade,1,0,77,False,278.44,316.27,13.43640999856342,0.0,False,the fourth slot is taken
+2022-02-28,MPC,gap_down_below_ma8_buy,1,0,53,False,75.76,76.86,1.3019535374867943,0.0,True,taken
+2022-03-08,FTNT,gap_fade,1,0,77,False,282.57,276.83,-2.181355062462392,0.0,True,taken
+2022-03-14,BE,vwap_dip_buy,1,35,77,False,20.75,20.65,-0.6319277108433773,0.0,True,taken
+2022-03-28,BE,vwap_dip_buy,1,35,77,False,23.54,24.15,2.4413338997451075,0.0,True,taken
+2022-04-05,BE,vwap_dip_buy,1,35,77,False,25.2229,25.08,-0.7165486522168362,0.0,True,taken
+2022-04-06,FTNT,gap_fade,1,0,77,False,334.385,331.92999999999995,-0.8841836505824096,0.0,True,taken
+2022-04-07,BE,vwap_dip_buy,1,35,77,False,22.8824,23.16,1.06315945879803,0.0,True,taken
+2022-04-11,FTNT,gap_fade,1,0,77,False,329.99,328.08,-0.7288054183460179,0.0,True,taken
+2022-04-21,BE,vwap_dip_buy,1,35,77,False,20.36,19.8,-2.9004911591355484,0.0,True,taken
+2022-04-25,MPC,gap_down_below_ma8_buy,1,0,53,False,83.54,82.84,-0.9879219535551874,0.0,True,taken
+2022-04-26,FTNT,gap_fade,1,0,77,False,318.0487,306.78,-3.693073749397507,0.0,True,taken
+2022-05-06,FTNT,gap_fade,1,0,77,False,273.13,266.38,-2.621350638889913,0.0,True,taken
+2022-05-09,FTNT,gap_fade,1,0,77,False,259.35,245.21,-5.602091767881252,0.0,True,taken
+2022-05-12,MPC,gap_down_below_ma8_buy,1,0,53,False,91.89,91.45,-0.6288333877462137,0.0,True,taken
+2022-05-18,FTNT,gap_fade,1,0,77,False,277.98,270.58,-2.8120620188502863,0.0,True,taken
+2022-05-24,FTNT,gap_fade,1,0,77,False,281.826,285.84,1.2742830682761555,0.0,True,taken
+2022-05-25,FTNT,gap_fade,1,0,77,False,282.12,287.39,1.7179994328654415,0.0,True,taken
+2022-06-03,FTNT,gap_fade,1,0,77,False,297.875,296.76,-0.5243180864456686,0.0,True,taken
+2022-06-10,FTNT,gap_fade,1,0,77,False,293.96,288.28,-2.0822356783235905,0.0,True,taken
+2022-06-13,CRWD,gap_down_bounce,1,0,77,False,158.5,154.5,-2.673659305993686,0.0,True,taken
+2022-06-13,FTNT,gap_fade,1,0,77,False,277.27,266.49,-4.037907094168119,0.0,False,the fourth slot is taken
+2022-06-13,MPC,gap_down_below_ma8_buy,1,0,53,False,105.375,104.28,-1.1891459074733044,0.0,False,the fourth slot is taken
+2022-06-16,FTNT,gap_fade,1,0,77,False,269.83,263.73,-2.410682652040158,0.0,True,taken
+2022-06-16,MPC,gap_down_below_ma8_buy,1,0,53,False,96.32,92.52,-4.095182724252494,0.0,False,the fourth slot is taken
+2022-06-17,MPC,gap_down_below_ma8_buy,1,0,53,False,91.4966,86.725,-5.365057171523318,0.0,True,taken
+2022-06-22,FTNT,gap_fade,1,0,77,False,276.8,278.19,0.3521676300577926,0.0,True,taken
+2022-06-22,MPC,gap_down_below_ma8_buy,1,0,53,False,88.54,90.44,1.995922746781115,0.0,False,the fourth slot is taken
+2022-06-30,MPC,gap_down_below_ma8_buy,1,0,53,False,83.84,82.79,-1.4023854961832058,0.0,True,taken
+2022-07-05,FTNT,gap_fade,1,0,77,False,56.64,59.0,4.016666666666674,0.0,True,taken
+2022-07-05,MPC,gap_down_below_ma8_buy,1,0,53,False,82.495,80.15,-2.9925965210012726,0.0,False,the fourth slot is taken
+2022-07-06,MPC,gap_down_below_ma8_buy,1,0,53,False,81.93,78.9552,-3.7809044306115034,0.0,True,taken
+2022-07-08,CRWD,gap_down_bounce,1,0,77,False,186.96,190.32,1.647175866495504,0.0,True,taken
+2022-07-11,FTNT,gap_fade,1,0,77,False,62.2,62.29,-0.005305466237953554,0.0,True,taken
+2022-07-11,MPC,gap_down_below_ma8_buy,1,0,53,False,83.04,83.5,0.40394990366088857,0.0,False,the fourth slot is taken
+2022-07-13,FTNT,gap_fade,1,0,77,False,57.7474,58.91,1.863250813023615,0.0,True,taken
+2022-07-14,FTNT,gap_fade,1,0,77,False,57.41,57.64,0.25062706845498395,0.0,True,taken
+2022-07-14,MPC,gap_down_below_ma8_buy,1,0,53,False,80.44,79.32,-1.542342118349088,0.0,False,the fourth slot is taken
+2022-07-28,BE,vwap_dip_buy,1,35,77,False,19.94,20.17,1.0034603811434342,0.0,True,taken
+2022-07-29,BE,vwap_dip_buy,1,35,77,False,19.905,20.23,1.482755589047985,0.0,True,taken
+2022-08-04,FTNT,gap_fade,1,0,77,False,54.69,52.61,-3.953254708356185,0.0,True,taken
+2022-08-05,MPC,gap_down_below_ma8_buy,1,0,53,False,90.38,90.79,0.30364018588185393,0.0,True,taken
+2022-08-08,BE,vwap_dip_buy,1,35,77,False,24.78,25.14,1.3027845036319543,0.0,True,taken
+2022-08-17,CRWD,gap_down_bounce,1,0,77,False,196.8099,196.89,-0.10930082785471348,0.0,True,taken
+2022-08-22,FTNT,gap_fade,1,0,77,False,50.04,50.33,0.42953637090326635,0.0,True,taken
+2022-08-23,BE,vwap_dip_buy,1,35,77,False,24.1599,24.1,-0.39793148978264903,0.0,True,taken
+2022-08-26,BE,vwap_dip_buy,1,35,77,False,26.13,26.22,0.19443168771527422,0.0,True,taken
+2022-08-29,CRWD,gap_down_bounce,1,0,77,False,194.4,192.06,-1.3537037037037067,0.0,True,taken
+2022-08-30,BE,vwap_dip_buy,1,35,77,False,25.02,25.4,1.3687849720223801,0.0,True,taken
+2022-08-31,MPC,gap_down_below_ma8_buy,1,0,53,False,99.44,101.945,2.3691069991954863,0.0,True,taken
+2022-09-01,FTNT,gap_fade,1,0,77,False,48.02,48.54,0.9328821324448068,0.0,True,taken
+2022-09-01,MPC,gap_down_below_ma8_buy,1,0,53,False,99.1,96.675,-2.597023208879917,0.0,False,the fourth slot is taken
+2022-09-07,MPC,gap_down_below_ma8_buy,1,0,53,False,96.39,98.02,1.5410467890860038,0.0,True,taken
+2022-09-13,CRWD,gap_down_bounce,1,0,77,False,188.01,184.63,-1.947776714004573,0.0,True,taken
+2022-09-13,FTNT,gap_fade,1,0,77,False,52.94,51.88,-2.152266717038148,0.0,False,the fourth slot is taken
+2022-09-15,MPC,gap_down_below_ma8_buy,1,0,53,False,96.105,96.37,0.12574007595858597,0.0,True,taken
+2022-09-16,FTNT,gap_fade,1,0,77,False,50.02,50.43,0.6696721311475308,0.0,True,taken
+2022-09-16,MPC,gap_down_below_ma8_buy,1,0,53,False,95.03,94.41,-0.8024255498263743,0.0,False,the fourth slot is taken
+2022-09-19,FTNT,gap_fade,1,0,77,False,50.05,50.74,1.228621378621392,0.0,True,taken
+2022-09-19,MPC,gap_down_below_ma8_buy,1,0,53,False,95.065,95.62,0.4338110766317905,0.0,False,the fourth slot is taken
+2022-09-20,FTNT,gap_fade,1,0,77,False,50.54,50.76,0.2852987732489044,0.0,True,taken
+2022-09-20,MPC,gap_down_below_ma8_buy,1,0,53,False,95.99,96.92,0.8188509219710539,0.0,False,the fourth slot is taken
+2022-09-20,BE,vwap_dip_buy,1,35,77,False,24.7,23.9,-3.388866396761142,0.0,False,the fourth slot is taken
+2022-09-23,MPC,gap_down_below_ma8_buy,1,0,53,False,92.62,91.24,-1.6399589721442562,0.0,True,taken
+2022-09-26,MPC,gap_down_below_ma8_buy,1,0,53,False,91.05,90.62,-0.6222679846238198,0.0,True,taken
+2022-09-29,CRWD,gap_down_bounce,1,0,77,False,164.725,165.7,0.4418955835483297,0.0,True,taken
+2022-09-29,FTNT,gap_fade,1,0,77,False,49.56,49.65,0.03159806295399151,0.0,False,the fourth slot is taken
+2022-10-05,CRWD,gap_down_bounce,1,0,77,False,174.11,176.66,1.3145913502957742,0.0,True,taken
+2022-10-05,FTNT,gap_fade,1,0,77,False,52.545,53.58,1.819740222666272,0.0,False,the fourth slot is taken
+2022-10-07,CRWD,gap_down_bounce,1,0,77,False,174.48,171.88,-1.6401421366345645,0.0,True,taken
+2022-10-07,FTNT,gap_fade,1,0,77,False,52.89,51.47,-2.8348175458498823,0.0,False,the fourth slot is taken
+2022-10-12,MPC,gap_down_below_ma8_buy,1,0,53,False,102.39,105.06,2.4576765309112294,0.0,True,taken
+2022-10-13,FTNT,gap_fade,1,0,77,False,46.25,49.18,6.185135135135128,0.0,True,taken
+2022-10-13,MPC,gap_down_below_ma8_buy,1,0,53,False,103.97,109.67,5.3323506780802274,0.0,False,the fourth slot is taken
+2022-10-26,CRWD,gap_down_bounce,1,0,77,False,159.03,161.84,1.6169622083883453,0.0,True,taken
+2022-10-26,FTNT,gap_fade,1,0,77,False,55.42,55.48,-0.04173583543848877,0.0,False,the fourth slot is taken
+2022-10-31,FTNT,gap_fade,1,0,77,False,56.41,57.18,1.2150062045736711,0.0,True,taken
+2022-11-03,FTNT,gap_fade,1,0,77,False,45.01,45.925,1.8828815818706937,0.0,True,taken
+2022-11-17,FTNT,gap_fade,1,0,77,False,53.475,54.17,1.1496727442730283,0.0,True,taken
+2022-11-21,FTNT,gap_fade,1,0,77,False,51.5,52.32,1.4422330097087435,0.0,True,taken
+2022-12-02,FTNT,gap_fade,1,0,77,False,53.905,53.62,-0.6787079120675276,0.0,True,taken
+2022-12-02,MPC,gap_down_below_ma8_buy,1,0,53,False,121.13,118.04,-2.7009782877899733,0.0,False,the fourth slot is taken
+2022-12-05,FTNT,gap_fade,1,0,77,False,52.4626,51.67,-1.6607905441209545,0.0,True,taken
+2022-12-06,MPC,gap_down_below_ma8_buy,1,0,53,False,113.54,108.995,-4.152994539369387,0.0,True,taken
+2022-12-07,MPC,gap_down_below_ma8_buy,1,0,53,False,109.92,108.67,-1.2871906841339151,0.0,True,taken
+2022-12-09,MPC,gap_down_below_ma8_buy,1,0,53,False,109.785,107.55,-2.185797240060122,0.0,True,taken
+2022-12-15,FTNT,gap_fade,1,0,77,False,53.63,52.17,-2.872356889800481,0.0,True,taken
+2022-12-16,FTNT,gap_fade,1,0,77,False,51.73,51.88,0.13996713705780053,0.0,True,taken
+2022-12-20,FTNT,gap_fade,1,0,77,False,49.93,50.48,0.9515421590226282,0.0,True,taken
+2022-12-30,FTNT,gap_fade,1,0,77,False,48.91,48.89,-0.19089143324472743,0.0,True,taken
+2023-01-04,MPC,gap_down_below_ma8_buy,1,0,53,False,110.67,110.65,-0.16807174482696405,0.0,True,taken
+2023-01-05,FTNT,gap_fade,1,0,77,False,47.195,47.45,0.39031147367306074,0.0,True,taken
+2023-01-12,FTNT,gap_fade,1,0,77,False,47.86,48.4,0.9782908483075671,0.0,True,taken
+2023-01-13,FTNT,gap_fade,1,0,77,False,46.99,48.88,3.87213236858906,0.0,True,taken
+2023-01-25,FTNT,gap_fade,1,0,77,False,49.87,51.74,3.599749348305609,0.0,True,taken
+2023-01-26,BE,vwap_dip_buy,1,35,77,False,24.63,24.77,0.41841250507511096,0.0,True,taken
+2023-01-27,FTNT,gap_fade,1,0,77,False,52.66,52.7,-0.0740410178503513,0.0,True,taken
+2023-02-02,MPC,gap_down_below_ma8_buy,1,0,53,False,121.7133,119.3,-2.132774273641419,0.0,True,taken
+2023-02-03,CRWD,gap_down_bounce,1,0,77,False,113.94,113.57,-0.4747323152536508,0.0,True,taken
+2023-02-03,FTNT,gap_fade,1,0,77,False,53.395,53.01,-0.8710412960015123,0.0,False,the fourth slot is taken
+2023-02-06,FTNT,gap_fade,1,0,77,False,53.025,51.99,-2.1019094766619504,0.0,True,taken
+2023-02-08,MPC,gap_down_below_ma8_buy,1,0,53,False,121.76,121.5,-0.36353482260184633,0.0,True,taken
+2023-02-08,BE,vwap_dip_buy,1,35,77,False,23.91,23.89,-0.23364700961940307,0.0,False,the fourth slot is taken
+2023-02-09,MPC,gap_down_below_ma8_buy,1,0,53,False,120.68,121.4094,0.45440835266821755,0.0,True,taken
+2023-02-16,CRWD,gap_down_bounce,1,0,77,False,118.02,115.1,-2.6241569225555037,0.0,True,taken
+2023-02-16,FTNT,gap_fade,1,0,77,False,62.452,61.4,-1.834493691154809,0.0,False,the fourth slot is taken
+2023-02-17,FTNT,gap_fade,1,0,77,False,60.97,60.65,-0.6748482860423121,0.0,True,taken
+2023-02-21,FTNT,gap_fade,1,0,77,False,60.29,59.69,-1.145189915408856,0.0,True,taken
+2023-02-21,MPC,gap_down_below_ma8_buy,1,0,53,False,123.445,123.05,-0.46998055814329576,0.0,False,the fourth slot is taken
+2023-02-22,MPC,gap_down_below_ma8_buy,1,0,53,False,123.59,124.55,0.6267618739380255,0.0,True,taken
+2023-02-24,FTNT,gap_fade,1,0,77,False,59.67,58.88,-1.473948382771911,0.0,True,taken
+2023-03-08,BE,vwap_dip_buy,1,35,77,False,22.07,22.34,1.0733801540552759,0.0,True,taken
+2023-03-13,FTNT,gap_fade,1,0,77,False,58.145,59.27,1.7848181270960608,0.0,True,taken
+2023-03-13,MPC,gap_down_below_ma8_buy,1,0,53,False,122.41,125.31,2.2190874928518958,0.0,False,the fourth slot is taken
+2023-03-15,MPC,gap_down_below_ma8_buy,1,0,53,False,121.0999,121.22,-0.05082568193698886,0.0,True,taken
+2023-03-16,MPC,gap_down_below_ma8_buy,1,0,53,False,120.02,124.785,3.820171638060327,0.0,True,taken
+2023-03-20,MPC,gap_down_below_ma8_buy,1,0,53,False,123.88,126.38,1.8680820148530732,0.0,True,taken
+2023-04-03,FTNT,gap_fade,1,0,77,False,65.74,66.32,0.7322634621235226,0.0,True,taken
+2023-04-05,MPC,gap_down_below_ma8_buy,1,0,53,False,126.18,130.5,3.27368045649073,0.0,True,taken
+2023-04-05,APP,vwap_dip_buy,1,35,77,False,15.38,15.7,1.9306241872561638,0.0,False,the fourth slot is taken
+2023-04-06,FTNT,gap_fade,1,0,77,False,64.595,65.51,1.2665183063704624,0.0,True,taken
+2023-04-10,FTNT,gap_fade,1,0,77,False,65.1301,66.885,2.544453102329031,0.0,True,taken
+2023-04-13,MPC,gap_down_below_ma8_buy,1,0,53,False,128.41,130.65,1.5944124289385688,0.0,True,taken
+2023-04-14,MPC,gap_down_below_ma8_buy,1,0,53,False,131.22,129.86,-1.1864273738759255,0.0,True,taken
+2023-04-18,MPC,gap_down_below_ma8_buy,1,0,53,False,127.6006,128.93,0.8918446308246176,0.0,True,taken
+2023-04-19,FTNT,gap_fade,1,0,77,False,67.215,67.3,-0.02354013241092065,0.0,True,taken
+2023-04-19,MPC,gap_down_below_ma8_buy,1,0,53,False,127.395,126.4899,-0.8604674437772185,0.0,False,the fourth slot is taken
+2023-04-20,FTNT,gap_fade,1,0,77,False,67.05,66.93,-0.3289709172259402,0.0,True,taken
+2023-04-20,MPC,gap_down_below_ma8_buy,1,0,53,False,125.42,125.84,0.18487482060277075,0.0,False,the fourth slot is taken
+2023-04-21,MPC,gap_down_below_ma8_buy,1,0,53,False,125.16,123.88,-1.1726909555768659,0.0,True,taken
+2023-04-24,MPC,gap_down_below_ma8_buy,1,0,53,False,123.61,126.21,1.9533896933905006,0.0,True,taken
+2023-04-24,APP,vwap_dip_buy,1,35,77,False,15.785,15.875,0.42016154577129716,0.0,False,the fourth slot is taken
+2023-04-25,FTNT,gap_fade,1,0,77,False,64.85,63.14,-2.786854279105616,0.0,True,taken
+2023-04-25,MPC,gap_down_below_ma8_buy,1,0,53,False,125.148,122.835,-1.9982117173266865,0.0,False,the fourth slot is taken
+2023-04-28,FTNT,gap_fade,1,0,77,False,62.2182,63.06,1.2029803176562495,0.0,True,taken
+2023-04-28,MPC,gap_down_below_ma8_buy,1,0,53,False,121.1775,122.63,1.048654865796045,0.0,False,the fourth slot is taken
+2023-05-01,FTNT,gap_fade,1,0,77,False,61.86,62.81,1.385725832525059,0.0,True,taken
+2023-05-01,MPC,gap_down_below_ma8_buy,1,0,53,False,122.08,122.69,0.3496723460026109,0.0,False,the fourth slot is taken
+2023-05-02,MPC,gap_down_below_ma8_buy,1,0,53,False,121.845,116.1984,-4.78424843038286,0.0,True,taken
+2023-05-02,APP,vwap_dip_buy,1,35,77,False,15.89,16.26,2.178508495909376,0.0,False,the fourth slot is taken
+2023-05-03,MPC,gap_down_below_ma8_buy,1,0,53,False,116.21,111.5,-4.203007486446947,0.0,True,taken
+2023-05-04,MPC,gap_down_below_ma8_buy,1,0,53,False,108.85,105.98,-2.786655948553046,0.0,True,taken
+2023-05-05,FTNT,gap_fade,1,0,77,False,61.88,64.59,4.229444085326445,0.0,True,taken
+2023-05-09,MPC,gap_down_below_ma8_buy,1,0,53,False,109.58,111.285,1.4059408651213636,0.0,True,taken
+2023-05-12,APP,vwap_dip_buy,1,35,77,False,21.285,21.51,0.9070824524313016,0.0,True,taken
+2023-05-30,MPC,gap_down_below_ma8_buy,1,0,53,False,106.64,106.9,0.09381095273819931,0.0,True,taken
+2023-05-31,MPC,gap_down_below_ma8_buy,1,0,53,False,106.04,105.94,-0.24430403621275562,0.0,True,taken
+2023-06-01,FTNT,gap_fade,1,0,77,False,67.515,68.6345,1.5081500407316875,0.0,True,taken
+2023-06-02,APP,vwap_dip_buy,1,35,77,False,24.755,24.83,0.15296909715208376,0.0,False,ticker already traded today
+2023-06-06,APP,vwap_dip_buy,1,35,77,False,24.195,23.28,-3.931773093614382,0.0,True,taken
+2023-06-07,APP,vwap_dip_buy,1,35,77,False,21.19,21.54,1.5017225106182033,0.0,True,taken
+2023-06-09,APP,vwap_dip_buy,1,35,77,False,22.435,22.65,0.8083240472476051,0.0,False,ticker already traded today
+2023-06-13,APP,vwap_dip_buy,1,35,77,False,22.2301,22.52,1.1540877009100172,0.0,True,taken
+2023-06-21,MPC,gap_down_below_ma8_buy,1,0,53,False,110.06,112.71,2.257777575867698,0.0,True,taken
+2023-06-22,MPC,gap_down_below_ma8_buy,1,0,53,False,109.97,111.44,1.1867281985996239,0.0,True,taken
+2023-06-23,FTNT,gap_fade,1,0,77,False,70.36,71.56,1.5555144968732173,0.0,True,taken
+2023-06-23,MPC,gap_down_below_ma8_buy,1,0,53,False,110.23,111.79,1.2652227161389864,0.0,False,the fourth slot is taken
+2023-06-26,MPC,gap_down_below_ma8_buy,1,0,53,False,112.12,113.09,0.7151444880485082,0.0,True,taken
+2023-07-06,FTNT,gap_fade,1,0,77,False,73.27,74.64,1.719796642554933,0.0,True,taken
+2023-07-07,MPC,gap_down_below_ma8_buy,1,0,53,False,114.095,118.72,3.903639510933871,0.0,True,taken
+2023-07-18,MPC,gap_down_below_ma8_buy,1,0,53,False,118.965,120.07,0.7788446181650034,0.0,True,taken
+2023-07-18,BE,vwap_dip_buy,1,35,77,False,17.895,18.19,1.4985051690416475,0.0,False,the fourth slot is taken
+2023-07-19,APP,vwap_dip_buy,1,35,77,False,28.42,28.57,0.3777973258268842,0.0,True,taken
+2023-07-19,BE,vwap_dip_buy,1,35,77,False,17.8,17.76,-0.37471910112359386,0.0,False,the fourth slot is taken
+2023-07-24,APP,vwap_dip_buy,1,35,77,False,28.33,28.16,-0.7500705965407582,0.0,True,taken
+2023-07-26,FTNT,gap_fade,1,0,77,False,77.465,77.29,-0.37590847479506684,0.0,True,taken
+2023-07-31,APP,vwap_dip_buy,1,35,77,False,31.32,31.4,0.10542784163472554,0.0,False,ticker already traded today
+2023-08-02,FTNT,gap_fade,1,0,77,False,76.91,74.34,-3.49156806657131,0.0,True,taken
+2023-08-02,BE,vwap_dip_buy,1,35,77,False,16.305,16.77,2.7018859245630247,0.0,False,the fourth slot is taken
+2023-08-04,FTNT,gap_fade,1,0,77,False,58.24,56.77,-2.674038461538458,0.0,True,taken
+2023-08-08,FTNT,gap_fade,1,0,77,False,57.41,58.57,1.870553910468559,0.0,True,taken
+2023-08-11,FTNT,gap_fade,1,0,77,False,60.47,59.69,-1.439895816107167,0.0,True,taken
+2023-08-16,APP,vwap_dip_buy,1,35,77,False,38.7099,39.04,0.7027534300011075,0.0,False,ticker already traded today
+2023-08-18,CRWD,gap_down_bounce,1,0,77,False,142.165,146.81,3.117330214891162,0.0,True,taken
+2023-08-18,MPC,gap_down_below_ma8_buy,1,0,53,False,142.89,144.295,0.833273847015198,0.0,False,the fourth slot is taken
+2023-08-23,MPC,gap_down_below_ma8_buy,1,0,53,False,140.34,143.04,1.7738991021804043,0.0,True,taken
+2023-08-24,MPC,gap_down_below_ma8_buy,1,0,53,False,143.305,143.6,0.05585464568576573,0.0,True,taken
+2023-08-28,CRWD,gap_down_bounce,1,0,77,False,146.1,144.03,-1.5668377823408628,0.0,True,taken
+2023-08-29,MPC,gap_down_below_ma8_buy,1,0,53,False,142.32,142.52,-0.009471613265871065,0.0,True,taken
+2023-09-07,FTNT,gap_fade,1,0,77,False,61.9,63.2,1.9501615508885464,0.0,True,taken
+2023-09-11,APP,vwap_dip_buy,1,35,77,False,42.37,42.39,-0.10279679018171936,0.0,True,taken
+2023-09-12,FTNT,gap_fade,1,0,77,False,65.27,63.5,-2.861812471273167,0.0,True,taken
+2023-09-15,CRWD,gap_down_bounce,1,0,77,False,166.95,165.43,-1.0604522312069373,0.0,True,taken
+2023-09-15,FTNT,gap_fade,1,0,77,False,61.7575,61.01,-1.3603793061571499,0.0,False,the fourth slot is taken
+2023-09-19,FTNT,gap_fade,1,0,77,False,58.66,60.44,2.8844357313331073,0.0,True,taken
+2023-09-19,APP,vwap_dip_buy,1,35,77,False,39.36,39.73,0.7900406504064929,0.0,False,the fourth slot is taken
+2023-09-20,MPC,gap_down_below_ma8_buy,1,0,53,False,152.5,154.06,0.8729508196721415,0.0,True,taken
+2023-09-21,FTNT,gap_fade,1,0,77,False,59.62,58.77,-1.5756960751425573,0.0,True,taken
+2023-09-25,MPC,gap_down_below_ma8_buy,1,0,53,False,153.33,154.568,0.6574088567142867,0.0,True,taken
+2023-09-28,MPC,gap_down_below_ma8_buy,1,0,53,False,153.045,154.375,0.7190254500310468,0.0,True,taken
+2023-10-02,MPC,gap_down_below_ma8_buy,1,0,53,False,151.05,149.22,-1.3615193644488652,0.0,True,taken
+2023-10-03,CRWD,gap_down_bounce,1,0,77,False,167.9504,162.05,-3.6631800817384095,0.0,True,taken
+2023-10-03,FTNT,gap_fade,1,0,77,False,58.295,57.62,-1.3079037653315138,0.0,False,the fourth slot is taken
+2023-10-03,MPC,gap_down_below_ma8_buy,1,0,53,False,147.75,145.47,-1.693147208121831,0.0,False,the fourth slot is taken
+2023-10-04,MPC,gap_down_below_ma8_buy,1,0,53,False,142.33,140.605,-1.361972177334375,0.0,True,taken
+2023-10-05,MPC,gap_down_below_ma8_buy,1,0,53,False,140.49,142.14,1.024460815716394,0.0,True,taken
+2023-10-06,FTNT,gap_fade,1,0,77,False,57.97,59.93,3.231059168535461,0.0,True,taken
+2023-10-10,MPC,gap_down_below_ma8_buy,1,0,53,False,147.0,148.65,0.9724489795918391,0.0,True,taken
+2023-10-13,FTNT,gap_fade,1,0,77,False,57.77,57.79,-0.11537995499394924,0.0,True,taken
+2023-10-17,FTNT,gap_fade,1,0,77,False,58.5,58.66,0.12350427350427698,0.0,True,taken
+2023-10-18,FTNT,gap_fade,1,0,77,False,58.36,57.67,-1.3323166552433094,0.0,True,taken
+2023-10-25,FTNT,gap_fade,1,0,77,False,56.91,55.94,-1.854445615884731,0.0,True,taken
+2023-10-26,MPC,gap_down_below_ma8_buy,1,0,53,False,144.69,147.16,1.5570979335130244,0.0,True,taken
+2023-10-27,MPC,gap_down_below_ma8_buy,1,0,53,False,146.46,146.15,-0.36166188720469494,0.0,True,taken
+2023-11-03,FTNT,gap_fade,1,0,77,False,46.23,50.48,9.043164611723991,0.0,True,taken
+2023-11-07,MPC,gap_down_below_ma8_buy,1,0,53,False,146.435,145.88,-0.5290077508792345,0.0,True,taken
+2023-11-08,MPC,gap_down_below_ma8_buy,1,0,53,False,145.88,143.72,-1.6306690430490764,0.0,True,taken
+2023-11-13,MPC,gap_down_below_ma8_buy,1,0,53,False,144.705,146.86,1.339236722988152,0.0,True,taken
+2023-11-16,CRWD,gap_down_bounce,1,0,77,False,202.51,204.25,0.7092168287985924,0.0,True,taken
+2023-11-22,MPC,gap_down_below_ma8_buy,1,0,53,False,145.34,149.08,2.4232764552084842,0.0,True,taken
+2023-11-28,FTNT,gap_fade,1,0,77,False,53.48,52.8,-1.4215033657441976,0.0,True,taken
+2023-11-30,CRWD,gap_down_bounce,1,0,77,False,236.2402,237.02,0.18008776660365947,0.0,True,taken
+2023-12-01,FTNT,gap_fade,1,0,77,False,51.8,52.51,1.2206563706563647,0.0,True,taken
+2023-12-04,FTNT,gap_fade,1,0,77,False,52.2,52.269,-0.017816091954031416,0.0,True,taken
+2023-12-05,CRWD,gap_down_bounce,1,0,77,False,234.7152,239.02,1.6840525027778388,0.0,True,taken
+2023-12-06,MPC,gap_down_below_ma8_buy,1,0,53,False,147.53,145.16,-1.7564529248288494,0.0,True,taken
+2023-12-11,MPC,gap_down_below_ma8_buy,1,0,53,False,143.475,144.52,0.5783498867398652,0.0,True,taken
+2023-12-12,MPC,gap_down_below_ma8_buy,1,0,53,False,142.0976,142.86,0.3865326367229306,0.0,True,taken
+2023-12-12,BE,vwap_dip_buy,1,35,77,False,12.76,12.86,0.633699059561127,0.0,False,the fourth slot is taken
+2023-12-13,MPC,gap_down_below_ma8_buy,1,0,53,False,143.54,145.17,0.9855719660025132,0.0,True,taken
+2023-12-28,MPC,gap_down_below_ma8_buy,1,0,53,False,149.425,147.66,-1.331194579220357,0.0,True,taken
+2023-12-29,APP,vwap_dip_buy,1,35,77,False,39.425,39.85,0.9279961953075512,0.0,True,taken
+2024-01-02,FTNT,gap_fade,1,0,77,False,58.658,57.8,-1.6127160830577356,0.0,True,taken
+2024-01-03,CRWD,gap_down_bounce,1,0,77,False,243.6393,244.37,0.1499105645107303,0.0,True,taken
+2024-01-03,FTNT,gap_fade,1,0,77,False,57.07,57.85,1.2167425968109327,0.0,False,the fourth slot is taken
+2024-01-09,FTNT,gap_fade,1,0,77,False,60.46,59.38,-1.9363049950380349,0.0,True,taken
+2024-01-16,FTNT,gap_fade,1,0,77,False,61.81,62.01,0.17357223750201226,0.0,True,taken
+2024-01-17,CRWD,gap_down_bounce,1,0,77,False,280.215,276.28,-1.554278857305996,0.0,True,taken
+2024-01-17,FTNT,gap_fade,1,0,77,False,61.04,60.62,-0.8380733944954143,0.0,False,the fourth slot is taken
+2024-01-17,MPC,gap_down_below_ma8_buy,1,0,53,False,153.47,152.36,-0.8732683912165139,0.0,False,the fourth slot is taken
+2024-01-18,MPC,gap_down_below_ma8_buy,1,0,53,False,151.51,151.3,-0.2886047125602086,0.0,True,taken
+2024-01-19,APP,vwap_dip_buy,1,35,77,False,41.21,41.13,-0.3441276389225921,0.0,True,taken
+2024-01-30,APP,vwap_dip_buy,1,35,77,False,45.11,42.44,-6.0688649966748,0.0,True,taken
+2024-01-31,FTNT,gap_fade,1,0,77,False,65.04,64.49,-0.9956334563345824,0.0,True,taken
+2024-02-13,CRWD,gap_down_bounce,1,0,77,False,313.825,322.52,2.620652433681198,0.0,True,taken
+2024-02-13,FTNT,gap_fade,1,0,77,False,68.76,69.42,0.8098603839441555,0.0,False,the fourth slot is taken
+2024-02-21,CRWD,gap_down_bounce,1,0,77,False,289.3333,292.26,0.8615323746004989,0.0,True,taken
+2024-02-21,FTNT,gap_fade,1,0,77,False,62.3,65.3201,4.697672552166937,0.0,False,the fourth slot is taken
+2024-02-22,MPC,gap_down_below_ma8_buy,1,0,53,False,164.735,166.845,1.1308449934743616,0.0,True,taken
+2024-02-23,MPC,gap_down_below_ma8_buy,1,0,53,False,167.145,169.93,1.5162179544706613,0.0,True,taken
+2024-03-05,FTNT,gap_fade,1,0,77,False,70.3986,69.06,-2.0514582676360025,0.0,True,taken
+2024-03-14,FTNT,gap_fade,1,0,77,False,69.37,68.06,-2.0384243909470965,0.0,True,taken
+2024-04-02,FTNT,gap_fade,1,0,77,False,67.0395,68.87,2.580479791764551,0.0,True,taken
+2024-04-08,FTNT,gap_fade,1,0,77,False,69.74,68.41,-2.057083452824776,0.0,True,taken
+2024-04-10,FTNT,gap_fade,1,0,77,False,67.77,68.11,0.3516969160395401,0.0,True,taken
+2024-04-10,MPC,gap_down_below_ma8_buy,1,0,53,False,214.89,212.53,-1.2482363069477307,0.0,False,the fourth slot is taken
+2024-04-12,FTNT,gap_fade,1,0,77,False,67.47,66.48,-1.6173188083592636,0.0,True,taken
+2024-04-19,APP,vwap_dip_buy,1,35,77,False,66.38,66.82,0.5128502561012217,0.0,True,taken
+2024-04-22,MPC,gap_down_below_ma8_buy,1,0,53,False,194.9,198.96,1.9331195484864119,0.0,True,taken
+2024-04-23,MPC,gap_down_below_ma8_buy,1,0,53,False,195.635,199.285,1.7157193242517912,0.0,True,taken
+2024-04-24,MPC,gap_down_below_ma8_buy,1,0,53,False,197.71,198.61,0.305212179454767,0.0,True,taken
+2024-04-25,CRWD,gap_down_bounce,1,0,77,False,289.71,298.02,2.718385627006309,0.0,True,taken
+2024-04-25,FTNT,gap_fade,1,0,77,False,63.77,64.05,0.28907793633368717,0.0,False,the fourth slot is taken
+2024-04-25,MPC,gap_down_below_ma8_buy,1,0,53,False,197.93,199.33,0.5573207699691775,0.0,False,the fourth slot is taken
+2024-04-29,MPC,gap_down_below_ma8_buy,1,0,53,False,199.83,200.355,0.11272331481758116,0.0,True,taken
+2024-04-30,FTNT,gap_fade,1,0,77,False,64.09,63.2,-1.53867217974723,0.0,True,taken
+2024-05-01,MPC,gap_down_below_ma8_buy,1,0,53,False,182.0758,177.2551,-2.797633567997498,0.0,True,taken
+2024-05-03,FTNT,gap_fade,1,0,77,False,61.58,58.89,-4.518301396557318,0.0,True,taken
+2024-05-08,MPC,gap_down_below_ma8_buy,1,0,53,False,179.93,180.8996,0.3888762296448579,0.0,True,taken
+2024-05-10,BE,vwap_dip_buy,1,35,77,False,11.975,11.155,-6.997599164926932,0.0,True,taken
+2024-05-14,MPC,gap_down_below_ma8_buy,1,0,53,False,171.79,171.46,-0.3420949997089361,0.0,True,taken
+2024-05-15,MPC,gap_down_below_ma8_buy,1,0,53,False,172.516,172.37,-0.23462983143591173,0.0,True,taken
+2024-05-16,MPC,gap_down_below_ma8_buy,1,0,53,False,172.645,174.11,0.6985620782530567,0.0,True,taken
+2024-05-21,CRWD,gap_down_bounce,1,0,77,False,343.5553,349.19,1.4901144153503023,0.0,True,taken
+2024-05-21,FTNT,gap_fade,1,0,77,False,61.09,61.34,0.2592322802422554,0.0,False,the fourth slot is taken
+2024-05-21,MPC,gap_down_below_ma8_buy,1,0,53,False,176.7129,177.1701,0.10872474505257426,0.0,False,the fourth slot is taken
+2024-05-28,FTNT,gap_fade,1,0,77,False,60.495,59.45,-1.8774154888833658,0.0,True,taken
+2024-05-29,FTNT,gap_fade,1,0,77,False,58.82,59.77,1.4650969058143617,0.0,True,taken
+2024-05-30,FTNT,gap_fade,1,0,77,False,58.82,57.99,-1.561084665079898,0.0,True,taken
+2024-05-30,MPC,gap_down_below_ma8_buy,1,0,53,False,173.17,171.7,-0.9988768262401081,0.0,False,the fourth slot is taken
+2024-05-31,BE,vwap_dip_buy,1,35,77,False,16.0501,16.335,1.6250668220135824,0.0,True,taken
+2024-06-04,MPC,gap_down_below_ma8_buy,1,0,53,False,171.84,174.4017,1.340747206703902,0.0,True,taken
+2024-06-06,MPC,gap_down_below_ma8_buy,1,0,53,False,175.265,174.905,-0.3554032465124145,0.0,True,taken
+2024-06-07,FTNT,gap_fade,1,0,77,False,59.31,59.71,0.5244225257123482,0.0,True,taken
+2024-06-10,FTNT,gap_fade,1,0,77,False,59.6,60.09,0.6721476510067216,0.0,True,taken
+2024-06-10,APP,vwap_dip_buy,1,35,77,False,80.07,80.39,0.2496503059822798,0.0,False,ticker already traded today
+2024-06-11,MPC,gap_down_below_ma8_buy,1,0,53,False,171.92,174.23,1.1936482084690616,0.0,True,taken
+2024-06-11,APP,vwap_dip_buy,1,35,77,False,74.03,77.35,4.334668377684708,0.0,False,the fourth slot is taken
+2024-06-14,MPC,gap_down_below_ma8_buy,1,0,53,False,169.275,169.0086,-0.3073770491803295,0.0,True,taken
+2024-06-17,MPC,gap_down_below_ma8_buy,1,0,53,False,169.73,171.15,0.68662287161963,0.0,True,taken
+2024-06-20,FTNT,gap_fade,1,0,77,False,57.61,57.92,0.38810102412776837,0.0,True,taken
+2024-06-20,APP,vwap_dip_buy,1,35,77,False,79.63,77.14,-3.276962200175809,0.0,False,ticker already traded today
+2024-06-26,FTNT,gap_fade,1,0,77,False,57.445,58.08,0.9554051701627543,0.0,True,taken
+2024-07-02,CRWD,gap_down_bounce,1,0,77,False,386.405,385.041,-0.5029975026203003,0.0,True,taken
+2024-07-05,APP,vwap_dip_buy,1,35,77,False,88.208,86.8,-1.746227099582803,0.0,False,ticker already traded today
+2024-07-08,MPC,gap_down_below_ma8_buy,1,0,53,False,170.1457,168.18,-1.3053039541992493,0.0,True,taken
+2024-07-09,MPC,gap_down_below_ma8_buy,1,0,53,False,164.2799,165.03,0.30659876832162547,0.0,True,taken
+2024-07-10,MPC,gap_down_below_ma8_buy,1,0,53,False,162.59,162.3418,-0.30265391475490777,0.0,True,taken
+2024-07-11,MPC,gap_down_below_ma8_buy,1,0,53,False,161.985,165.2,1.8347516745377548,0.0,True,taken
+2024-07-16,MPC,gap_down_below_ma8_buy,1,0,53,False,164.3,167.18,1.6028910529519105,0.0,True,taken
+2024-07-17,FTNT,gap_fade,1,0,77,False,58.15,59.09,1.4665090283748907,0.0,True,taken
+2024-07-17,APP,vwap_dip_buy,1,35,77,False,79.72,80.25,0.5148268941294555,0.0,False,the fourth slot is taken
+2024-07-19,CRWD,gap_down_bounce,1,0,77,False,298.62,305.0,1.9864945415578208,0.0,True,taken
+2024-07-22,MPC,gap_down_below_ma8_buy,1,0,53,False,165.325,166.17,0.361114471495544,0.0,True,taken
+2024-07-24,APP,vwap_dip_buy,1,35,77,False,80.23,78.68,-2.0819456562383096,0.0,True,taken
+2024-08-02,FTNT,gap_fade,1,0,77,False,55.925,56.53,0.9318059901654075,0.0,True,taken
+2024-08-05,CRWD,gap_down_bounce,1,0,77,False,210.85,221.94,5.109663267725867,0.0,True,taken
+2024-08-05,FTNT,gap_fade,1,0,77,False,55.885,55.39,-1.0357475172228678,0.0,False,the fourth slot is taken
+2024-08-05,MPC,gap_down_below_ma8_buy,1,0,53,False,157.63,161.88,2.546187273996076,0.0,False,the fourth slot is taken
+2024-08-21,MPC,gap_down_below_ma8_buy,1,0,53,False,172.49,171.6217,-0.6533915009565848,0.0,True,taken
+2024-08-27,MPC,gap_down_below_ma8_buy,1,0,53,False,172.115,170.65,-1.0011750864247713,0.0,True,taken
+2024-08-28,MPC,gap_down_below_ma8_buy,1,0,53,False,168.42,169.75,0.6396924355777379,0.0,True,taken
+2024-08-29,MPC,gap_down_below_ma8_buy,1,0,53,False,169.515,170.62,0.5018597174291374,0.0,True,taken
+2024-08-30,MPC,gap_down_below_ma8_buy,1,0,53,False,172.33,176.17,2.078282945511495,0.0,True,taken
+2024-09-04,CRWD,gap_down_bounce,1,0,77,False,262.685,259.46,-1.3777061880198835,0.0,True,taken
+2024-09-04,FTNT,gap_fade,1,0,77,False,76.94,76.85,-0.26697426566156246,0.0,False,the fourth slot is taken
+2024-09-06,APP,vwap_dip_buy,1,35,77,False,83.03,84.6,1.7408828134409196,0.0,True,taken
+2024-09-11,MPC,gap_down_below_ma8_buy,1,0,53,False,161.11,158.73,-1.6272515672522023,0.0,True,taken
+2024-09-12,MPC,gap_down_below_ma8_buy,1,0,53,False,159.45,161.3,1.0102383192223399,0.0,True,taken
+2024-09-19,APP,vwap_dip_buy,1,35,77,False,123.24,124.0,0.4666828951639225,0.0,True,taken
+2024-09-25,MPC,gap_down_below_ma8_buy,1,0,53,False,162.69,162.0654,-0.5339203392955848,0.0,True,taken
+2024-09-26,MPC,gap_down_below_ma8_buy,1,0,53,False,163.9127,164.57,0.2510061453444402,0.0,True,taken
+2024-09-26,APP,vwap_dip_buy,1,35,77,False,125.92,128.11,1.589199491740795,0.0,False,the fourth slot is taken
+2024-09-30,MPC,gap_down_below_ma8_buy,1,0,53,False,162.395,162.23,-0.25160411342714506,0.0,True,taken
+2024-10-01,MPC,gap_down_below_ma8_buy,1,0,53,False,161.47,164.88,1.9618474019941714,0.0,True,taken
+2024-10-09,MPC,gap_down_below_ma8_buy,1,0,53,False,159.34,162.86,2.059112589431417,0.0,True,taken
+2024-10-10,FTNT,gap_fade,1,0,77,False,80.605,82.48,2.1761584268965852,0.0,True,taken
+2024-10-10,MPC,gap_down_below_ma8_buy,1,0,53,False,163.06,167.05,2.2969520421930736,0.0,False,the fourth slot is taken
+2024-10-11,MPC,gap_down_below_ma8_buy,1,0,53,False,164.76,165.55,0.32948531196893016,0.0,True,taken
+2024-10-14,MPC,gap_down_below_ma8_buy,1,0,53,False,162.97,162.9,-0.19295269067926543,0.0,True,taken
+2024-10-15,MPC,gap_down_below_ma8_buy,1,0,53,False,158.63,158.26,-0.3832471789699309,0.0,True,taken
+2024-10-17,FTNT,gap_fade,1,0,77,False,80.83,80.87,-0.10051342323393317,0.0,True,taken
+2024-10-18,MPC,gap_down_below_ma8_buy,1,0,53,False,158.42,157.95,-0.44667971215755486,0.0,True,taken
+2024-10-22,FTNT,gap_fade,1,0,77,False,81.605,82.42,0.8487133141351689,0.0,True,taken
+2024-10-23,MPC,gap_down_below_ma8_buy,1,0,53,False,157.145,153.0414,-2.7613462089153327,0.0,True,taken
+2024-10-23,ALAB,vwap_dip_buy,1,35,77,False,66.4,67.77,1.9132530120481719,0.0,False,the fourth slot is taken
+2024-10-23,APP,vwap_dip_buy,1,35,77,False,160.11,159.47,-0.5497251889326203,0.0,False,the fourth slot is taken
+2024-10-28,MPC,gap_down_below_ma8_buy,1,0,53,False,150.16,150.91,0.34946723494938003,0.0,True,taken
+2024-10-29,FTNT,gap_fade,1,0,77,False,78.7692,79.37,0.6127346729432327,0.0,True,taken
+2024-10-29,MPC,gap_down_below_ma8_buy,1,0,53,False,149.22,145.91,-2.368201313496848,0.0,False,the fourth slot is taken
+2024-10-30,MPC,gap_down_below_ma8_buy,1,0,53,False,145.12,145.2,-0.09487320837928123,0.0,True,taken
+2024-11-01,FTNT,gap_fade,1,0,77,False,78.525,78.82,0.22567653613497232,0.0,True,taken
+2024-11-06,APP,vwap_dip_buy,1,35,77,False,168.415,168.54,-0.07577858266782353,0.0,True,taken
+2024-11-11,ALAB,vwap_dip_buy,1,35,77,False,90.54,92.08,1.550905677048814,0.0,True,taken
+2024-11-12,ALAB,vwap_dip_buy,1,35,77,False,88.3403,90.73,2.5551074085100436,0.0,True,taken
+2024-11-13,FTNT,gap_fade,1,0,77,False,98.555,97.85,-0.8653366140733697,0.0,True,taken
+2024-11-14,FTNT,gap_fade,1,0,77,False,95.615,94.47,-1.3475108508079257,0.0,True,taken
+2024-11-14,APP,vwap_dip_buy,1,35,77,False,287.075,284.57,-1.0225942697901278,0.0,False,the fourth slot is taken
+2024-11-19,FTNT,gap_fade,1,0,77,False,90.495,90.74,0.12073318967898442,0.0,True,taken
+2024-11-20,ALAB,vwap_dip_buy,1,35,77,False,92.945,97.42,4.664675345634533,0.0,True,taken
+2024-11-25,APP,vwap_dip_buy,1,35,77,False,320.07,319.68,-0.2718483456743802,0.0,True,taken
+2024-12-02,MPC,gap_down_below_ma8_buy,1,0,53,False,155.21,155.945,0.32355196185812074,0.0,True,taken
+2024-12-04,MPC,gap_down_below_ma8_buy,1,0,53,False,153.5531,149.62,-2.7113940714970917,0.0,True,taken
+2024-12-10,MPC,gap_down_below_ma8_buy,1,0,53,False,151.7,152.095,0.1103823335530775,0.0,True,taken
+2024-12-12,MPC,gap_down_below_ma8_buy,1,0,53,False,150.15,147.34,-2.021461871461877,0.0,True,taken
+2024-12-13,MPC,gap_down_below_ma8_buy,1,0,53,False,145.8561,145.46,-0.42156903276585045,0.0,True,taken
+2024-12-16,MPC,gap_down_below_ma8_buy,1,0,53,False,143.705,139.7,-2.936959395984845,0.0,True,taken
+2024-12-16,ALAB,vwap_dip_buy,1,35,77,False,129.82,130.4,0.29677245416731013,0.0,False,the fourth slot is taken
+2024-12-17,MPC,gap_down_below_ma8_buy,1,0,53,False,138.855,137.875,-0.8557722084188423,0.0,True,taken
+2024-12-18,MPC,gap_down_below_ma8_buy,1,0,53,False,137.97,137.81,-0.2659672392549105,0.0,True,taken
+2024-12-19,ALAB,vwap_dip_buy,1,35,77,False,120.64,125.28,3.696153846153855,0.0,True,taken
+2024-12-20,FTNT,gap_fade,1,0,77,False,94.6201,97.2,2.576587691198823,0.0,True,taken
+2024-12-26,FTNT,gap_fade,1,0,77,False,97.48,97.29,-0.34491177677471996,0.0,True,taken
+2024-12-27,FTNT,gap_fade,1,0,77,False,96.13,96.11,-0.17080515967959328,0.0,True,taken
+2024-12-30,CRWD,gap_down_bounce,1,0,77,False,349.66,349.16,-0.2929960533089303,0.0,True,taken
+2024-12-30,FTNT,gap_fade,1,0,77,False,94.91,95.16,0.11340743862607319,0.0,False,the fourth slot is taken
+2025-01-08,FTNT,gap_fade,1,0,77,False,95.65,96.025,0.2420543648719299,0.0,True,taken
+2025-01-08,APP,vwap_dip_buy,1,35,77,False,318.02,329.2,3.365502169674867,0.0,False,ticker already traded today
+2025-01-10,FTNT,gap_fade,1,0,77,False,95.43,94.56,-1.0616629990569058,0.0,True,taken
+2025-01-14,FTNT,gap_fade,1,0,77,False,91.92,92.5,0.48098346388164026,0.0,True,taken
+2025-01-24,ALAB,vwap_dip_buy,1,35,77,False,119.76,115.71,-3.5317635270541157,0.0,True,taken
+2025-01-27,FTNT,gap_fade,1,0,77,False,95.1,96.77,1.6060462670872746,0.0,True,taken
+2025-01-29,MPC,gap_down_below_ma8_buy,1,0,53,False,151.43,151.73,0.04811133857225994,0.0,True,taken
+2025-01-30,APP,vwap_dip_buy,1,35,77,False,361.07,365.53,1.0852175478439032,0.0,True,taken
+2025-02-03,CRWD,gap_down_bounce,1,0,77,False,387.4899,397.75,2.4978367565193396,0.0,True,taken
+2025-02-03,FTNT,gap_fade,1,0,77,False,98.98,100.89,1.7796827641947845,0.0,False,the fourth slot is taken
+2025-02-03,MPC,gap_down_below_ma8_buy,1,0,53,False,143.11,147.1,2.638065124729222,0.0,False,the fourth slot is taken
+2025-02-04,MPC,gap_down_below_ma8_buy,1,0,53,False,150.42,157.225,4.373999468155826,0.0,True,taken
+2025-02-04,APP,vwap_dip_buy,1,35,77,False,371.3072,380.27,2.2638503104706778,0.0,False,ticker already traded today
+2025-02-07,APP,vwap_dip_buy,1,35,77,False,376.85,375.73,-0.44720047764362214,0.0,True,taken
+2025-02-12,FTNT,gap_fade,1,0,77,False,106.915,107.69,0.5748749006219857,0.0,True,taken
+2025-02-13,MPC,gap_down_below_ma8_buy,1,0,53,False,147.095,155.105,5.2954604167374795,0.0,True,taken
+2025-02-13,APP,vwap_dip_buy,1,35,77,False,470.78,471.86,0.07940651684439928,0.0,False,ticker already traded today
+2025-02-14,APP,vwap_dip_buy,1,35,77,False,485.8493,510.14,4.849636718628597,0.0,True,taken
+2025-02-18,APP,vwap_dip_buy,1,35,77,False,492.4921,495.75,0.5115131491449322,0.0,True,taken
+2025-02-20,APP,vwap_dip_buy,1,35,77,False,439.04,450.14,2.3782434402332355,0.0,True,taken
+2025-02-21,CRWD,gap_down_bounce,1,0,77,False,429.96,406.43,-5.622602102521163,0.0,True,taken
+2025-02-21,APP,vwap_dip_buy,1,35,77,False,425.18,415.21,-2.494889223387747,0.0,False,the fourth slot is taken
+2025-02-24,MPC,gap_down_below_ma8_buy,1,0,53,False,154.405,153.1,-0.9951798840711122,0.0,True,taken
+2025-02-28,MPC,gap_down_below_ma8_buy,1,0,53,False,146.61,149.005,1.4835857035672642,0.0,True,taken
+2025-03-04,MPC,gap_down_below_ma8_buy,1,0,53,False,142.96,142.965,-0.1465025181869027,0.0,True,taken
+2025-03-05,FTNT,gap_fade,1,0,77,False,104.805,106.78,1.734452077668053,0.0,True,taken
+2025-03-05,MPC,gap_down_below_ma8_buy,1,0,53,False,139.04,135.03,-3.0340621403912524,0.0,False,the fourth slot is taken
+2025-03-06,FTNT,gap_fade,1,0,77,False,106.255,101.71,-4.427445767258015,0.0,True,taken
+2025-03-06,MPC,gap_down_below_ma8_buy,1,0,53,False,134.41,135.905,0.9622684324083032,0.0,False,the fourth slot is taken
+2025-03-10,FTNT,gap_fade,1,0,77,False,98.15,96.0,-2.3405247070810096,0.0,True,taken
+2025-03-12,MPC,gap_down_below_ma8_buy,1,0,53,False,134.93,137.27,1.5842325650337332,0.0,True,taken
+2025-03-20,FTNT,gap_fade,1,0,77,False,97.91,98.43,0.38109998978655424,0.0,True,taken
+2025-03-21,FTNT,gap_fade,1,0,77,False,96.89,98.67,1.6871348952420209,0.0,True,taken
+2025-03-28,MPC,gap_down_below_ma8_buy,1,0,53,False,146.68,144.115,-1.8987046632124303,0.0,True,taken
+2025-03-31,FTNT,gap_fade,1,0,77,False,94.18,96.22,2.016064981949445,0.0,True,taken
+2025-03-31,MPC,gap_down_below_ma8_buy,1,0,53,False,143.365,144.475,0.6242475499598722,0.0,False,the fourth slot is taken
+2025-04-01,FTNT,gap_fade,1,0,77,False,95.385,96.62,1.1447528437385226,0.0,True,taken
+2025-04-02,CRWD,gap_down_bounce,1,0,77,False,359.5,371.34,3.143463143254516,0.0,True,taken
+2025-04-02,FTNT,gap_fade,1,0,77,False,96.07,98.02,1.8797699594046038,0.0,False,the fourth slot is taken
+2025-04-02,MPC,gap_down_below_ma8_buy,1,0,53,False,145.535,147.33,1.0833802865290179,0.0,False,the fourth slot is taken
+2025-04-03,CRWD,gap_down_bounce,1,0,77,False,357.84,347.51,-3.03676503465235,0.0,True,taken
+2025-04-03,FTNT,gap_fade,1,0,77,False,92.99,89.42,-3.9891224862888373,0.0,False,the fourth slot is taken
+2025-04-04,CRWD,gap_down_bounce,1,0,77,False,329.4,321.48,-2.5543715846994384,0.0,True,taken
+2025-04-04,FTNT,gap_fade,1,0,77,False,86.5762,84.7,-2.317108281490748,0.0,False,the fourth slot is taken
+2025-04-04,MPC,gap_down_below_ma8_buy,1,0,53,False,122.695,121.215,-1.3562431231916414,0.0,False,the fourth slot is taken
+2025-04-07,CRWD,gap_down_bounce,1,0,77,False,309.78,324.36,4.556565950029073,0.0,True,taken
+2025-04-07,FTNT,gap_fade,1,0,77,False,84.27,88.01,4.288115580871016,0.0,False,the fourth slot is taken
+2025-04-07,MPC,gap_down_below_ma8_buy,1,0,53,False,117.12,122.11,4.110587431693974,0.0,False,the fourth slot is taken
+2025-04-09,MPC,gap_down_below_ma8_buy,1,0,53,False,117.21,131.0,11.615207746779292,0.0,True,taken
+2025-04-10,FTNT,gap_fade,1,0,77,False,97.62,96.36,-1.440719114935468,0.0,True,taken
+2025-04-10,MPC,gap_down_below_ma8_buy,1,0,53,False,126.2,121.47,-3.8980190174326466,0.0,False,the fourth slot is taken
+2025-04-11,MPC,gap_down_below_ma8_buy,1,0,53,False,121.09,122.5104,1.0230118093979725,0.0,True,taken
+2025-04-16,FTNT,gap_fade,1,0,77,False,97.625,96.08,-1.7325864276568512,0.0,True,taken
+2025-04-21,FTNT,gap_fade,1,0,77,False,95.4825,92.71,-3.0536734480140435,0.0,True,taken
+2025-04-30,CRWD,gap_down_bounce,1,0,77,False,419.5747,428.87,2.0654100330644245,0.0,True,taken
+2025-04-30,FTNT,gap_fade,1,0,77,False,101.64,103.67,1.8472451790633673,0.0,False,the fourth slot is taken
+2025-05-05,FTNT,gap_fade,1,0,77,False,105.85,108.73,2.5708313651393646,0.0,True,taken
+2025-05-06,FTNT,gap_fade,1,0,77,False,106.505,107.16,0.4649946011924312,0.0,True,taken
+2025-05-08,FTNT,gap_fade,1,0,77,False,95.185,97.711,2.503779482061247,0.0,True,taken
+2025-05-15,CRWD,gap_down_bounce,1,0,77,False,426.445,431.59,1.0564861822743912,0.0,True,taken
+2025-05-19,FTNT,gap_fade,1,0,77,False,103.84,104.69,0.6685670261941391,0.0,True,taken
+2025-05-21,FTNT,gap_fade,1,0,77,False,103.685,102.81,-0.9939022037903255,0.0,True,taken
+2025-05-22,MPC,gap_down_below_ma8_buy,1,0,53,False,154.855,159.62,2.9270720997061797,0.0,True,taken
+2025-05-23,FTNT,gap_fade,1,0,77,False,102.32,103.15,0.6611806098514584,0.0,True,taken
+2025-05-23,MPC,gap_down_below_ma8_buy,1,0,53,False,158.605,159.205,0.2282982882002628,0.0,False,the fourth slot is taken
+2025-05-29,MPC,gap_down_below_ma8_buy,1,0,53,False,158.145,159.21,0.5234326093142284,0.0,True,taken
+2025-05-30,ALAB,vwap_dip_buy,1,35,77,False,88.08,90.65,2.767801998183478,0.0,True,taken
+2025-05-30,APP,vwap_dip_buy,1,35,77,False,377.88,393.31,3.9333068699057896,0.0,False,the fourth slot is taken
+2025-06-10,APP,vwap_dip_buy,1,35,77,False,381.7001,383.94,0.4368219578669231,0.0,False,ticker already traded today
+2025-06-13,FTNT,gap_fade,1,0,77,False,101.64,100.84,-0.9370916961826069,0.0,True,taken
+2025-06-18,APP,vwap_dip_buy,1,35,77,False,344.35,344.56,-0.08901553651809432,0.0,True,taken
+2025-06-20,APP,vwap_dip_buy,1,35,77,False,323.03,324.91,0.431989288920548,0.0,True,taken
+2025-06-23,ALAB,vwap_dip_buy,1,35,77,False,89.145,85.92,-3.767701497560144,0.0,True,taken
+2025-06-23,BE,vwap_dip_buy,1,35,77,False,21.805,22.57,3.3583696399908383,0.0,False,the fourth slot is taken
+2025-06-24,MPC,gap_down_below_ma8_buy,1,0,53,False,164.3589,166.16,0.9458335690978593,0.0,True,taken
+2025-06-25,MPC,gap_down_below_ma8_buy,1,0,53,False,164.915,165.62,0.2774929509141101,0.0,True,taken
+2025-06-25,APP,vwap_dip_buy,1,35,77,False,342.74,338.76,-1.3112300869463742,0.0,False,the fourth slot is taken
+2025-06-30,MPC,gap_down_below_ma8_buy,1,0,53,False,167.2,165.83,-0.9693779904306031,0.0,True,taken
+2025-07-01,APP,vwap_dip_buy,1,35,77,False,335.75,336.7,0.13294862248696707,0.0,True,taken
+2025-07-14,CRWD,gap_down_bounce,1,0,77,False,469.69,476.08,1.2104718005493011,0.0,True,taken
+2025-07-17,BE,vwap_dip_buy,1,35,77,False,24.485,24.31,-0.8647232999795805,0.0,True,taken
+2025-07-22,MPC,gap_down_below_ma8_buy,1,0,53,False,175.045,176.205,0.5126867376960277,0.0,True,taken
+2025-07-23,ALAB,vwap_dip_buy,1,35,77,False,118.53,119.41,0.5924280772799996,0.0,True,taken
+2025-07-28,ALAB,vwap_dip_buy,1,35,77,False,122.74,124.05,0.9172967247840947,0.0,True,taken
+2025-07-29,ALAB,vwap_dip_buy,1,35,77,False,118.76,118.34,-0.5036544291007138,0.0,True,taken
+2025-07-29,BE,vwap_dip_buy,1,35,77,False,34.39,34.755,0.911355045071255,0.0,False,the fourth slot is taken
+2025-07-31,MPC,gap_down_below_ma8_buy,1,0,53,False,171.49,169.86,-1.1004927401014606,0.0,True,taken
+2025-08-01,MPC,gap_down_below_ma8_buy,1,0,53,False,167.095,165.18,-1.2960546395762882,0.0,True,taken
+2025-08-04,BE,vwap_dip_buy,1,35,77,False,35.325,36.095,2.0297593772115987,0.0,True,taken
+2025-08-07,FTNT,gap_fade,1,0,77,False,72.28,75.31,4.042030990592132,0.0,True,taken
+2025-08-07,BE,vwap_dip_buy,1,35,77,False,36.53,36.8,0.5891185327128236,0.0,False,the fourth slot is taken
+2025-08-13,MPC,gap_down_below_ma8_buy,1,0,53,False,158.72,160.72,1.110080645161299,0.0,True,taken
+2025-08-13,APP,vwap_dip_buy,1,35,77,False,441.965,446.5,0.8760993517586358,0.0,False,the fourth slot is taken
+2025-08-13,BE,vwap_dip_buy,1,35,77,False,43.4852,44.04,1.1258363765143167,0.0,False,the fourth slot is taken
+2025-08-14,FTNT,gap_fade,1,0,77,False,78.23,77.26,-1.3899335293365676,0.0,True,taken
+2025-08-14,MPC,gap_down_below_ma8_buy,1,0,53,False,160.44,161.4,0.4483545250560995,0.0,False,the fourth slot is taken
+2025-08-14,APP,vwap_dip_buy,1,35,77,False,431.25,433.33,0.3323188405796985,0.0,False,ticker already traded today
+2025-08-28,CRWD,gap_down_bounce,1,0,77,False,430.595,442.0,2.498660574321582,0.0,True,taken
+2025-09-02,FTNT,gap_fade,1,0,77,False,76.99,76.93,-0.2279321989868631,0.0,True,taken
+2025-09-02,ALAB,vwap_dip_buy,1,35,77,False,168.805,174.32,3.1170833209916595,0.0,False,the fourth slot is taken
+2025-09-15,MPC,gap_down_below_ma8_buy,1,0,53,False,179.58,180.1,0.13956453948099093,0.0,True,taken
+2025-09-17,APP,vwap_dip_buy,1,35,77,False,590.69,606.24,2.482514516920881,0.0,True,taken
+2025-09-22,FTNT,gap_fade,1,0,77,False,82.64,85.02,2.7299612778315443,0.0,True,taken
+2025-09-23,BE,vwap_dip_buy,1,35,77,False,79.5433,77.365,-2.8885084601720177,0.0,True,taken
+2025-09-24,APP,vwap_dip_buy,1,35,77,False,647.6,642.0,-1.014731315626932,0.0,True,taken
+2025-09-25,FTNT,gap_fade,1,0,77,False,82.9191,83.21,0.20082387531943927,0.0,True,taken
+2025-09-30,ALAB,vwap_dip_buy,1,35,77,False,190.195,196.05,2.9284195168116924,0.0,True,taken
+2025-10-01,APP,vwap_dip_buy,1,35,77,False,702.11,704.09,0.13200709290566728,0.0,True,taken
+2025-10-02,MPC,gap_down_below_ma8_buy,1,0,53,False,190.82,192.09,0.5155486846242509,0.0,True,taken
+2025-10-02,APP,vwap_dip_buy,1,35,77,False,675.82,683.59,0.9997144209996701,0.0,False,the fourth slot is taken
+2025-10-07,MPC,gap_down_below_ma8_buy,1,0,53,False,193.01,190.415,-1.494489922801928,0.0,True,taken
+2025-10-08,MPC,gap_down_below_ma8_buy,1,0,53,False,189.7535,189.965,-0.03853960533006226,0.0,True,taken
+2025-10-09,FTNT,gap_fade,1,0,77,False,84.5781,86.2,1.76763588919589,0.0,True,taken
+2025-10-10,MPC,gap_down_below_ma8_buy,1,0,53,False,186.3277,182.27,-2.327722367635082,0.0,True,taken
+2025-10-14,FTNT,gap_fade,1,0,77,False,83.05,83.08,-0.11387718242023545,0.0,True,taken
+2025-10-14,MPC,gap_down_below_ma8_buy,1,0,53,False,182.24,185.145,1.4440517998244142,0.0,False,the fourth slot is taken
+2025-10-16,BE,vwap_dip_buy,1,35,77,False,114.145,115.06,0.6516119847562342,0.0,True,taken
+2025-10-17,FTNT,gap_fade,1,0,77,False,83.1951,83.43,0.13234835945868398,0.0,True,taken
+2025-10-21,FTNT,gap_fade,1,0,77,False,82.385,84.73,2.6963919402803795,0.0,True,taken
+2025-10-22,BE,vwap_dip_buy,1,35,77,False,91.84,94.38,2.615679442508695,0.0,True,taken
+2025-10-27,BE,vwap_dip_buy,1,35,77,False,104.0969,108.54,4.1182346928679,0.0,True,taken
+2025-10-29,FTNT,gap_fade,1,0,77,False,84.22,84.22,-0.15,0.0,True,taken
+2025-10-31,BE,vwap_dip_buy,1,35,77,False,123.0644,132.28,7.338436948459509,0.0,True,taken
+2025-11-04,FTNT,gap_fade,1,0,77,False,85.8088,85.23,-0.8245228927569236,0.0,True,taken
+2025-11-06,FTNT,gap_fade,1,0,77,False,79.37,80.54,1.3241086052664666,0.0,True,taken
+2025-11-07,FTNT,gap_fade,1,0,77,False,80.865,81.79,0.9938817782724486,0.0,True,taken
+2025-11-11,APP,vwap_dip_buy,1,35,77,False,585.3,595.09,1.5226465060652896,0.0,True,taken
+2025-11-13,FTNT,gap_fade,1,0,77,False,82.07,81.07,-1.3684720360667755,0.0,True,taken
+2025-11-13,BE,vwap_dip_buy,1,35,77,False,104.07,103.57,-0.6304458537522871,0.0,False,the fourth slot is taken
+2025-11-14,FTNT,gap_fade,1,0,77,False,80.145,82.32,2.563831180984472,0.0,True,taken
+2025-11-18,MPC,gap_down_below_ma8_buy,1,0,53,False,197.315,198.38,0.38974609127536153,0.0,True,taken
+2025-11-20,BE,vwap_dip_buy,1,35,77,False,102.91,93.45,-9.342498299484985,0.0,True,taken
+2025-11-24,MPC,gap_down_below_ma8_buy,1,0,53,False,188.56,189.545,0.3723801442511666,0.0,True,taken
+2025-11-25,MPC,gap_down_below_ma8_buy,1,0,53,False,189.225,190.825,0.6955542343770661,0.0,True,taken
+2025-12-01,FTNT,gap_fade,1,0,77,False,80.845,81.81,1.0436421547405597,0.0,True,taken
+2025-12-03,CRWD,gap_down_bounce,1,0,77,False,499.49,524.48,4.853103165228539,0.0,True,taken
+2025-12-03,FTNT,gap_fade,1,0,77,False,82.225,82.77,0.5128154454241475,0.0,False,the fourth slot is taken
+2025-12-04,MPC,gap_down_below_ma8_buy,1,0,53,False,190.12,191.27,0.45488112770882283,0.0,True,taken
+2025-12-05,MPC,gap_down_below_ma8_buy,1,0,53,False,191.1,191.35,-0.019178440607009323,0.0,True,taken
+2025-12-08,MPC,gap_down_below_ma8_buy,1,0,53,False,188.11,189.385,0.5277949072351186,0.0,True,taken
+2025-12-11,MPC,gap_down_below_ma8_buy,1,0,53,False,188.37,187.1635,-0.7904947709295561,0.0,True,taken
+2025-12-15,MPC,gap_down_below_ma8_buy,1,0,53,False,185.0,184.68,-0.32297297297297345,0.0,True,taken
+2025-12-16,MPC,gap_down_below_ma8_buy,1,0,53,False,183.055,177.24,-3.3266409002758732,0.0,True,taken
+2025-12-17,FTNT,gap_fade,1,0,77,False,81.38,79.4,-2.5830302285573756,0.0,True,taken
+2025-12-18,MPC,gap_down_below_ma8_buy,1,0,53,False,171.915,168.4206,-2.1826324055492505,0.0,True,taken
+2025-12-26,MPC,gap_down_below_ma8_buy,1,0,53,False,165.5499,164.145,-0.9986263054221066,0.0,True,taken
+2026-01-08,FTNT,gap_fade,1,0,77,False,78.87,78.02,-1.227722835045025,0.0,True,taken
+2026-01-12,CRWD,gap_down_bounce,1,0,77,False,464.58,466.82,0.3321559257824237,0.0,True,taken
+2026-01-12,FTNT,gap_fade,1,0,77,False,78.95,78.64,-0.5426535782140639,0.0,False,the fourth slot is taken
+2026-01-14,FTNT,gap_fade,1,0,77,False,77.9898,76.38,-2.214116076717737,0.0,True,taken
+2026-01-20,CRWD,gap_down_bounce,1,0,77,False,448.4,442.72,-1.4167261373773274,0.0,True,taken
+2026-01-20,FTNT,gap_fade,1,0,77,False,74.405,75.47,1.281355419662661,0.0,False,the fourth slot is taken
+2026-01-21,BE,vwap_dip_buy,1,35,77,False,144.05,150.5,4.327611940298498,0.0,True,taken
+2026-01-29,FTNT,gap_fade,1,0,77,False,82.09,81.5,-0.8687233524180825,0.0,True,taken
+2026-01-30,FTNT,gap_fade,1,0,77,False,81.06,81.26,0.09673081667900832,0.0,True,taken
+2026-02-02,FTNT,gap_fade,1,0,77,False,80.815,81.29,0.43776217286395924,0.0,True,taken
+2026-02-03,BE,vwap_dip_buy,1,35,77,False,166.06,168.82,1.512049861495829,0.0,True,taken
+2026-02-04,FTNT,gap_fade,1,0,77,False,77.94,81.16,3.9813831152168357,0.0,True,taken
+2026-02-04,BE,vwap_dip_buy,1,35,77,False,137.1708,147.35,7.270821340985095,0.0,False,the fourth slot is taken
+2026-02-06,BE,vwap_dip_buy,1,35,77,False,134.9899,143.03,5.8060752322951545,0.0,True,taken
+2026-02-12,BE,vwap_dip_buy,1,35,77,False,138.61,138.956,0.0996212394488051,0.0,True,taken
+2026-02-13,MPC,gap_down_below_ma8_buy,1,0,53,False,197.73,203.49,2.7630632680928637,0.0,True,taken
+2026-02-18,FTNT,gap_fade,1,0,77,False,80.0,80.68,0.7000000000000174,0.0,True,taken
+2026-02-20,MPC,gap_down_below_ma8_buy,1,0,53,False,195.9199,196.77,0.283901813955595,0.0,True,taken
+2026-02-20,BE,vwap_dip_buy,1,35,77,False,149.095,147.81,-1.0118665951239167,0.0,False,the fourth slot is taken
+2026-02-23,FTNT,gap_fade,1,0,77,False,79.085,75.62,-4.531361825883534,0.0,True,taken
+2026-02-23,MPC,gap_down_below_ma8_buy,1,0,53,False,197.4,191.16,-3.3110942249240214,0.0,False,the fourth slot is taken
+2026-02-24,MPC,gap_down_below_ma8_buy,1,0,53,False,191.82,194.24,1.1115994161192968,0.0,True,taken
+2026-02-26,MPC,gap_down_below_ma8_buy,1,0,53,False,196.5462,201.195,2.21524542321348,0.0,True,taken
+2026-02-27,CRWD,gap_down_bounce,1,0,77,False,371.32,371.97,0.025051168803208596,0.0,True,taken
+2026-02-27,FTNT,gap_fade,1,0,77,False,77.545,79.0,1.7263298729769896,0.0,False,the fourth slot is taken
+2026-02-27,BE,vwap_dip_buy,1,35,77,False,156.36,155.65,-0.6040803274494798,0.0,False,the fourth slot is taken
+2026-03-03,CRWD,gap_down_bounce,1,0,77,False,380.68,391.71,2.747446674372173,0.0,True,taken
+2026-03-03,FTNT,gap_fade,1,0,77,False,79.45,81.09,1.9141913152926295,0.0,False,the fourth slot is taken
+2026-03-27,FTNT,gap_fade,1,0,77,False,77.905,78.18,0.20299403119184448,0.0,True,taken
+2026-04-06,MPC,gap_down_below_ma8_buy,1,0,53,False,240.1601,241.86,0.557819492080497,0.0,True,taken
+2026-04-09,MPC,gap_down_below_ma8_buy,1,0,53,False,233.695,223.285,-4.604524059136911,0.0,True,taken
+2026-04-10,MPC,gap_down_below_ma8_buy,1,0,53,False,222.58,221.49,-0.6397115643813455,0.0,True,taken
+2026-04-15,MPC,gap_down_below_ma8_buy,1,0,53,False,223.86,225.4225,0.5479808809077115,0.0,True,taken
+2026-04-17,MPC,gap_down_below_ma8_buy,1,0,53,False,215.1624,213.975,-0.7018622212802971,0.0,True,taken
+2026-04-23,FTNT,gap_fade,1,0,77,False,83.77,82.77,-1.343744777366601,0.0,True,taken
+2026-04-27,ALAB,vwap_dip_buy,1,35,77,False,194.55,196.64,0.9242739655615452,0.0,True,taken
+2026-04-30,FTNT,gap_fade,1,0,77,False,84.21,84.3,-0.0431243320270612,0.0,True,taken
+2026-05-04,ALAB,vwap_dip_buy,1,35,77,False,201.99,201.14,-0.5708129115302883,0.0,True,taken
+2026-05-04,BE,vwap_dip_buy,1,35,77,False,283.0801,288.58,1.792877651943742,0.0,False,the fourth slot is taken
+2026-05-06,FTNT,gap_fade,1,0,77,False,88.224,90.02,1.8857272397533378,0.0,True,taken
+2026-05-06,ALAB,vwap_dip_buy,1,35,77,False,205.64,214.01,3.920219801595032,0.0,False,the fourth slot is taken
+2026-05-07,ALAB,vwap_dip_buy,1,35,77,False,195.56,195.5,-0.1806811208836133,0.0,True,taken
+2026-05-07,BE,vwap_dip_buy,1,35,77,False,265.245,258.86,-2.5572084299421203,0.0,False,the fourth slot is taken
+2026-05-08,MPC,gap_down_below_ma8_buy,1,0,53,False,240.01,246.41,2.5165555601850023,0.0,True,taken
+2026-05-11,FTNT,gap_fade,1,0,77,False,114.0,115.45,1.121929824561413,0.0,True,taken
+2026-05-12,ALAB,vwap_dip_buy,1,35,77,False,195.375,204.58,4.561452335252719,0.0,True,taken
+2026-05-12,BE,vwap_dip_buy,1,35,77,False,271.525,280.8,3.265891722677489,0.0,False,the fourth slot is taken
+2026-05-14,MPC,gap_down_below_ma8_buy,1,0,53,False,248.82,249.355,0.06501487018729116,0.0,True,taken
+2026-05-18,FTNT,gap_fade,1,0,77,False,122.5153,126.51,3.1105723530040765,0.0,True,taken
+2026-05-18,ALAB,vwap_dip_buy,1,35,77,False,211.81,215.58,1.6298970775695145,0.0,False,the fourth slot is taken
+2026-05-18,APP,vwap_dip_buy,1,35,77,False,487.13,492.469,0.9460113316773823,0.0,False,the fourth slot is taken
+2026-05-18,BE,vwap_dip_buy,1,35,77,False,256.74,258.87,0.6796330918438954,0.0,False,the fourth slot is taken
+2026-05-19,APP,vwap_dip_buy,1,35,77,False,474.24,476.99,0.42987516869095754,0.0,True,taken
+2026-05-20,FTNT,gap_fade,1,0,77,False,127.465,130.03,1.8623171066567248,0.0,True,taken
+2026-05-21,FTNT,gap_fade,1,0,77,False,129.51,129.45,-0.19632846884410346,0.0,True,taken
+2026-05-21,APP,vwap_dip_buy,1,35,77,False,484.95,485.89,0.043834415919158515,0.0,False,the fourth slot is taken
+2026-05-22,ALAB,vwap_dip_buy,1,35,77,False,302.75,307.0,1.2537985136251097,0.0,True,taken
+2026-05-26,APP,vwap_dip_buy,1,35,77,False,510.99,514.19,0.47623534707137993,0.0,False,ticker already traded today
+2026-05-27,CRWD,gap_down_bounce,1,0,77,False,658.215,645.36,-2.1030092750848937,0.0,True,taken
+2026-05-27,FTNT,gap_fade,1,0,77,False,130.1525,127.93,-1.8576122241217017,0.0,False,the fourth slot is taken
+2026-05-27,MPC,gap_down_below_ma8_buy,1,0,53,False,241.99,250.42,3.333615025414255,0.0,False,the fourth slot is taken
+2026-05-29,MPC,gap_down_below_ma8_buy,1,0,53,False,251.49,249.645,-0.8836275796254288,0.0,True,taken
+2026-06-02,CRWD,gap_down_bounce,1,0,77,False,769.07,768.35,-0.24361956648940017,0.0,True,taken
+2026-06-02,FTNT,gap_fade,1,0,77,False,143.68,148.87,3.4621937639198133,0.0,False,the fourth slot is taken
+2026-06-03,FTNT,gap_fade,1,0,77,False,143.845,146.5,1.6957367305085405,0.0,True,taken
+2026-06-04,CRWD,gap_down_bounce,1,0,77,False,686.485,719.33,4.6345182341930355,0.0,True,taken
+2026-06-05,ALAB,vwap_dip_buy,1,35,77,False,326.09,316.89,-2.971307001134654,0.0,True,taken
+2026-06-09,ALAB,vwap_dip_buy,1,35,77,False,310.2,341.7,10.004738878143131,0.0,True,taken
+2026-06-09,APP,vwap_dip_buy,1,35,77,False,505.5,520.8315,2.8829376854599356,0.0,False,the fourth slot is taken
+2026-06-09,BE,vwap_dip_buy,1,35,77,False,247.755,259.58,4.622860285362545,0.0,False,the fourth slot is taken
+2026-06-10,BE,vwap_dip_buy,1,35,77,False,233.63,234.25,0.11537687796943655,0.0,True,taken
+2026-06-15,MPC,gap_down_below_ma8_buy,1,0,53,False,251.9,252.085,-0.07655815799920127,0.0,True,taken
+2026-06-16,MPC,gap_down_below_ma8_buy,1,0,53,False,249.195,249.51,-0.023592969361335564,0.0,True,taken
+2026-06-17,MPC,gap_down_below_ma8_buy,1,0,53,False,248.4156,247.23,-0.6272647128441277,0.0,True,taken
+2026-06-18,MPC,gap_down_below_ma8_buy,1,0,53,False,241.82,241.3,-0.36503597717309477,0.0,True,taken
+2026-06-22,MPC,gap_down_below_ma8_buy,1,0,53,False,243.34,246.655,1.2122914440700296,0.0,True,taken
+2026-06-23,MPC,gap_down_below_ma8_buy,1,0,53,False,246.154,249.125,1.0569679956450142,0.0,True,taken
+2026-06-24,MPC,gap_down_below_ma8_buy,1,0,53,False,241.885,245.935,1.524349380904161,0.0,True,taken
+2026-06-25,MPC,gap_down_below_ma8_buy,1,0,53,False,245.0,251.56,2.5275510204081644,0.0,True,taken
+2026-06-25,BE,vwap_dip_buy,1,35,77,False,311.269,309.3,-0.7825718269406866,0.0,False,the fourth slot is taken
+2026-06-26,BE,vwap_dip_buy,1,35,77,False,265.68,253.2,-4.847380307136412,0.0,False,ticker already traded today
+2026-06-30,FTNT,gap_fade,1,0,77,False,153.36,153.6,0.00649452269168585,0.0,True,taken
+2026-07-02,ALAB,vwap_dip_buy,1,35,77,False,406.38,406.42,-0.14015699591515815,0.0,True,taken
+2026-07-02,APP,vwap_dip_buy,1,35,77,False,536.595,526.74,-1.9865806613926726,0.0,False,ticker already traded today
+2026-07-02,BE,vwap_dip_buy,1,35,77,False,265.07,270.91,2.0531916097634775,0.0,False,the fourth slot is taken
+2026-07-08,FTNT,gap_fade,1,0,77,False,158.325,156.65,-1.2079504184430654,0.0,True,taken
+2026-07-09,FTNT,gap_fade,1,0,77,False,156.37,163.72,4.550390100402884,0.0,True,taken
+2026-07-13,ALAB,vwap_dip_buy,1,35,77,False,355.865,361.6175,1.466483778961131,0.0,True,taken
+2026-07-14,FTNT,gap_fade,1,0,77,False,160.935,166.87,3.537824276881968,0.0,True,taken
+2026-07-20,SPCX,down_day_gap_up_buy,1,0,29,False,124.64,123.425,-1.1248074454428822,0.0,True,taken
+2026-07-21,SPCX,down_day_gap_up_buy,1,0,29,False,120.89,128.2759,5.959603772024163,0.0,True,taken
+2026-07-27,MPC,gap_down_below_ma8_buy,1,0,53,False,308.905,310.625,0.406805490361123,0.0,True,taken
+2026-07-29,FTNT,gap_fade,1,0,77,False,149.89,152.9,1.8581393021549322,0.0,True,taken
+2026-07-30,MPC,gap_down_below_ma8_buy,1,0,53,False,311.185,314.865,1.0325762809904107,0.0,False,the fourth slot is taken
+2026-07-30,SPCX,down_day_gap_up_buy,1,0,29,False,114.27,114.44,-0.0012295440623143195,0.0,True,taken
+2026-07-31,SPCX,down_day_gap_up_buy,1,0,29,False,113.41,108.7699,-4.241438144784398,0.0,True,taken
+2026-08-06,CRWD,gap_down_bounce,1,0,77,False,204.36,207.45,1.3620375807398557,0.0,True,taken
+2026-08-06,FTNT,gap_fade,1,0,77,False,160.66,160.09,-0.5047865056641286,0.0,False,the fourth slot is taken
+2026-08-07,MPC,gap_down_below_ma8_buy,1,0,53,False,292.88,299.15,1.9908085222616614,0.0,True,taken
+2026-08-12,SPCX,down_day_gap_up_buy,1,0,29,False,134.45,141.58,5.153086649312027,0.0,True,taken
+2026-08-14,SPCX,down_day_gap_up_buy,1,0,29,False,141.635,137.055,-3.3836639954813283,0.0,True,taken
+2026-08-17,SPCX,down_day_gap_up_buy,1,0,29,False,141.845,149.375,5.158611512566541,0.0,True,taken
+2026-08-21,SPCX,down_day_gap_up_buy,1,0,29,False,131.98,136.8,3.502068495226568,0.0,True,taken
+2026-08-26,FTNT,gap_fade,1,0,77,False,153.09,157.54,2.756786857404131,0.0,True,taken
+2026-08-26,MPC,gap_down_below_ma8_buy,1,0,53,False,352.74,361.84,2.429803821511595,0.0,False,the fourth slot is taken
+2026-09-01,FTNT,gap_fade,1,0,77,False,167.625,161.88,-3.577293064876957,0.0,True,taken
+2026-09-03,SPCX,down_day_gap_up_buy,1,0,29,False,144.3821,148.9001,2.9791967633106933,0.0,True,taken
+2026-09-08,FTNT,gap_fade,1,0,77,False,153.2,157.47,2.6372062663185427,0.0,False,the fourth slot is taken
+2026-09-08,SPCX,down_day_gap_up_buy,1,0,29,False,145.62,153.3601,5.165272627386336,0.0,True,taken
+2026-09-10,FTNT,gap_fade,1,0,77,False,156.12,158.84,1.5922495516269621,0.0,True,taken
+2026-09-16,FTNT,gap_fade,1,0,77,False,172.63,171.73,-0.6713462318252926,0.0,False,the fourth slot is taken
+2026-09-16,SPCX,down_day_gap_up_buy,1,0,29,False,146.515,151.4,3.1841296113026165,0.0,True,taken
+2026-09-21,SPCX,down_day_gap_up_buy,1,0,29,False,154.5999,155.17,0.21875832390577124,0.0,True,taken
+2026-09-22,MPC,gap_down_below_ma8_buy,1,0,53,False,389.33,398.12,2.1077248092877645,0.0,True,taken
+2026-09-25,MPC,gap_down_below_ma8_buy,1,0,53,False,383.76,385.84,0.39200542005420347,0.0,False,the fourth slot is taken
+2026-09-25,SPCX,down_day_gap_up_buy,1,0,29,False,148.0487,147.94,-0.22342178620953765,0.0,True,taken
+2026-09-28,FTNT,gap_fade,1,0,77,False,173.1993,176.33,1.6575708158173943,0.0,True,taken
+2026-09-29,FTNT,gap_fade,1,0,77,False,176.33,176.03,-0.32013554131458666,0.0,False,the fourth slot is taken
+2026-09-29,MPC,gap_down_below_ma8_buy,1,0,53,False,386.44,391.955,1.2771296967187653,0.0,False,the fourth slot is taken
+2026-09-29,SPCX,down_day_gap_up_buy,1,0,29,False,146.455,148.82,1.4648304940083903,0.0,True,taken
+2026-09-30,BE,vwap_dip_buy,1,35,77,False,278.09,276.96,-0.5563432701643333,0.0,True,taken
+2026-10-02,SPCX,down_day_gap_up_buy,1,0,29,False,151.25,157.34,3.8764462809917357,0.0,True,taken
+2026-10-09,SPCX,down_day_gap_up_buy,1,0,29,False,164.68,163.35,-0.9576269128005853,0.0,True,taken
+2026-10-12,SPCX,down_day_gap_up_buy,1,0,29,False,161.595,164.0543,1.3718911476221565,0.0,True,taken
+2026-10-13,FTNT,gap_fade,1,0,77,False,195.0,190.79,-2.3089743589743636,0.0,True,taken
+2026-10-14,FTNT,gap_fade,1,0,77,False,187.44,184.06,-1.9532437046521576,0.0,True,taken
+2026-10-14,BE,vwap_dip_buy,1,35,77,False,239.645,239.45,-0.23137036032465072,0.0,False,the fourth slot is taken
+2026-10-15,CRWD,gap_down_bounce,1,0,77,False,244.47,244.56,-0.11318566695299168,0.0,True,taken
+2026-10-15,FTNT,gap_fade,1,0,77,False,181.62,181.93,0.020686047792090184,0.0,False,the fourth slot is taken
+2026-10-19,SPCX,down_day_gap_up_buy,1,0,29,False,149.8343,149.97,-0.059433287304727495,0.0,True,taken
+2026-10-21,FTNT,gap_fade,1,0,77,False,168.62,173.99,3.0346756019451973,0.0,True,taken
+2026-10-23,SPCX,down_day_gap_up_buy,1,0,29,False,145.1641,147.9334,1.7577030753471559,0.0,True,taken
+2026-10-27,FTNT,gap_fade,1,0,77,False,184.4739,184.93,0.0972436480174256,0.0,True,taken
+2026-10-29,FTNT,gap_fade,1,0,77,False,130.4,139.08,6.506441717791406,0.0,True,taken
+2026-10-30,FTNT,gap_fade,1,0,77,False,135.855,136.08,0.015617754223279517,0.0,True,taken
+2026-11-02,MPC,gap_down_below_ma8_buy,1,0,53,False,433.66,434.96,0.1497740165106233,0.0,False,the fourth slot is taken
+2026-11-02,SPCX,down_day_gap_up_buy,1,0,29,False,137.21,140.75,2.4299868814226246,0.0,True,taken
+2026-11-03,MPC,gap_down_below_ma8_buy,1,0,53,False,431.34,429.7275,-0.5238350257337486,0.0,False,the fourth slot is taken
+2026-11-03,SPCX,down_day_gap_up_buy,1,0,29,False,139.8,141.29,0.9158082975679495,0.0,True,taken
+2026-11-04,MPC,gap_down_below_ma8_buy,1,0,53,False,411.395,384.78,-6.6194515003828505,0.0,True,taken
+2026-11-06,SPCX,down_day_gap_up_buy,1,0,29,False,128.765,132.1,2.4399895157845743,0.0,True,taken
+2026-11-09,MPC,gap_down_below_ma8_buy,1,0,53,False,375.08,388.65,3.4678948490988684,0.0,True,taken
+2026-11-10,MPC,gap_down_below_ma8_buy,1,0,53,False,378.82,389.98,2.7959901800327427,0.0,True,taken
+2026-11-17,SPCX,down_day_gap_up_buy,1,0,29,False,141.47,140.435,-0.8816038736127739,0.0,True,taken
+2026-11-18,MPC,gap_down_below_ma8_buy,1,0,53,False,381.08,373.29,-2.1941901962842345,0.0,True,taken
+2026-11-20,MPC,gap_down_below_ma8_buy,1,0,53,False,367.4,373.51,1.5130375612411542,0.0,True,taken
+2026-11-23,SPCX,down_day_gap_up_buy,1,0,29,False,140.9,136.895,-2.992441447835342,0.0,True,taken
+2026-11-24,MPC,gap_down_below_ma8_buy,1,0,53,False,349.81,353.84,1.0020539721562973,0.0,True,taken
+2026-11-25,CRWD,gap_down_bounce,1,0,77,False,202.955,209.4,3.025580793772026,0.0,True,taken
+2026-11-25,FTNT,gap_fade,1,0,77,False,130.28,134.91,3.4038839422781577,0.0,False,the fourth slot is taken
+2026-11-25,MPC,gap_down_below_ma8_buy,1,0,53,False,343.645,347.51,0.9747071832850785,0.0,False,the fourth slot is taken
+2026-12-02,FTNT,gap_fade,1,0,77,False,143.8607,147.86,2.6299809120906628,0.0,True,taken
+2026-12-08,SPCX,down_day_gap_up_buy,1,0,29,False,129.44,131.17,1.1865265760197699,0.0,True,taken
+2026-12-09,CRWD,gap_down_bounce,1,0,77,False,251.26,246.5,-2.0444519621109545,0.0,True,taken
+2026-12-09,FTNT,gap_fade,1,0,77,False,179.365,175.79,-2.1431424748418135,0.0,False,the fourth slot is taken
+2026-12-09,MPC,gap_down_below_ma8_buy,1,0,53,False,361.1125,362.565,0.25222922219530497,0.0,False,the fourth slot is taken
+2026-12-10,MPC,gap_down_below_ma8_buy,1,0,53,False,361.7,357.54,-1.3001244124965337,0.0,True,taken
+2026-12-11,MPC,gap_down_below_ma8_buy,1,0,53,False,347.01,346.59,-0.2710339759661117,0.0,True,taken
+2026-12-14,APP,vwap_dip_buy,1,35,77,False,429.315,431.93,0.45910986105773277,0.0,False,ticker already traded today
+2026-12-15,MPC,gap_down_below_ma8_buy,1,0,53,False,343.63,335.575,-2.494091028140738,0.0,True,taken
+2026-12-16,MPC,gap_down_below_ma8_buy,1,0,53,False,333.25,340.72,2.09156039009753,0.0,True,taken
+2026-12-17,SPCX,down_day_gap_up_buy,1,0,29,False,149.065,150.01,0.4839516318384586,0.0,True,taken

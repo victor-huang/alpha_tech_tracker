@@ -110,7 +110,12 @@ def _positions_open(state):
 
 def open_in_state(state):
     """The tickers a state file has shares or orders in."""
-    return sorted({key.split("|")[0] for key in (*_positions_open(state), *state.get("orders_out", {}))})
+    return sorted({ticker for ticker, _ in open_setups(state)})
+
+
+def open_setups(state):
+    """The same with the setup: {(ticker, setup)}."""
+    return {tuple(key.split("|")[:2]) for key in (*_positions_open(state), *state.get("orders_out", {}))}
 
 
 def money_in_state(state) -> float:
@@ -193,7 +198,7 @@ class StrategyRunner:
         self.strategy = strategy
         strategy.sink = self._on_intent
         self.universe = strategy.universe()
-        self._connect(market_data_client, self.universe.history_days)
+        self._connect(market_data_client, self.universe.history_days, self.universe.volume)
 
     def _set_up(self, execution_client, mock, state_file, trades_dir, notify, now, parallel_orders):
         """What doesn't need the strategy yet."""
@@ -238,11 +243,11 @@ class StrategyRunner:
         self.late_closes = {}  # key -> when the next try may go out; None while one is out
         self.done = {"final_retry": False}
 
-    def _connect(self, market_data_client, history_days=None):
+    def _connect(self, market_data_client, history_days=None, volume=False):
         """The feed and the position monitor, once the strategy exists."""
         options = {} if history_days is None else {"history_days": history_days}
         self.feed = BarFeed(market_data_client, on_bar=self._on_bar, on_backfill=self._merge_backfill,
-                            alert=self._system_alert, now=self.now, lock=self.lock, **options)
+                            alert=self._system_alert, now=self.now, lock=self.lock, volume=volume, **options)
         self.position_monitor = PositionMonitor(self.client, _LatestBars(self), mock_trade_execution=self.mock)
         if self.tracks_orders:
             self.position_monitor.positions_are_signed = True
@@ -333,7 +338,7 @@ class StrategyRunner:
     @staticmethod
     def _bar_of(frame, stamp):
         row = frame.loc[stamp]
-        return {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close")}}
+        return {"time": stamp, **{name: float(row[name]) for name in ("open", "high", "low", "close", "volume") if name in row}}
 
     def _strategy_bar(self, ticker, bar):
         self._call(self.strategy.on_bar, ticker, bar)
@@ -530,9 +535,9 @@ class StrategyRunner:
         if bar["time"] in frame.index or bar["time"].time() >= self.close_time:
             return False
         late = not frame.empty and bar["time"] < frame.index[-1]
-        frame = pd.concat([frame, pd.DataFrame(
-            [[bar["open"], bar["high"], bar["low"], bar["close"]]],
-            columns=["open", "high", "low", "close"], index=pd.DatetimeIndex([bar["time"]]))])
+        columns = ["open", "high", "low", "close"] + (["volume"] if self.universe.volume else [])
+        frame = pd.concat([frame, pd.DataFrame([[bar.get(name, float("nan")) for name in columns]], columns=columns,
+                                               index=pd.DatetimeIndex([bar["time"]]))])
         self._bars[ticker] = frame.sort_index() if late else frame
         return True
 
