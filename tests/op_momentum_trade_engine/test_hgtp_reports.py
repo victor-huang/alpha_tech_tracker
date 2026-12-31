@@ -217,7 +217,8 @@ def test_the_thresholds_of_the_frozen_ledger():
     assert book < set(limits) and {r.key for r in CONFIG.active_rules} < set(limits), "the book as it is and the one before"
     assert set(limits) - book == {"CRWD:gap_down_bounce"}
     assert {k.split(":")[0] for k, v in limits.items() if v["judge"] == 60} == {"DELL", "APP", "CRWV", "ASTS"}
-    assert limits["BE:gap_fade"]["trades"] == 115, "the buys only, from the newer ledger"
+    assert limits["BE:gap_fade"]["trades"] == 115, "the buys only, from the newest ledger that has it"
+    assert [limits[f"BE:{rule}"]["trades"] for rule in ("down_day_gap_down_buy", "up_day_gap_down_short")] == [63, 85]
     fade = limits["ALAB:prior_big_fade"]
     assert (fade["trades"], round(fade["mean"]), round(fade["drop"], -2)) == (41, 270, -1200)
 

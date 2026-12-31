@@ -178,6 +178,18 @@ def _prior_strong_close_short(v, range_share):
     return SHORT if v.prior_share > range_share and v.move < 0 else 0
 
 
+@rule_type("down_day_gap_down_buy", "gap_adr", distance=lambda v, gap_adr: -v.gap - gap_adr, long_only=True)
+def _down_day_gap_down_buy(v, gap_adr):
+    """gap_fade's buy, only when the prior session closed below its open."""
+    return LONG if v.gap < -gap_adr and v.prior_move < 0 else 0
+
+
+@rule_type("up_day_gap_down_short", distance=lambda v: min(v.prior_move, -v.gap), short_only=True)
+def _up_day_gap_down_short(v):
+    """The prior session closed above its open, and today opens below that close."""
+    return SHORT if v.prior_move > 0 and v.gap < 0 else 0
+
+
 def can_fire(spec: RuleSpec, ctx: DayContext) -> bool:
     """Whether the rule can give a signal this session at all, as far as the prior sessions tell."""
     return ctx.tradable and spec.stage in ("all", stage_name(ctx.stage))

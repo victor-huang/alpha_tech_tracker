@@ -19,6 +19,9 @@ The book the engine's own code has to reproduce (`dev/active/HIGH_GROWTH_TICKER_
   BE buys only), to 2026-12-18. The daily report's pause limits come from it, and from `live_signals.csv` for a rule it doesn't have. Made with
   `hgtp_replay.py book --config <that file> --out ...`. DELL is charged 15 bps like the others; it costs about 7.
 
+- **`live_signals_2026-12-31.csv`**: the same with `monitor_configs/2026-12-31_hgtp.json`: BE has two rules, a buy on a gap down after a down day and
+  a short in a downtrend when it opens below an up day's close; the old gap-down buy is a shadow rule and not in the file. The report reads it first.
+
 Check the strategy's code against both (5 seconds each; no output from `cmp` = unchanged):
 
 ```bash

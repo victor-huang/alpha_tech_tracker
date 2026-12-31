@@ -913,6 +913,11 @@ Watch it on the first days all the same.
 Before step d the user's own uncommitted change to `op_momentum_strategy/CLAUDE.md` has to be committed: the branch edits that
 file too, and git refuses the merge otherwise.
 
+**BE's rules changed on 2026-12-30 (user):** `monitor_configs/2026-12-31_hgtp.json`. BE buys at 09:35 when it opens over 0.5 ADR below a *down*
+day's close, and is shorted at 09:45 when, in a downtrend, it opens below an *up* day's close. The old buy after any day stays as a shadow rule. Study:
+sections 17 and 18 of `research/findings/rule_selection_hindsight_dec_2026.md`. In the book, 2020 to 2026-12-30 at $10k a trade: +$109.3k against +$100.4k; the
+short makes the difference, the narrower buy alone would cost $2.2k. The engine's own config on the node has to be replaced by hand.
+
 **Nothing to fix before paper.** This plan said until 2026-12-28 that an order request to Alpaca has no time limit. It has one,
 30 seconds without an answer, on every request since 2026-04-13 (`AlpacaAPIClient._apply_request_timeout`). Checked against a
 local server that never answers: placing, status, cancel and lookup each give up after 30 s. The engine then looks for the order

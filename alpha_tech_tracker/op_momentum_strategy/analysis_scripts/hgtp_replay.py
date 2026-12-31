@@ -58,7 +58,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET  # 
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 DATA_END = date(2026, 12, 18)  # of the study's cached bars
 CONFIG = OP / "monitor_configs" / "2026-12-22_hgtp.json"  # the book of the studies and of the frozen ledgers
-BOOK = OP / "monitor_configs" / "2026-12-28_hgtp.json"  # the book as it is now: DELL in place of CRWD
+BOOK = OP / "monitor_configs" / "2026-12-31_hgtp.json"  # the book as it is now: DELL in place of CRWD, two new BE rules
 LOG_PREFIX = "hgtp_engine_mock"
 COLUMNS = ["day", "ticker", "rule", "side", "entry_bar", "exit_bar", "stopped", "entry", "exit", "pct", "score", "taken",
            "outcome"]
@@ -422,6 +422,8 @@ def differences(ledger, signals, trades, config, cents=0):
     traded = {(row.day, row.key): row for row in trades.itertuples()}
     for at in sorted(set(expected) | set(got) | set(traded)):
         want, signal, trade = expected.get(at), got.get(at), traded.get(at)
+        if want is None and trade is None and signal.outcome == SHADOW:  # logged only; the ledger has the live rules
+            continue
         if want is None:
             out.append(f"{at}: not in the ledger")
         elif signal is None or signal.outcome != want.outcome or signal.side != want.side:

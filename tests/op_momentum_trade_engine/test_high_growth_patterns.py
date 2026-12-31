@@ -25,7 +25,8 @@ CONFIG_FILE = Path(op.__path__[0]) / "monitor_configs" / "2026-12-22_hgtp.json"
 CONFIG = load_config(CONFIG_FILE)
 RAW = json.loads(CONFIG_FILE.read_text())
 WITH_DELL = load_config(CONFIG_FILE.with_name("2026-12-28_hgtp.json"))  # DELL in place of CRWD
-SPEC = {r.key: r for r in WITH_DELL.rules + CONFIG.rules}
+NOW = load_config(CONFIG_FILE.with_name("2026-12-31_hgtp.json"))  # and BE with two new rules
+SPEC = {r.key: r for r in NOW.rules + WITH_DELL.rules + CONFIG.rules}
 DAY = date(2026, 12, 1)
 
 
@@ -108,6 +109,19 @@ def test_gap_first_bar_up_long(open_, close, side):
 def test_prior_strong_close_short(prior_low, close, side):
     ctx = _ctx(prior_low=prior_low, prior_high=prior_low + 10)  # closed at 100: 0.8, 0.7 and 0.5 of the range
     assert _side("DELL:prior_strong_close_short", ctx, _bars(100, {"09:30": 105, "09:55": close})) == side
+
+
+@pytest.mark.parametrize("prior_open,open_,side", [(101, 94.9, 1), (99, 94.9, 0), (100, 94.9, 0), (101, 95, 0), (101, 106, 0)])
+def test_down_day_gap_down_buy(prior_open, open_, side):
+    assert _side("BE:down_day_gap_down_buy", _ctx(prior_open=prior_open), _bars(open_, {"09:30": 90})) == side
+
+
+@pytest.mark.parametrize("prior_open,open_,stage,side", [(99, 99.9, DOWN, -1), (99, 90, DOWN, -1), (101, 99.9, DOWN, 0), (100, 99.9, DOWN, 0),
+                                                         (99, 100, DOWN, 0), (99, 101, DOWN, 0), (99, 99.9, FLAT, 0), (99, 99.9, UP, 0)])
+def test_up_day_gap_down_short(prior_open, open_, stage, side):
+    """Whatever the price did since the open."""
+    for price in (85, 110):
+        assert _side("BE:up_day_gap_down_short", _ctx(prior_open=prior_open, stage=stage), _bars(open_, {"09:30": 100, "09:40": price})) == side
 
 
 def test_entry_price_and_stop():
@@ -328,6 +342,16 @@ def test_the_config_with_dell():
     assert {r.key: r.exit for r in WITH_DELL.rules if r.exit} == {"DELL:gap_first_bar_up_long": time(14, 0)}
     assert WITH_DELL.additions == CONFIG.additions and SPEC["DELL:prior_strong_close_short"].side == "short"
     assert next(r for r in WITH_DELL.rules if r.ticker == "BE").side == "long"
+
+
+def test_the_config_with_the_new_rules_of_be():
+    be = {r.rule: r for r in NOW.rules if r.ticker == "BE"}
+    assert {name: (r.mode, r.side, r.entry, r.stage, r.stop_adr, r.exit) for name, r in be.items()} == {
+        "down_day_gap_down_buy": ("live", "long", time(9, 35), "all", None, None),
+        "up_day_gap_down_short": ("live", "short", time(9, 45), "down", None, None),
+        "gap_fade": ("shadow", "long", time(9, 35), "all", None, None)}
+    assert [r for r in NOW.rules if r.ticker != "BE"] == [r for r in WITH_DELL.rules if r.ticker != "BE"]
+    assert (NOW.additions, NOW.capital, NOW.slots) == (WITH_DELL.additions, WITH_DELL.capital, WITH_DELL.slots)
 
 
 def _edited(edit):

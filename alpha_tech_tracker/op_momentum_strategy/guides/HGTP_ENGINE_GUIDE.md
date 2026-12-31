@@ -35,7 +35,7 @@ such a day set the ticker's rules to `off`.
 
 ## Set up
 
-1. **The book:** copy `monitor_configs/2026-12-28_hgtp.json` (since 2026-12-26 DELL is in the book and CRWD is not) to `logs/hgtp_engine_config.json` and edit it there. It isn't in
+1. **The book:** copy `monitor_configs/2026-12-31_hgtp.json` (DELL is in the book and CRWD is not since 2026-12-26, BE has two new rules since 2026-12-30) to `logs/hgtp_engine_config.json` and edit it there. It isn't in
    git, so a `git pull` never collides with it. A wrong or unknown setting stops the start.
 2. **The account** (not for mock): a section in `accounts.json` next to `config.json`, with the name the config has under
    `account`. Never in git.

@@ -33,7 +33,7 @@ from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import ET, is
 OP = ROOT / "alpha_tech_tracker" / "op_momentum_strategy"
 LOGS = ROOT / "logs"
 LEDGERS = OP / "backtest_result" / "hgtp_baseline"
-BASELINES = (LEDGERS / "live_signals_2026-12-28.csv", LEDGERS / "live_signals.csv")  # the book as it is now, then the one before
+BASELINES = tuple(LEDGERS / f"live_signals{of}.csv" for of in ("_2026-12-31", "_2026-12-28", ""))  # the book as it is now, then the ones before
 UNIT = 10_000  # $ a trade, in the backtest and here
 DRAWS = 20_000
 JUDGE, JUDGE_LONG = 30, 60  # trades
