@@ -1,6 +1,6 @@
 # High-growth engine: rules evaluation log
 
-One place to judge the 13 rules of the high-growth engine over time. **The rules have been frozen since 2026-12-28** (first mock session with this book). They were chosen in late December 2026 with
+One place to judge the 13 rules of the high-growth engine over time. **The rules have been frozen since 2026-12-28** (first mock session with this book), except BE's, which changed on 2026-12-31 (see the log). They were chosen in late December 2026 with
 everything before that in view, so **the baseline flatters them and only the trades from 2026-12-28 on are a test.** Add an entry at the end of every month; don't rewrite old ones.
 
 ## How to update
@@ -18,7 +18,9 @@ one of them under 5% is no surprise.
 
 | Rule | Entry | What it does | Exit |
 | --- | --- | --- | --- |
-| BE gap-down buy | 09:35 | Opens more than 0.5 ADR below the prior close: buy | close |
+| BE gap-down buy after a down day (from 12-31) | 09:35 | Closed below its open yesterday, opens more than 0.5 ADR below that close: buy | close |
+| BE downtrend short (from 12-31) | 09:45 | Downtrend, closed above its open yesterday, opens below that close: short | close |
+| BE gap-down buy (only logged from 12-31) | 09:35 | Opens more than 0.5 ADR below the prior close: buy | close |
 | PLTR gap-down buy | 09:35 | The same | close |
 | ALAB big-day fade | 09:35 | Yesterday moved more than 0.8 ADR open to close, downtrend: trade against it | close |
 | ALAB weak-close buy | 09:35 | Yesterday closed in the bottom 20% of its range, downtrend: buy | close |
@@ -105,21 +107,21 @@ SNDK, CRWV and QBTS start in 2025, RGTI in late 2024 (listing dates or the $10 f
 | Checkpoint | Status |
 | --- | --- |
 | CRWV: after about 30 more trades with a gap of 0.16–0.5 ADR, move the cutoff to 0.5 if they still lose (agreed 12-27) | 1 trade, −2.3% |
-| BE's downtrend short (**paper only, not in the book**): review after 15 new trades, about a year (**proposed**); expect about +$79 a trade | 0 trades since 12-28 |
-| BE's and PLTR's gap-down buys: add "only after a down day" if the up-day trades are still behind after about 15 new trades of the two together (**proposed**, about 5 months) | 0 trades since 12-28 |
+| BE's downtrend short (in the mock from 12-31): review after 15 new trades, about a year (**proposed**); expect about +$79 a trade | 0 trades since 12-28 |
+| PLTR's gap-down buy (BE's has the condition since 12-31): add "only after a down day" if BE's and PLTR's up-day trades are still behind after about 15 new trades of the two together (**proposed**, about 5 months) | 0 trades since 12-28 |
 | Whole book: a clear profit after costs over about 300 new trades (**proposed**, about 7 to 8 months) | 5 trades |
 | Any rule under 5% on "earlier runs no better" with 15+ new trades: look at it closely (**proposed**) | none has 15 |
 
-### Paper rule: BE's downtrend short (added 2026-12-30)
+### BE's downtrend short (added 2026-12-30, in the mock from 12-31)
 
 BE's prior close and MA20 are below MA50 and MA50 is falling; BE closed above its open yesterday and opens below that close today. **Short at 09:45, cover at the close.** 89 trades since 2021, +$118 a
 trade; +$79 before the stretch it was found on. Details and doubts: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md), section 17.
 
-**No engine logs it.** At each monthly update run `steady_rule.py BE 2026-04-26 2026-10-31 <last session>` and read its last trades. Borrow fees are not in its numbers: note the fee when it trades.
+**The mock trades it from 2026-12-31.** At each monthly update run `steady_rule.py BE 2026-04-26 2026-10-31 <last session>` and read its last trades. Borrow fees are not in its numbers: note the fee when it trades.
 
 ### Refined rule: gap-down buy only after a down day (added 2026-12-30)
 
-BE closed below its open yesterday and opens more than 0.5 ADR below that close today. **Buy at 09:35, sell at the close.** The book's rule plus one condition, so **the mock already trades it**: tag each
+BE closed below its open yesterday and opens more than 0.5 ADR below that close today. **Buy at 09:35, sell at the close.** The book's rule plus one condition, so the mock's trades of the old rule include it; from 2026-12-31 the mock trades only this one, for BE. Tag each
 gap-down buy by the day before. Details: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md), section 18.
 
 | $ a trade, 2020 to 2026-12-30 | After a down day | After an up day |
@@ -156,3 +158,20 @@ At each monthly update run `gap_down_prior_day.py <last session>`: it lists the 
 - **15:55 against 16:00:** on 12-28 DELL and MRNA gave back about $194 in the last five minutes, so the mock did better than the table that day.
 - **Engine change:** exits now wait for the 15:55 bar (`793ebe9`, from 12-29). QBTS closed under $10 and was not traded.
 - **Verdict:** far too few trades to say anything. No rule changed.
+
+### 2026-12-31: BE's rules changed (decided 2026-12-30)
+
+- **From the session of 12-31 the mock trades two new BE rules:** the gap-down buy only after a down day, and the downtrend short. The old buy after any day is a shadow rule: logged, not traded.
+- **BE's test starts again on 12-31.** Nothing is lost: the old rule had no trade from 12-28 to 12-30. The other 12 rules are unchanged.
+- **Why both:** in the whole book (3 slots, $10k a trade, after costs, 2020 to 12-30) the refined buy alone makes less than the old one, the short makes the gain:
+
+| BE's rules | Book total | Against the old rule |
+| --- | --- | --- |
+| Old buy | +$100,354 | – |
+| Refined buy only | +$98,198 | −$2,156 |
+| Old buy + short | +$109,305 | +$8,951 |
+| **Refined buy + short (chosen)** | **+$109,251** | **+$8,897** |
+
+- **Doubts stay:** 2021 and 2026 make 84% of the short's profit, part of 2026 is the stretch it was found on, and borrow fees are not in the numbers. Expect about +$79 a trade, not +$118.
+- **For the next update:** `recent_review.py` still knows only BE's old buy. Take the new rules from the mock's daily report, `gap_down_prior_day.py` and `steady_rule.py`.
+- Engine: `e6317f7` on `hgtp-additions`, config `monitor_configs/2026-12-31_hgtp.json`.
