@@ -471,10 +471,10 @@ The pool of section 19. Rules with a good record (t over 1.5 in 24 months, +$69 
 - [ ] Do the 13 rules do worse against QQQ's direction since the open (section 13)?
 - [x] Rules working on many tickers at once: do they keep working for the next weeks (section 15)? No (section 19).
 - [x] Rule health in the monthly log: only the steadiness check (section 20) was added; the other metrics did not help (section 19).
-- [ ] Decide: must a new rule make money without its best tenth of trades, and does live trading start with the seven rules that do?
+- [x] Decided 2026-12-30: a new rule must make money without its best tenth of trades and be in profit in most half-years. All current rules keep trading for at least a few weeks; no start with only the seven that pass.
 - [ ] Earnings and news days with one rule fixed beforehand; lower costs on the most liquid names.
 - New trades are judged in [high-grow-engine-rules-eval-log.md](high-grow-engine-rules-eval-log.md).
 - [ ] Keep the 13 rules frozen; fix beforehand what the mock and paper runs must show (for example a clear profit after real spreads over about 300 trades).
 - [ ] Take the stock's own move out of the 13 rules: do they beat buying or shorting it at the same times?
 - [ ] Optional: the blind test for each December 2021–24.
-- [ ] A new rule needs a reason to work, many tickers, and the half-the-days check before it gets into the book.
+- [ ] A new rule needs a reason to work, many tickers, the half-the-days check and the steadiness check (section 20) before it gets into the book.

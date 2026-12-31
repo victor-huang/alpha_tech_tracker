@@ -129,7 +129,8 @@ At each monthly update run `rule_health_book.py --end <last session>`, compare i
 - **It is a warning light, not a switch.** The sign was worth about $13 a trade between the best and worst fifth of a large rule pool (range +4 to +22). Pausing one of our rules after a weak stretch cost money (section 19).
 - **A fail is not proof against a rule.** SNDK, CRWV, QBTS, RGTI and ASTS cut losses at 0.3 ADR and let gains run, so they lean on few big days by design.
 - **The numbers flatter:** the rules were chosen on these same trades, and the ALAB, BE short, RGTI, QBTS, SNDK and CRWV rows have few trades or few years.
-- **Proposed, not decided:** a new rule must pass this check and be in profit in most half-years; and live trading starts with the seven rules that pass, the others join after new trades earn it.
+- **Decided 2026-12-30, new rules:** a new rule must make money without its best tenth of trades and be in profit in most half-years before it joins the book.
+- **Decided 2026-12-30, current rules:** all of them keep trading for at least a few weeks, whatever this check says. Starting live with only the seven that pass was turned down for now; look again with the new trades.
 
 ## Checkpoints
 
