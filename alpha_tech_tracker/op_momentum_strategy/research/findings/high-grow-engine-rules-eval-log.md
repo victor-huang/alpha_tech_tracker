@@ -105,8 +105,30 @@ SNDK, CRWV and QBTS start in 2025, RGTI in late 2024 (listing dates or the $10 f
 | Checkpoint | Status |
 | --- | --- |
 | CRWV: after about 30 more trades with a gap of 0.16–0.5 ADR, move the cutoff to 0.5 if they still lose (agreed 12-27) | 1 trade, −2.3% |
+| BE's downtrend short (**paper only, not in the book**): review after 15 new trades, about a year (**proposed**); expect about +$79 a trade | 0 trades since 12-28 |
+| BE's and PLTR's gap-down buys: add "only after a down day" if the up-day trades are still behind after about 15 new trades of the two together (**proposed**, about 5 months) | 0 trades since 12-28 |
 | Whole book: a clear profit after costs over about 300 new trades (**proposed**, about 7 to 8 months) | 5 trades |
 | Any rule under 5% on "earlier runs no better" with 15+ new trades: look at it closely (**proposed**) | none has 15 |
+
+### Paper rule: BE's downtrend short (added 2026-12-30)
+
+BE's prior close and MA20 are below MA50 and MA50 is falling; BE closed above its open yesterday and opens below that close today. **Short at 09:45, cover at the close.** 89 trades since 2021, +$118 a
+trade; +$79 before the stretch it was found on. Details and doubts: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md), section 17.
+
+**No engine logs it.** At each monthly update run `steady_rule.py BE 2026-04-26 2026-10-31 <last session>` and read its last trades. Borrow fees are not in its numbers: note the fee when it trades.
+
+### Refined rule: gap-down buy only after a down day (added 2026-12-30)
+
+BE closed below its open yesterday and opens more than 0.5 ADR below that close today. **Buy at 09:35, sell at the close.** The book's rule plus one condition, so **the mock already trades it**: tag each
+gap-down buy by the day before. Details: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md), section 18.
+
+| $ a trade, 2020 to 2026-12-30 | After a down day | After an up day |
+| --- | --- | --- |
+| BE | +$232 (64) | +$32 (52) |
+| PLTR | +$176 (41) | +$47 (44) |
+| The 11 tickers without BE | +$78 (427) | −$20 (391) |
+
+At each monthly update run `gap_down_prior_day.py <last session>`: it lists the last BE and PLTR trades with their tag.
 
 ## Log
 

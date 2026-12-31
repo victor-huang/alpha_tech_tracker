@@ -125,7 +125,9 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `setup_families.py` | Eleven classic setups with fixed definitions, buy and short, with or against QQQ (section 13). |
 | `rule_groups.py`, `group_agreement.py` | The rule pool grouped by idea and likeness; trading when the groups agree (section 14). |
 | `own_rule_and_stage.py` | APP's red-day bounce on the other tickers; each ticker's own rules by stage; what tells a rule's next year (section 15). |
-| `new_rule.py [TICKER] [START]`, `gap_follow_size.py` | A ticker's best rules since a date against the days before; gap follow by gap size on 30 tickers (section 16, CRWV). |
+| `new_rule.py [TICKER] [START] [END]`, `gap_follow_size.py` | A ticker's best rules of a stretch against the days before and after; gap follow by gap size on 30 tickers (sections 16, CRWV, and 17, BE). |
+| `steady_rule.py [TICKER] [START] [END] [LAST]` | Rules good in a stretch and in most half-years before it, whether that way of picking works, and the best one in detail (section 17: BE's downtrend short, on paper). |
+| `gap_down_prior_day.py [LAST]` | The gap-down buy after a down day against after an up day, on BE and the 11 other book tickers, and its last trades with their tag (section 18). |
 | `recent_review.py [--start D] [--end D] [--md]` | Are the 13 rules fading: a stretch against each rule's own record, and the tables of `research/findings/high-grow-engine-rules-eval-log.md`. |
 | `be_check.py [--end DATE]` | BE's gap fade by side, year and month, its last trades against earlier runs, pause limits per side, and the book with BE both ways, buying only, shorting only or left out (section 25). Counts BE's shorts although the config only buys. Run from the repo root. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |

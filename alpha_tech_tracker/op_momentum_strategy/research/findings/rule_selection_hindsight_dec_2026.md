@@ -18,6 +18,8 @@ Run 2026-12-26 and 27 (sections 9 to 16). Data: SIP 5-min bars, 2020-01-02 to 20
   rules, the daily chart, each ticker's own rules by stage. What was picked made between about −$5 and +$8 a trade the next year, within the noise.
 - **Rules belong to the year more than to the ticker:** a rule's own past on a ticker says almost nothing (rank correlation 0.04), its results on the other tickers in the same year do (0.23).
 - **Rule of thumb:** intraday trades against QQQ's direction since the open did $7 a trade worse (range 3 to 11).
+- **BE has a new short on paper** (section 17): downtrend, yesterday up, opens lower, short 09:45 to the close; +$79 a trade before the stretch it was found on, 15 trades a year.
+- **BE's gap-down buy is better after a down day** (section 18): +$232 a trade against +$32 after an up day, and the same way round on all 11 other tickers. Tracked, not yet in the book.
 - **So:** no live money on the book from its backtest; the rules stay frozen and the mock run is the test. CRWV and ASTS stay in it (decided 12-26).
 
 ## 1. The search space (`rule_pool.py`)
@@ -298,10 +300,100 @@ Of the 20 Nasdaq-100 stocks MSTR (+103%, 431 trades, +0.24% ±0.17) and TSLA (+1
 - **Other tickers don't agree:** bigger gaps are better on 12 of 29; on the nine other growth names they make −0.22% a trade and 0.25–0.5 ADR is the best band (+0.17%).
 - **Decision:** the mock's rule stays as it is. **Checkpoint:** sort CRWV's trades from 2026-12-28 on by gap size; if gaps of 0.16–0.5 ADR are still losing after about 30 more of them, move the cutoff to 0.5.
 
+## 17. BE: a new short rule (`new_rule.py`, `steady_rule.py`, 2026-12-30)
+
+BE's gap-down buy has been weak in 2026, so the rule pool was searched for BE on **2026-04-26 to 10-31**. Everything before and after was kept out of that first search. $ a trade at $10k, after 15 bps,
+without borrow fees. **Not in the book: watched on paper** (checkpoint in [high-grow-engine-rules-eval-log.md](high-grow-engine-rules-eval-log.md)).
+
+**The rule: BE is in a downtrend, closed above its open yesterday and opens below that close today. Short at 09:45, cover at the close, no stop.**
+Downtrend = prior close and MA20 below MA50, MA50 falling. In the rule pool: `green_gap_down/0/09:45/close/short/down`.
+
+**How it was found.** The best of 3,608 rules on the stretch was the same setup in any trend, entered at 10:00. It had made nothing before, so a second search asked for rules that were also up in at
+least 70% of the half-years to 10-31 (60+ trades, $20+ a trade): the downtrend version came first of 133.
+
+| Period | New rule (downtrend, 09:45) | First version (any trend, 10:00) | Book's gap-down buy |
+| --- | --- | --- | --- |
+| 2020–24 | **+$86** (65 trades, 60% right) | +$4 (210) | +$130 (69) |
+| 2025 | **+$17** (7, 57%) | −$33 (54) | +$288 (21) |
+| Jan 1 – Apr 25, 2026 | no trades | +$27 (21) | +$308 (4) |
+| Apr 26 – Oct 31, 2026 (searched) | **+$305** (11, 91%) | +$217 (32) | −$25 (13) |
+| Nov 1 – Dec 30, 2026 (unseen) | **+$241** (6, 83%) | +$80 (10) | +$64 (9) |
+| All | **+$118 ±30** (89, 65%) | +$22 (327) | +$142 (116) |
+
+| Year | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| New rule, $ | +4,035 | +598 | +1,221 | −261 | +118 | +4,800 | **+10,512** |
+| Trades | 18 | 13 | 19 | 15 | 7 | 17 | 89 |
+
+**For it**
+
+- **Expect about $79 a trade, not $305:** its average before the stretch (72 trades, ±31).
+- Average win $276, average loss $177, worst trade −$576, deepest fall $804. Without the best three days: +$8,049.
+- **Timing hardly matters:** all 16 entry and exit combinations (09:35 to 10:30; close, 12:00, 14:00, 0.3 ADR stop) made money in 2020–24, in the stretch and overall.
+- More than BE falling: a short at 09:45 on every downtrend day made +$52 a trade in the stretch and +$1 in 2020–24.
+
+**Against it**
+
+- **2021 and 2026 are 84% of the profit;** 2024–25 was flat. About 15 trades a year, none while BE's trend is up.
+- **It could still be search luck:** coin flips give a steady rule this good in 5% of draws.
+- **Picking for steadiness helps little:** at eight past dates, rules picked this way made +$1 a trade over the next six months against −$18 for all rules, and the top three of each date −$2.
+- **Weak elsewhere:** +$13 a trade on the other 11 tickers (736 trades). Best QBTS (+$85, 43) and RGTI (+$61, 44); PLTR and CRWD lose.
+- The first version's good stretch did not carry either way: the top 5% of rules there made +$113 a trade in it, −$13 before and −$37 after.
+
+**It clashes with the book's rule** on gaps down over 0.5 ADR after an up day: 16 of the 89 days, where the short made +$98 a trade and the buy −$58. Decide which one goes first before both could trade.
+
+**The book's own rule can be refined instead:** section 18.
+
+## 18. BE's gap-down buy, only after a down day (`gap_down_prior_day.py`, 2026-12-30)
+
+**The refined rule: BE closed below its open yesterday and opens more than 0.5 ADR below that close today. Buy at 09:35, sell at the close, no stop.** It is the book's rule with one condition added.
+**The book and the mock are unchanged:** the refined trades are part of the current ones, so the mock run tests both when each trade is tagged by the day before.
+
+Asked for: a BE buy better than the current one. None of the 1,688 long rules in the pool with 60+ trades beats it over 2020–26 (by t), so refining it did better than replacing it.
+$ a trade at $10k, after 15 bps:
+
+| | Book's rule | **After a down day (refined)** | After an up day (dropped) | Runner-up: weak close |
+| --- | --- | --- | --- | --- |
+| 2020–24 | +$130 (69) | **+$175** (42) | +$60 (27) | +$72 (89) |
+| 2025 | +$288 (21) | **+$729** (9) | −$43 (12) | +$390 (20) |
+| 2026 | +$57 (26) | **+$72** (13) | +$43 (13) | +$184 (15) |
+| All (error) | +$142 (±46) | **+$232 (±68)** | +$32 (±57) | +$137 (±42) |
+| Trades, days right | 116, 58% | 64, 61% | 52, 54% | 124, 57% |
+| Total | +$16,516 | +$14,856 | +$1,660 | +$17,005 |
+| Without the best 3 | +$11,961 | +$10,357 | −$1,356 | +$12,506 |
+| Deepest fall | $1,874 | $1,874 | $1,800 | $3,582 |
+
+| Year, $ | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Book's rule | +1,742 | +2,518 | +2,821 | −114 | +2,008 | +6,048 | +1,493 |
+| Refined | +1,447 | +2,973 | +3,085 | −507 | +360 | +6,561 | +938 |
+
+**For it**
+
+- **The split was seen on BE and then run unchanged on the other 11 tickers: better after a down day on every one.** Together +$78 a trade after a down day (427 trades) against −$20 after an up day
+  (391); the difference is $99 (range $36 to $160). By period: 2020–24 $93 (21 to 168), 2025 $9 (−137 to 153), 2026 $168 (42 to 300).
+- 90% of the profit with 55% of the trades, and the same deepest fall.
+- Nearby cutoffs agree: 16 combinations of gap (0.4–0.7 ADR) and prior move all made money overall, +$118 to +$312 a trade.
+- **No clash with the new short** (section 17): that one needs an up day before, this one a down day.
+
+**Against it**
+
+- **It barely helps in 2026:** +$72 against +$57 a trade, and 6 of the 16 combinations lose in 2026.
+- **2025 is 44% of the profit** (nine trades, nine wins); 2023–24 was flat (−$8 a trade).
+- About 9 trades a year. On BE itself the difference between the two kinds of day ($200) is about two errors, and it was noticed after seeing all of BE's data.
+- The other 11 are the book's own tickers, not a fresh sample. SNDK and RGTI lose after both kinds of day.
+
+**PLTR has the same rule and the same split:** +$176 after a down day (41 trades), +$47 after an up day (44).
+
+**Runner-up:** weak close yesterday (bottom 30% of the day's range) and a gap down over 0.25 ADR. As much money on more trades and better in 2026, but nearly twice the fall, flat in 2023–24 and only
++$30 a trade on the other 11.
+
 ## Next steps
 
 - [x] Run APP's red-day bounce unchanged on the other 19 tickers (section 15).
 - [ ] CRWV: after about 30 more trades with a gap of 0.16–0.5 ADR, decide on a 0.5 cutoff (section 16).
+- [ ] BE's downtrend short: review after 15 paper trades (section 17).
+- [ ] Tag BE's and PLTR's gap-down buys by the day before, then decide on the down-day condition (section 18).
 - [ ] Do the 13 rules do worse against QQQ's direction since the open (section 13)?
 - [ ] Rules working on many tickers at once: do they keep working for the next weeks (section 15)?
 - [ ] Earnings and news days with one rule fixed beforehand; lower costs on the most liquid names.

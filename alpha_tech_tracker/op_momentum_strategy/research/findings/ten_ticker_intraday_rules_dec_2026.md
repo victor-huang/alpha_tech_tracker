@@ -100,6 +100,7 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
   years, but luck finds a rule as steady about half the time.
 - **BE buys only since 2026-12-26 (section 25).** Over 2020–26 its gap-down buys made +$15.5k (115 trades), its gap-up shorts −$1.1k (136). Book at
   live settings +$95.3k → +$98.6k, all of it from 2026; drawdown −10.1% → −11.7%. Sections 1–24 have BE both ways.
+- **BE's downtrend short (12-30, paper only):** see section 17 of [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md). The book's BE rule is unchanged; it does better after a down day (section 18 there).
 - **Next:** test a market-crash pause for the book's buy-the-dip rules (CRWD, PLTR, ALAB weak-close, BE long, MRNA).
   New tickers are added one at a time only when a ticker-specific rule improves the book (as with MRNA); rules that carry
   across tickers are a bonus.
