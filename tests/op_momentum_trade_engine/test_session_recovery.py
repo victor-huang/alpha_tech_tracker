@@ -106,7 +106,8 @@ def alerts(monkeypatch, tmp_path):
 def _restart(broker, **options):
     engine = trade_engine.OpMomentumTradeEngine(broker, windows=[WindowConfig("W1", "09:30", 3)], **options)
     engine._monitor = PositionMonitor(broker, signal_engine=Mock(), close_callback=engine._on_position_closed,
-                                      exit_retry_callback=engine._on_exit_fill_corrected)
+                                      exit_retry_callback=engine._on_exit_fill_corrected,
+                                      save_callback=engine._flush_session_state)
     engine._restore_session(DAY)
     return engine
 
@@ -117,7 +118,7 @@ def _tracked(engine):
 
 def test_every_field_of_a_position_survives_the_checkpoint():
     samples = {"bool": True, "int": 7, "str": "text", "Decimal": Decimal("1.5"), "datetime": NOW,
-               "dict": {"order": 5}}
+               "dict": {"order": 5}, "list": ["order"]}
     values = {}
     for field in fields(ActivePosition):
         kind = field.type if isinstance(field.type, type) else field.type.__args__[0]  # Optional[...]
@@ -537,3 +538,142 @@ def test_an_option_entry_still_working_is_cancelled_and_kept(alerts):
     engine = _restart(broker)
 
     assert "AAA" in _tracked(engine) and broker.cancelled == ["entry-AAA"] and "AAA" in alerts[0]
+
+
+OPTION = "BBB270115C00100000"
+
+
+def test_an_options_earlier_part_fills_are_not_sold_again_after_a_restart(alerts, monkeypatch):
+    # 5 contracts go out in tranches of 2: the first fills in two orders, the third fills nothing
+    fills = iter([("e1", 1), ("e2", 1), ("e3", 1)])
+
+    def tranches(contracts, fills_by_order=None, **_):
+        for order_id, qty in fills:
+            fills_by_order[order_id] = qty
+        return {"order_id": "e3"}, 3
+
+    monkeypatch.setattr(position_monitor, "place_option_order_in_tranches", tranches)
+    today = [_order(OPTION, order_id, filled=1, quantity=2.0) for order_id in ("e1", "e2", "e3")]
+    broker = StubBroker(held={OPTION: 5})
+    engine = _restart(broker)
+    engine._monitor.add_position(_position("BBB", trade_type="options", option_symbol=OPTION, shares=0, contracts=5))
+    engine._monitor.close_all("hard_stop")
+    engine._flush_session_state()
+    broker.held, broker.today = {OPTION: 2}, today
+
+    position = _tracked(_restart(broker))["BBB"]
+
+    assert (position.contracts, position.closed_contracts, position.close_order_failed) == (2, 3, True)
+
+
+def test_contracts_sold_before_a_partly_filled_close_keep_their_pnl(alerts):
+    session_state.save([_cut_off(trade_type="options", option_symbol=OPTION, shares=0, contracts=3, closed_contracts=2,
+                                 close_order_failed=True, accounted_fills={"e1": 2})], DAY)
+    broker = StubBroker(held={OPTION: 2}, today=[
+        _order(OPTION, "e1", filled=2, quantity=2.0), _order(OPTION, "e2", status="canceled", filled=1, quantity=3.0)])
+
+    engine = _restart(broker)
+
+    left = next(p for p in engine._monitor._positions)
+    part = next(p for p in engine._monitor._qty_sync_closes)
+    assert (part.contracts, part.closed_contracts) == (1, 0)
+    assert (left.contracts, left.closed_contracts) == (2, 2)
+
+
+@pytest.mark.parametrize("side", ["sell", "SellShort"])
+def test_orders_of_another_trade_in_the_ticker_are_not_taken_for_a_lost_exit(alerts, side):
+    # the double-down was sold in two orders; the primary's own close never reached the broker
+    other = _closed(shares=100, entry_order_id="second", exit_order_id="s2", order_ids=["s1", "s2"],
+                    is_doubledown_addon=True)
+    if side == "SellShort":  # an opening order nobody recorded
+        other = _closed("CCC")
+    session_state.save([_cut_off(), other], DAY)
+    broker = StubBroker(held={"BBB": 100}, today=[_order(order_id="s1", side=side)])
+
+    engine = _restart(broker)
+    engine._monitor.close_all()
+
+    assert [o["quantity"] for o in broker.placed] == [100]
+
+
+def test_two_lost_exits_do_not_take_the_same_orders(alerts):
+    sold_at = NOW - timedelta(minutes=3)
+    session_state.save([_cut_off(exit_time=sold_at),
+                        _cut_off(exit_time=sold_at, entry_order_id="second", is_doubledown_addon=True)], DAY)
+    broker = StubBroker(held={"BBB": 100}, today=[
+        _order(order_id="s1", status="canceled", filled=60), _order(order_id="s2", filled=40, quantity=40.0)])
+
+    engine = _restart(broker)
+    engine._monitor.close_all()
+
+    assert [o["quantity"] for o in broker.placed] == [100]
+
+
+def test_the_orders_of_an_exit_and_an_entry_are_noted(alerts, monkeypatch):
+    monkeypatch.setattr(position_monitor, "place_stock_order", lambda **_: {
+        "order_id": "s2", "total_filled_qty": 100, "avg_fill_price": 95, "order_ids": ["s1", "s2"]})
+    engine = _restart(StubBroker(held={"AAA": 100}))
+    engine._monitor._signal_engine.get_latest_bar.return_value = None
+    position = _position(order_ids=["b1"])
+    engine._monitor.add_position(position)
+
+    engine._monitor._close_position(position, "hard_stop")
+
+    assert position.order_ids == ["b1", "s1", "s2"]
+
+
+@pytest.mark.parametrize("today,known,sent", [
+    ([], [], 1),
+    ([_order(order_id="new-entry", side="buy", status="partially_filled")], [], 0),  # an entry still filling, or by hand
+    ([_order(order_id="b2", side="buy", at=NOW - timedelta(minutes=39))], ["b2"], 1),
+    (ConnectionError("no answer"), [], 0),
+])
+def test_a_close_is_reopened_only_for_its_own_shares(alerts, today, known, sent):
+    session_state.save([_cut_off(exit_time=NOW - timedelta(minutes=20), order_ids=known)], DAY)
+    broker = StubBroker()
+    engine = _restart(broker)
+    assert _tracked(engine)["BBB"].close_order_reconciled
+
+    broker.held, broker.today = {"BBB": 100}, today
+    engine._monitor.close_all()
+
+    assert len(broker.placed) == sent
+
+
+@pytest.mark.parametrize("reason", ["hard_stop", "end_of_day"])
+def test_a_close_is_saved_before_its_order_is_sent(alerts, reason):
+    session_state.save([_position("BBB")], DAY)
+    broker = StubBroker(held={"BBB": 100}, orders={"entry-BBB": FILLED})
+    engine = _restart(broker)
+
+    class Killed(BaseException):
+        pass
+
+    def killed(**order):
+        broker.today = [_order(status="new", filled=0, order_type="Market")]
+        raise Killed
+
+    engine._monitor._signal_engine.get_latest_bar.return_value = None
+    broker.place_stock_order, sender = killed, broker.place_stock_order
+    with pytest.raises(Killed):
+        engine._monitor._close_position(engine._monitor._positions[0], reason)
+
+    broker.place_stock_order = sender
+    again = _restart(broker)
+    again._monitor.close_all()
+
+    assert broker.placed == []  # the order of the killed process is still working
+    assert _tracked(again)["BBB"].exit_order_id == "exit-1"
+
+
+def test_no_entry_is_followed_before_every_position_is_back(alerts, monkeypatch):
+    session_state.save([_position("AAA"), _position("CCC")], DAY)
+    working = {"status": "partially_filled", "filled_qty": 50, "filled_avg_price": 100}
+    broker = StubBroker(held={"AAA": 50, "CCC": 100}, orders={"entry-AAA": working, "entry-CCC": FILLED})
+    seen = []
+    monkeypatch.setattr(trade_engine.OpMomentumTradeEngine, "_follow_entry_in_background",
+                        lambda self, *a, **k: seen.append(sorted(p.ticker for p in self._monitor.get_all_positions())))
+
+    _restart(broker)
+
+    assert seen == [["AAA", "CCC"]]

@@ -167,7 +167,8 @@ class WaveStrategyRunner:
                             alert=self._system_alert, now=now, lock=self.lock)
         self.positions = {}
         self.position_monitor = PositionMonitor(execution_client, _LatestBars(self.strategy),
-                                                mock_trade_execution=mock)
+                                                mock_trade_execution=mock, close_callback=self._on_partial_close,
+                                                exit_retry_callback=self._on_partial_close)
         self.sizer = PositionSizer(execution_client)
         self.done = {"pre_open": False, "close": False, "final_retry": False}
 
@@ -702,6 +703,10 @@ class WaveStrategyRunner:
                 continue
             if ticker is not None and pos.ticker != ticker:
                 continue
+            if self.position_monitor.exit_needs_no_order(pos):  # the old process's order, looked up after a restart
+                if not (pos.close_order_failed or pos.exit_fill_pending):
+                    self._record_retried_close(key, pos)
+                continue
             if not final and pos.close_retry_count >= MAX_CLOSE_RETRIES:
                 if not pos.close_alert_sent:
                     pos.close_alert_sent = True
@@ -716,11 +721,27 @@ class WaveStrategyRunner:
             except Exception:
                 logger.exception("WAVE close retry failed for %s", pos.ticker)
                 pos.close_order_failed = True
-            if pos.close_order_failed:
+            if pos.close_order_failed or pos.exit_fill_pending:  # a working order is recorded when it fills
                 continue
-            exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
-            self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
-                         pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
+            self._record_retried_close(key, pos)
+
+    def _record_retried_close(self, key, pos):
+        exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
+        self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
+                     pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
+
+    def _on_partial_close(self, part):
+        """The position monitor split off shares that were sold already (before a restart, or by hand): a closed
+        position of their own, so that their P&L counts. Its other closes are recorded where they are sent."""
+        if not part.is_qty_sync_close:
+            return
+        with self.lock:
+            key = next((k for k, p in self.positions.items() if p.entry_order_id == part.entry_order_id), None)
+            if key is None:
+                return
+            number = sum(k.startswith(f"{key}|part") for k in self.positions) + 1
+            self.positions[f"{key}|part{number}"] = part
+            self._record_retried_close(key, part)
 
     def _settle_pending_exits(self, ticker=None):
         """Exit orders left working at the broker (a slow market order): once filled, the exit price over all the
@@ -833,8 +854,9 @@ class WaveStrategyRunner:
         if not closed:
             return
         plan = [p for key, p in closed.items() if not is_sleeve_key(key)]
+        trades = sum(not p.is_qty_sync_close for p in plan)
         sleeve = [p for key, p in closed.items() if is_sleeve_key(key)]
-        text = f"{session} wave engine: {len(plan)} trades closed, ${self._total_pnl(plan):+,.2f}"
+        text = f"{session} wave engine: {trades} trades closed, ${self._total_pnl(plan):+,.2f}"
         if sleeve:
             text += f" | {SLEEVE_SETUP} ${self._total_pnl(sleeve):+,.2f}"
         self._notify(text)

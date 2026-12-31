@@ -114,6 +114,7 @@ def _place_with_fill_escalation(
     get_fair_price_fn=None,
     feed=None,
     penny_pilot: bool = True,
+    fills_by_order: Optional[dict] = None,
 ) -> Tuple[dict, int]:
     """
     Place a limit order and escalate if unfilled.
@@ -139,6 +140,7 @@ def _place_with_fill_escalation(
     get_fair_price_fn: optional zero-argument callable that returns a Decimal
       fair price for the option. Called fresh at each loop iteration; internally
       fetches a fresh stock quote and calls OptionPriceMonitor.get_fair_price().
+    fills_by_order: receives what each order filled (order ID -> contracts), the last one or earlier ones.
     """
     is_buy = order_action == "BUY_OPEN"
 
@@ -244,6 +246,12 @@ def _place_with_fill_escalation(
     _confirmed_filled = [0]            # running total of contracts confirmed filled; returned to caller
     _partly_filled = [{}]              # the last order with a partial fill; returned when a later one can't be placed
 
+    def _count_fill(filled_order: dict, qty: int):
+        _confirmed_filled[0] += qty
+        order_id = filled_order.get("order_id")
+        if fills_by_order is not None and order_id:
+            fills_by_order[order_id] = fills_by_order.get(order_id, 0) + qty
+
     # --- Step 0: quick-exit entry-price protection ---
     if entry_fill_price is not None:
         step0_price = _D(str(entry_fill_price))
@@ -266,19 +274,19 @@ def _place_with_fill_escalation(
             fill_status, _, filled_qty = _check_fill(order_id)
             if fill_status:
                 logger.info("FILL_ESC step0 filled at entry price: %s", order_id)
-                _confirmed_filled[0] += _contracts_remaining[0]
+                _count_fill(order, _contracts_remaining[0])
                 return order, _confirmed_filled[0]
             if fill_status is None:
                 logger.warning(
                     "FILL_ESC step0 %s %s: fill status unknown — not cancelling, returning order",
                     order_action, option_symbol,
                 )
-                _confirmed_filled[0] += _contracts_remaining[0]
+                _count_fill(order, _contracts_remaining[0])
                 return order, _confirmed_filled[0]
             _cancel_safely(order_id)
             if filled_qty > 0:
                 partial = min(filled_qty, _contracts_remaining[0])
-                _confirmed_filled[0] += partial
+                _count_fill(order, partial)
                 _partly_filled[0] = order
                 _contracts_remaining[0] -= partial
                 logger.info(
@@ -406,18 +414,18 @@ def _place_with_fill_escalation(
             fill_status, reject_reason, filled_qty = _check_fill(order_id)
             if fill_status:
                 logger.info("FILL_ESC loop step%d filled: %s", step_num, order_id)
-                _confirmed_filled[0] += _contracts_remaining[0]
+                _count_fill(order, _contracts_remaining[0])
                 return order, _confirmed_filled[0]
             if fill_status is None:
                 logger.warning(
                     "FILL_ESC loop step%d %s %s: fill status unknown — not cancelling, returning order",
                     step_num, order_action, option_symbol,
                 )
-                _confirmed_filled[0] += _contracts_remaining[0]
+                _count_fill(order, _contracts_remaining[0])
                 return order, _confirmed_filled[0]
             if filled_qty > 0:
                 partial = min(filled_qty, _contracts_remaining[0])
-                _confirmed_filled[0] += partial
+                _count_fill(order, partial)
                 _partly_filled[0] = order
                 _contracts_remaining[0] -= partial
                 logger.info(
@@ -469,7 +477,7 @@ def _place_with_fill_escalation(
                         logger.info(
                             "FILL_ESC loop step%d tick-retry filled: %s", step_num, order_id
                         )
-                        _confirmed_filled[0] += _contracts_remaining[0]
+                        _count_fill(order, _contracts_remaining[0])
                         return order, _confirmed_filled[0]
                     if fill_status is None:
                         logger.warning(
@@ -477,11 +485,11 @@ def _place_with_fill_escalation(
                             " — not cancelling, returning order",
                             step_num, order_action, option_symbol,
                         )
-                        _confirmed_filled[0] += _contracts_remaining[0]
+                        _count_fill(order, _contracts_remaining[0])
                         return order, _confirmed_filled[0]
                     if filled_qty > 0:
                         partial = min(filled_qty, _contracts_remaining[0])
-                        _confirmed_filled[0] += partial
+                        _count_fill(order, partial)
                         _partly_filled[0] = order
                         _contracts_remaining[0] -= partial
                         logger.info(
@@ -561,7 +569,7 @@ def _place_with_fill_escalation(
             return _partly_filled[0], _confirmed_filled[0]
         order_id = order.get("order_id")
         logger.info("FILL_ESC market fallback order placed: id=%s", order_id)
-        _confirmed_filled[0] += _contracts_remaining[0]
+        _count_fill(order, _contracts_remaining[0])
         return order, _confirmed_filled[0]
 
     logger.info(
@@ -593,18 +601,18 @@ def _place_with_fill_escalation(
     fill_status, reject_reason, filled_qty = _check_fill(order_id)
     if fill_status:
         logger.info("FILL_ESC step3 filled: %s", order_id)
-        _confirmed_filled[0] += _contracts_remaining[0]
+        _count_fill(order, _contracts_remaining[0])
         return order, _confirmed_filled[0]
     if fill_status is None:
         logger.warning(
             "FILL_ESC step3 %s %s: fill status unknown — not cancelling, returning order",
             order_action, option_symbol,
         )
-        _confirmed_filled[0] += _contracts_remaining[0]
+        _count_fill(order, _contracts_remaining[0])
         return order, _confirmed_filled[0]
     if filled_qty > 0:
         partial = min(filled_qty, _contracts_remaining[0])
-        _confirmed_filled[0] += partial
+        _count_fill(order, partial)
         _partly_filled[0] = order
         _contracts_remaining[0] -= partial
         logger.warning(
@@ -647,7 +655,7 @@ def _place_with_fill_escalation(
             fill_status, _, filled_qty = _check_fill(order_id)
             if fill_status:
                 logger.info("FILL_ESC step3 tick-retry filled: %s", order_id)
-                _confirmed_filled[0] += _contracts_remaining[0]
+                _count_fill(order, _contracts_remaining[0])
                 return order, _confirmed_filled[0]
             if fill_status is None:
                 logger.warning(
@@ -655,11 +663,11 @@ def _place_with_fill_escalation(
                     " — not cancelling, returning order",
                     order_action, option_symbol,
                 )
-                _confirmed_filled[0] += _contracts_remaining[0]
+                _count_fill(order, _contracts_remaining[0])
                 return order, _confirmed_filled[0]
             if filled_qty > 0:
                 partial = min(filled_qty, _contracts_remaining[0])
-                _confirmed_filled[0] += partial
+                _count_fill(order, partial)
                 _partly_filled[0] = order
                 _contracts_remaining[0] -= partial
                 logger.warning(
@@ -690,6 +698,7 @@ def place_option_order_in_tranches(
     entry_fill_price: Optional[float] = None,
     get_fair_price_fn=None,
     feed=None,
+    fills_by_order: Optional[dict] = None,
 ) -> Tuple[dict, int]:
     """
     Fill `contracts` option contracts by sending sequential tranches of at most
@@ -700,6 +709,7 @@ def place_option_order_in_tranches(
     in prior tranches remain open at the broker.
 
     entry_fill_price (quick-exit protection) is forwarded to the first tranche only.
+    fills_by_order: receives what each order filled (order ID -> contracts).
 
     Returns:
         (last_order, filled_so_far)
@@ -720,6 +730,7 @@ def place_option_order_in_tranches(
             get_fair_price_fn=get_fair_price_fn,
             feed=feed,
             penny_pilot=penny_pilot,
+            fills_by_order=fills_by_order,
         )
         return order, confirmed_filled
 
@@ -750,6 +761,7 @@ def place_option_order_in_tranches(
             get_fair_price_fn=get_fair_price_fn,
             feed=feed,
             penny_pilot=penny_pilot,
+            fills_by_order=fills_by_order,
         )
         if confirmed_filled > 0 or not filled_so_far:
             last_order = order  # a later tranche that fills nothing must not hide the order that did
@@ -834,7 +846,7 @@ def place_stock_order(
       share-weighted price over all its orders when each fill's price is known) and still_working (an order may
       still fill: a cancel that did not settle, or an exit's market order not yet filled). For following an order still
       working: earlier_filled_qty and earlier_fill_price are the fills of the orders before the last one, and
-      unresolved_client_order_id is set when the last one is known by that ID only.
+      unresolved_client_order_id is set when the last one is known by that ID only. order_ids: all its orders.
     """
     is_buy = order_action in ("BUY_OPEN", "BUY_COVER")
     is_exit = order_action in ("BUY_COVER", "SELL_CLOSE")
@@ -878,6 +890,7 @@ def place_stock_order(
     _fills = {}
     _last_status = [None]
     _unresolved_id = [None]
+    _order_ids = []
 
     def _note_fill(order_id, status: dict):
         try:
@@ -911,6 +924,7 @@ def place_stock_order(
         result["earlier_filled_qty"] = max(_total_filled[0] - _seen(last_id), 0)
         result["earlier_fill_price"] = _average(earlier)
         result["unresolved_client_order_id"] = _unresolved_id[0]
+        result["order_ids"] = list(_order_ids)
         return result
 
     def _quote_failed(step: str, attempt: int) -> dict:
@@ -934,6 +948,8 @@ def place_stock_order(
             trade_action=order_action,
             **order_fields,
         )
+        if sent.get("order_id") and sent["order_id"] not in _order_ids:
+            _order_ids.append(sent["order_id"])
         # an order found after a lost answer can be an earlier, larger one: an entry's shares were cut for buying power
         # since; an exit's were cut by what it sold, so it never stands for more than the shares left plus its fills
         quantity = sent.get("quantity")
@@ -954,6 +970,7 @@ def place_stock_order(
         left unresolved is always raised: its retry reads the broker's shares first."""
         unresolved = getattr(exc, "client_order_id", None) is not None
         if not _total_filled[0] or (unresolved and is_exit):
+            exc.order_ids = list(_order_ids)
             raise exc
         logger.error(
             "STOCK FILL_ESC %s %s: stopped with %d of %d shares filled: %s",

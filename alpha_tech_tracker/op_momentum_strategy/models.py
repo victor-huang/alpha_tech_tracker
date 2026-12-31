@@ -125,6 +125,8 @@ class ActivePosition:
     exit_unverified: bool = False
     # shares or contracts already taken off the position, by the order that sold them
     accounted_fills: dict = field(default_factory=dict)
+    # every order the engine sent for this trade, entry and exit
+    order_ids: list = field(default_factory=list)
     # shares bought by the orders before entry_order_id
     entry_earlier_qty: int = 0
     use_ma_fast: bool = False
@@ -192,6 +194,7 @@ class ActivePosition:
             "unresolved_order_id": self.unresolved_order_id,
             "exit_unverified": self.exit_unverified,
             "accounted_fills": dict(self.accounted_fills),
+            "order_ids": list(self.order_ids),
             "entry_earlier_qty": self.entry_earlier_qty,
             "is_qty_sync_close": self.is_qty_sync_close,
         }
@@ -255,6 +258,7 @@ class ActivePosition:
             unresolved_order_id=d.get("unresolved_order_id"),
             exit_unverified=d.get("exit_unverified", False),
             accounted_fills=dict(d.get("accounted_fills") or {}),
+            order_ids=list(d.get("order_ids") or []),
             entry_earlier_qty=d.get("entry_earlier_qty", 0),
             is_qty_sync_close=d.get("is_qty_sync_close", False),
         )

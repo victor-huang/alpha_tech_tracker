@@ -472,6 +472,57 @@ class TestFailedCloses:
         assert (pos.close_order_failed, pos.close_retry_count) == (True, 0)
         assert pos.exit_unverified  # the old process's order is looked for before one is sent
 
+    def _restarted(self, tmp_path, mocker, orders, held):
+        """A live runner restarted with AMD's close of 20 shares unconfirmed; `orders` are the broker's."""
+        first, _ = _live_runner(tmp_path, mocker)
+        trade = _trade()
+        _enter(first, trade)
+        first.strategy.trades.append(trade)
+        _close_outcomes(mocker, first, [False])
+        _exit(first, trade, 99.0)
+        first.finish(session_over=False)
+        mocker.stopall()
+        second, _ = _live_runner(tmp_path, mocker)
+        second._load_state()
+        second.client.get_todays_orders.return_value = [
+            dict(dict(symbol="AMD", side="sell", order_type="market", submitted_at=_ts("2026-10-06 09:35"),
+                      filled_avg_price=98.0, quantity=20.0), **order) for order in orders]
+        second.client.get_open_positions.return_value = {"AMD": {"qty": held}} if held else {}
+        second.client.order_status.return_value = {"status": "new", "type": "market", "filled_qty": 0}
+        return second
+
+    def test_the_part_of_a_close_that_filled_before_a_restart_keeps_its_pnl(self, tmp_path, mocker):
+        runner = self._restarted(tmp_path, mocker, [dict(order_id="s1", status="canceled", filled_qty=5)], held=15)
+        mocker.patch("alpha_tech_tracker.op_momentum_strategy.position_monitor.place_stock_order", return_value={
+            "order_id": "s2", "total_filled_qty": 15, "avg_fill_price": 99.0})
+
+        runner._retry_failed_closes("AMD")
+
+        assert [(r["shares"], r["price"], r["pnl"]) for r in _rows(tmp_path)[-2:]] == [
+            ("5", "98.0000", "-10.00"), ("15", "99.0000", "-15.00")]
+        assert runner._total_pnl(runner.positions.values()) == Decimal("-25")
+        runner._save_state()
+        again, _ = _live_runner(tmp_path, mocker)
+        again._load_state()
+        assert again._total_pnl(again.positions.values()) == Decimal("-25")
+
+    def test_a_close_left_working_by_the_old_process_is_no_retry(self, tmp_path, mocker):
+        runner = self._restarted(tmp_path, mocker, [dict(order_id="s1", status="new", filled_qty=0)], held=20)
+        rows = len(_rows(tmp_path))
+
+        runner._retry_failed_closes("AMD")
+
+        pos = next(iter(runner.positions.values()))
+        assert (pos.exit_fill_pending, pos.close_retry_count, len(_rows(tmp_path))) == (True, 0, rows)
+
+    def test_asking_a_silent_broker_uses_up_no_retry(self, tmp_path, mocker):
+        runner = self._restarted(tmp_path, mocker, [], held=20)
+        runner.client.get_todays_orders.side_effect = ConnectionError("no answer")
+
+        for _ in range(runner_module.MAX_CLOSE_RETRIES + 2):
+            runner._retry_failed_closes("AMD")
+
+        assert next(iter(runner.positions.values())).close_retry_count == 0
 
     def test_the_exit_time_is_when_the_close_was_decided(self, tmp_path, mocker):
         # after a restart the exit's order is looked for from this time on

@@ -291,6 +291,7 @@ class OpMomentumTradeEngine:
         self._reentry_after_next_window_returned = reentry_after_next_window_returned
         self._dd_timers: dict = {}
         self._dd_fired: set = set()
+        self._entries_to_follow: list = []  # found still working by a restart
         self._entries_closed = False  # set by the end-of-day close
         self._monitor: PositionMonitor = None
         self._signal_engine: LiveSignalEngine = None
@@ -604,6 +605,7 @@ class OpMomentumTradeEngine:
                         f"ENTRY UNCONFIRMED {event.ticker} stock — order {order.get('order_id')} may still fill at the"
                         f" broker; the engine keeps asking and takes over what fills: check the broker"
                     )
+                    pos.order_ids = list(order.get("order_ids") or [])
                     self._follow_entry_in_background(pos, order, tracked=False)
                     return False
                 if filled_qty == 0:
@@ -624,6 +626,7 @@ class OpMomentumTradeEngine:
                     )
                     pos.shares = filled_qty
         pos.entry_earlier_qty = int(order.get("earlier_filled_qty") or 0)
+        pos.order_ids = list(order.get("order_ids") or [])
         self._monitor.add_position(pos)
         self._flush_session_state()
         if order.get("still_working") and not self._mock_trade_execution:
@@ -675,6 +678,7 @@ class OpMomentumTradeEngine:
                 added = not pos.is_closed
                 if added:
                     pos.shares += late
+                    pos.order_ids = pos.order_ids + [order_id]
         else:
             added = True
             pos.shares, pos.entry_order_id = late, order_id
@@ -1587,6 +1591,9 @@ class OpMomentumTradeEngine:
                 self._dd_fired.add(win.label)
             elif held:  # its entries are done, so nothing else would schedule the check
                 self._schedule_dd_check_for_window(win)
+        # only now: a followed entry saves the positions, and those not back yet would be lost
+        while self._entries_to_follow:
+            self._follow_entry_in_background(*self._entries_to_follow.pop(0))
         for pos in restored:
             self._monitor.exit_needs_no_order(pos)
 
@@ -1667,13 +1674,13 @@ class OpMomentumTradeEngine:
             if working:
                 # shares sold by hand since then were bought by this order or the ones before
                 earlier = pos.entry_earlier_qty - sum(pos.accounted_fills.values())
-                self._follow_entry_in_background(
-                    pos, {"order_id": pos.entry_order_id, "earlier_filled_qty": earlier}, tracked=True)
+                self._entries_to_follow.append(
+                    (pos, {"order_id": pos.entry_order_id, "earlier_filled_qty": earlier}, True))
             return True
         if working:
             _notify(f"ENTRY UNCONFIRMED {name}: its order {pos.entry_order_id} was still working at the restart; it is "
                     f"cancelled, and what it filled is taken over")
-            self._follow_entry_in_background(pos, {"order_id": pos.entry_order_id}, tracked=False)
+            self._entries_to_follow.append((pos, {"order_id": pos.entry_order_id}, False))
             return False
         if not answered or (at_broker is None and pos.entry_fill_price is not None):
             logger.error("RECOVERED position %s without the broker's confirmation (order %s: %s)", name,
@@ -2918,6 +2925,7 @@ class OpMomentumTradeEngine:
             initial_capital=initial_capital,
             close_callback=self._on_position_closed,
             exit_retry_callback=self._on_exit_fill_corrected,
+            save_callback=self._flush_session_state,
             alpaca_feed=self._alpaca_feed,
             trailing_ma_switch=self._trailing_ma_switch,
             trailing_ma_switch_factor=self._trailing_ma_switch_factor,
