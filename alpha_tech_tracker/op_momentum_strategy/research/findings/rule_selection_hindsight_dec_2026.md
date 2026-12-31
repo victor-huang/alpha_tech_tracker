@@ -305,6 +305,7 @@ Of the 20 Nasdaq-100 stocks MSTR (+103%, 431 trades, +0.24% ±0.17) and TSLA (+1
 - [ ] Do the 13 rules do worse against QQQ's direction since the open (section 13)?
 - [ ] Rules working on many tickers at once: do they keep working for the next weeks (section 15)?
 - [ ] Earnings and news days with one rule fixed beforehand; lower costs on the most liquid names.
+- New trades are judged in [high-grow-engine-rules-eval-log.md](high-grow-engine-rules-eval-log.md).
 - [ ] Keep the 13 rules frozen; fix beforehand what the mock and paper runs must show (for example a clear profit after real spreads over about 300 trades).
 - [ ] Take the stock's own move out of the 13 rules: do they beat buying or shorting it at the same times?
 - [ ] Optional: the blind test for each December 2021–24.

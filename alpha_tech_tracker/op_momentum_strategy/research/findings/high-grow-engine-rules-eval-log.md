@@ -1,0 +1,136 @@
+# High-growth engine: rules evaluation log
+
+One place to judge the 13 rules of the high-growth engine over time. **The rules have been frozen since 2026-12-28** (first mock session with this book). They were chosen in late December 2026 with
+everything before that in view, so **the baseline flatters them and only the trades from 2026-12-28 on are a test.** Add an entry at the end of every month; don't rewrite old ones.
+
+## How to update
+
+1. `python -W ignore alpha_tech_tracker/op_momentum_strategy/analysis_scripts/ten_ticker_intraday_dec_2026/recent_review.py --md --end <last session>` (a few seconds) prints the "since 2026-12-28"
+   table: paste it into a new entry. Needs the `ALPACA_*` keys; run from the repo root with the virtualenv active.
+2. The same script with `--start <first day> --end <last day>` gives one stretch in full: quarters, wins and losses, each ticker's daily move, the book by month.
+3. Add the mock engine's own result, what changed in the engine or the rules, and whether a checkpoint below was reached.
+
+**How to read it.** $ a trade at $10k, after the study's cost (15 bps, DELL 7), every signal counted, exits at 16:00. The mock exits at 15:55, has 3 slots and adds money to some trades, and its own P&L has
+no cost, so the two never match exactly. "Earlier runs no better" = the share of the rule's earlier runs of as many trades that did as badly or worse: 50% is normal, under 5% is unusual. With 13 rules,
+one of them under 5% is no surprise.
+
+## The rules
+
+| Rule | Entry | What it does | Exit |
+| --- | --- | --- | --- |
+| BE gap-down buy | 09:35 | Opens more than 0.5 ADR below the prior close: buy | close |
+| PLTR gap-down buy | 09:35 | The same | close |
+| ALAB big-day fade | 09:35 | Yesterday moved more than 0.8 ADR open to close, downtrend: trade against it | close |
+| ALAB weak-close buy | 09:35 | Yesterday closed in the bottom 20% of its range, downtrend: buy | close |
+| DELL gap + bar up | 09:35 | Gap over 0.25 ADR either way and the first bar is up: buy | 14:00 |
+| APP with QQQ | 09:45 | APP and QQQ both up since the open: buy | close |
+| DELL strong-close short | 10:00 | Yesterday closed in the top 30% of its range, DELL down since the open: short | close |
+| QBTS, RGTI, ASTS gap + trend | 10:00 | Gap over 0.16 ADR, still going its way, prior close on the same side of the 20-day average: follow it | 0.3 ADR stop or close |
+| SNDK, CRWV gap follow | 10:00 | Gap over 0.16 ADR, still going its way: follow it | 0.3 ADR stop or close |
+| MRNA QQQ catch-up | 10:30 | QQQ up and MRNA down since the open, uptrend: buy | close |
+
+ADR = average daily range of the 20 sessions before. A ticker that closed under $10 is not traded the next day. Up / downtrend = close and MA20 above / below MA50, MA50 rising / falling.
+
+## Baseline, to 2026-12-24
+
+$ a trade (trades):
+
+| Rule | 2020–24 | 2025 | Q1 2026 | Q2 2026 | Q3 2026 | Q4 2026 |
+| --- | --- | --- | --- | --- | --- | --- |
+| MRNA QQQ catch-up | +$74 (126) | −$65 (10) | +$155 (14) | −$111 (5) | −$35 (13) | +$177 (14) |
+| DELL gap + bar up | +$3 (297) | +$8 (75) | +$92 (14) | +$277 (15) | +$15 (17) | +$126 (24) |
+| DELL strong-close short | +$10 (193) | +$46 (39) | +$50 (9) | +$22 (11) | +$211 (8) | +$87 (7) |
+| BE gap-down buy | +$130 (69) | +$288 (21) | +$227 (3) | −$44 (4) | +$18 (4) | +$61 (15) |
+| PLTR gap-down buy | +$87 (49) | +$158 (22) | −$56 (1) | −$97 (4) | +$286 (4) | +$161 (5) |
+| ASTS gap + trend | +$6 (31) | +$52 (35) | +$104 (9) | +$43 (6) | +$59 (8) | +$10 (8) |
+| APP with QQQ | +$32 (301) | +$59 (81) | +$64 (16) | +$2 (15) | −$60 (22) | +$160 (16) |
+| ALAB big-day fade | +$105 (14) | +$490 (14) | +$335 (4) | +$214 (2) | −$73 (5) | +$222 (5) |
+| ALAB weak-close buy | +$30 (15) | +$191 (20) | +$263 (6) | +$1,255 (1) | +$10 (5) | +$187 (11) |
+| RGTI gap + trend | −$453 (2) | +$335 (15) | +$59 (9) | +$75 (7) | +$191 (12) | +$35 (13) |
+| SNDK gap follow | – | +$21 (53) | +$129 (24) | +$121 (24) | +$119 (22) | +$134 (21) |
+| CRWV gap follow | – | +$30 (53) | −$9 (23) | +$16 (20) | −$20 (23) | +$144 (18) |
+| QBTS gap + trend | – | +$187 (23) | +$119 (15) | +$33 (9) | +$35 (12) | +$152 (8) |
+| All | +$33 (1097) | +$88 (461) | +$99 (147) | +$75 (123) | +$41 (155) | +$125 (165) |
+
+January 2025 to 2026-12-24, the baseline each new entry is compared with:
+
+| Rule | Trades | A trade | Error | Days right | Average win | Average loss |
+| --- | --- | --- | --- | --- | --- | --- |
+| MRNA QQQ catch-up | 56 | +$53 | ±$37 | 57% | +$231 | −$184 |
+| DELL gap + bar up | 145 | +$64 | ±$23 | 59% | +$233 | −$181 |
+| DELL strong-close short | 74 | +$65 | ±$25 | 59% | +$198 | −$131 |
+| BE gap-down buy | 47 | +$160 | ±$72 | 60% | +$470 | −$296 |
+| PLTR gap-down buy | 36 | +$139 | ±$65 | 64% | +$351 | −$237 |
+| ASTS gap + trend | 66 | +$54 | ±$42 | 48% | +$354 | −$229 |
+| APP with QQQ | 150 | +$47 | ±$25 | 59% | +$231 | −$214 |
+| ALAB big-day fade | 30 | +$312 | ±$107 | 73% | +$529 | −$283 |
+| ALAB weak-close buy | 43 | +$204 | ±$76 | 70% | +$427 | −$312 |
+| RGTI gap + trend | 56 | +$158 | ±$57 | 61% | +$421 | −$249 |
+| SNDK gap follow | 144 | +$87 | ±$30 | 49% | +$382 | −$200 |
+| CRWV gap follow | 137 | +$28 | ±$31 | 44% | +$363 | −$233 |
+| QBTS gap + trend | 67 | +$120 | ±$49 | 52% | +$436 | −$226 |
+| All | 1051 | +$87 | ±$11 | 56% | +$328 | −$215 |
+
+SNDK, CRWV and QBTS start in 2025, RGTI in late 2024 (listing dates or the $10 floor); ASTS and ALAB have gaps before 2025.
+
+**The book as traded in the backtest** (3 slots):
+
+| Quarter | Flat $10k | With the mock's added money | Trades |
+| --- | --- | --- | --- |
+| Q1 2026 | +$11,472 | +$13,522 | 127 |
+| Q2 2026 | +$9,734 | +$14,870 | 107 |
+| Q3 2026 | +$5,116 | +$10,293 | 121 |
+| Q4 2026, to Dec 30 | +$14,353 | +$24,989 | 130 |
+
+### What the baseline shows
+
+- **No steady decline in 2026:** +$99, +$75, +$41, +$125 a trade. Q3 looked like decay at the time (range +4 to +79; about 1 in 5 earlier stretches since 2025 were as weak), then Q4 was the best quarter.
+  Expect another quarter like Q3; on its own it is no reason to drop a rule.
+- **Q3 was narrow:** SNDK, RGTI and DELL's short made $6,600 of its $6,427. APP, CRWV, MRNA and ALAB's fade lost, and all four made money in Q4. RGTI went the other way.
+- **All 13 rules were up in Q4,** which is partly our own selection.
+- **SNDK is the steadiest:** +$119 to +$134 a trade in every quarter of 2026.
+
+## Watch list (opened 2026-12-30)
+
+| Rule | Why |
+| --- | --- |
+| BE gap-down buy | +$288 a trade in 2025, about +$57 in 2026 (26 trades), below its 2025 average in every quarter; 40% of days right in Q4 |
+| RGTI gap + trend | +$335 in 2025 (15 trades), about +$93 in 2026; +$35 in Q4 |
+| CRWV gap follow | +$28 a trade, about one error from zero; 35 of its 38 points come from three days |
+| MRNA QQQ catch-up | Its 2026 gain is Q1 and Q4; lost in Q2 and Q3 |
+| ASTS gap + trend | +$54 ±42; negative without its best three days; failed the half-the-days check |
+
+## Checkpoints
+
+| Checkpoint | Status |
+| --- | --- |
+| CRWV: after about 30 more trades with a gap of 0.16–0.5 ADR, move the cutoff to 0.5 if they still lose (agreed 12-27) | 1 trade, −2.3% |
+| Whole book: a clear profit after costs over about 300 new trades (**proposed**, about 7 to 8 months) | 5 trades |
+| Any rule under 5% on "earlier runs no better" with 15+ new trades: look at it closely (**proposed**) | none has 15 |
+
+## Log
+
+### 2026-12-30: first three sessions (12-28 to 12-30)
+
+| Rule | Trades | Total | A trade | Baseline | Earlier runs no better |
+| --- | --- | --- | --- | --- | --- |
+| MRNA QQQ catch-up | 1 | +$48 | +$48 | +$53 | 46% |
+| DELL gap + bar up | 0 | – | – | +$64 | – |
+| DELL strong-close short | 1 | +$13 | +$13 | +$65 | 48% |
+| BE gap-down buy | 0 | – | – | +$160 | – |
+| PLTR gap-down buy | 0 | – | – | +$139 | – |
+| ASTS gap + trend | 0 | – | – | +$54 | – |
+| APP with QQQ | 1 | −$184 | −$184 | +$47 | 20% |
+| ALAB big-day fade | 0 | – | – | +$312 | – |
+| ALAB weak-close buy | 0 | – | – | +$204 | – |
+| RGTI gap + trend | 0 | – | – | +$158 | – |
+| SNDK gap follow | 1 | −$240 | −$240 | +$87 | 19% |
+| CRWV gap follow | 1 | −$233 | −$233 | +$28 | 31% |
+| QBTS gap + trend | 0 | – | – | +$120 | – |
+| All | 5 | −$596 | −$119 | +$87 | 10% |
+
+- **Mock engine:** −$443 in 5 trades without costs (DELL +$119, MRNA +$185, CRWV −$223, SNDK −$225, APP −$299, the last with the idle slot's money in it); about −$545 at 15 bps.
+- **Engine check:** it took the same five trades as the rules on Alpaca's bars, none missed or extra, 78 bars a day on all 12 feeds, no errors.
+- **15:55 against 16:00:** on 12-28 DELL and MRNA gave back about $194 in the last five minutes, so the mock did better than the table that day.
+- **Engine change:** exits now wait for the 15:55 bar (`793ebe9`, from 12-29). QBTS closed under $10 and was not traded.
+- **Verdict:** far too few trades to say anything. No rule changed.
