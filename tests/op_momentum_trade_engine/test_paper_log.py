@@ -19,10 +19,10 @@ STARTS = [(pd.Timestamp("2027-01-01 09:30") + pd.Timedelta(minutes=5 * i)).time(
 
 def bars(first, last, width=1.0):
     close = pd.Series([first + (last - first) * i / 77 for i in range(78)], index=STARTS)
-    return pd.DataFrame(dict(open=close, high=close + width, low=close - width, close=close))
+    return pd.DataFrame(dict(open=close, high=close + width, low=close - width, close=close, volume=1000))
 
 
-def history(until, count=25, level=100.0):
+def history(until, count=65, level=100.0):
     days, day = [], until
     while len(days) < count:
         day -= timedelta(days=1)
@@ -45,7 +45,7 @@ def quote(ticker, day, at):
 
 
 def rows(sessions, day=DAY):
-    return {r["rule"].split()[0] + ("*" if " after " in r["rule"] else ""): r for r in pl.day_rows(day, sessions, quote)}
+    return {r["rule"].split()[0] + ("*" if " after " in r["rule"] else " dip" if "dip" in r["rule"] else ""): r for r in pl.day_rows(day, sessions, quote)}
 
 
 def red_yesterday(own):
@@ -264,10 +264,10 @@ class LiveMarket:
 
 def test_signal_returns_the_trade_of_the_slot(sessions):
     now = pd.Timestamp("2027-01-12 09:36", tz=pl.NY)
-    assert pl.signal(now, LiveMarket(sessions)) == (None, "IEX only, preliminary"), "ANT is only watched"
+    assert pl.signal(now, LiveMarket(sessions)) == (None, None, "IEX only, preliminary"), "ANT is only watched"
     red_yesterday(sessions["SPCX"])
     sessions["FTNT"][DAY] = bars(99, 99)
-    trade, _ = pl.signal(now, LiveMarket(sessions))
+    trade, _, _ = pl.signal(now, LiveMarket(sessions))
     assert trade == dict(ticker="SPCX", text="BUY 100 SPCX at about 100.00 (09:35), sell 12:00 | SPCX red day + gap up")
 
 
@@ -302,3 +302,111 @@ def test_the_result_is_sent_after_a_log_by_hand(sent, sessions, tmp_path, monkey
         monkeypatch.setattr("sys.argv", ["paper_log", "--ledger", str(path), "--start", str(DAY), "log"] + extra)
         pl.main()
     assert len(sent) == 1
+
+
+# --- the midday dip, last user of the slot ---
+def uptrend(own):
+    """65 sessions rising 0.5 a day to 100, with a range of about 2.5; today 100 until 12:00, then down 1.5 (0.6 ADR)."""
+    past = sorted(d for d in own if d < DAY)
+    for i, d in enumerate(past):
+        own[d] = bars(100 - 0.5 * (len(past) - i), 100 - 0.5 * (len(past) - i - 1))
+    today = bars(100, 100, width=0.1)
+    today.loc[time(12, 0):, ["open", "high", "low", "close"]] -= 1.5
+    own[DAY] = today
+
+
+def test_the_dip_is_bought_at_half_past_twelve(sessions):
+    uptrend(sessions["BE"])
+    sessions["BE"][DAY].loc[time(15, 55), "close"] = 99.5
+    got = rows(sessions)
+    assert (got["BE dip"]["status"], got["BE dip"]["entry_time"], got["BE dip"]["exit_time"]) == ("TRADE", "12:30", "16:00")
+    assert got["BE dip"]["net"] == pytest.approx(1e4 * (99.5 / 98.5 - 1) - 10, abs=0.01)
+    assert [got[k]["status"] for k in ("ALAB dip", "APP dip")] == ["no signal"] * 2
+
+
+def test_no_dip_without_an_uptrend_or_far_enough_below_the_vwap(sessions):
+    sessions["BE"][DAY] = bars(100, 80)
+    assert rows(sessions)["BE dip"]["why"].startswith("no uptrend")
+    uptrend(sessions["BE"])
+    sessions["BE"][DAY].loc[time(12, 0):, ["open", "high", "low", "close"]] += 1.0  # half a point down: 0.2 ADR
+    got = rows(sessions)["BE dip"]
+    assert got["status"] == "no signal" and "needs under" in got["why"]
+
+
+def test_the_vwap_weighs_by_volume_and_ignores_later_bars(sessions):
+    uptrend(sessions["BE"])
+    facts, today = pl.facts_of(sessions["BE"], DAY), sessions["BE"][DAY]
+    assert pl.midday_dip(facts, today)[0] == time(12, 25)
+    late = today.copy()
+    late.loc[time(12, 30):, "volume"] = 10 ** 9
+    assert pl.midday_dip(facts, late) == pl.midday_dip(facts, today)
+    today.loc[time(12, 0):time(12, 25), "volume"] = 10 ** 6  # nearly all the volume traded at the low price
+    assert pl.midday_dip(facts, today)[0] is None
+
+
+def test_the_dip_waits_for_its_bar_and_needs_sixty_sessions(sessions):
+    uptrend(sessions["BE"])
+    facts = pl.facts_of(sessions["BE"], DAY)
+    assert pl.midday_dip(facts, sessions["BE"][DAY][:35]) == (None, "uptrend, no bar ending 12:30")
+    for d in sorted(sessions["BE"])[:6]:
+        del sessions["BE"][d]
+    assert rows(sessions)["BE dip"]["status"] == "NO DATA"
+
+
+def test_the_dip_gets_the_slot_only_when_it_is_free(sessions):
+    for t in ("ALAB", "APP"):
+        uptrend(sessions[t])
+    got = rows(sessions)
+    assert (got["ALAB dip"]["status"], got["APP dip"]["status"]) == ("TRADE", "lost the slot"), "one dip a day"
+    red_yesterday(sessions["SPCX"])
+    sessions["SPCX"][DAY] = bars(98, 99)
+    got = rows(sessions)
+    assert (got["SPCX"]["status"], got["ALAB dip"]["status"]) == ("TRADE", "TRADE"), "SPCX is sold at 12:00"
+    del sessions["SPCX"][DAY]
+    sessions["FTNT"][DAY] = bars(99, 101)
+    got = rows(sessions)
+    assert (got["FTNT"]["status"], got["ALAB dip"]["status"]) == ("TRADE", "lost the slot")
+
+
+@pytest.fixture
+def spcx_and_dip(sessions):
+    red_yesterday(sessions["SPCX"])
+    sessions["SPCX"][DAY] = bars(98, 99)
+    uptrend(sessions["BE"])
+    return sessions
+
+
+def test_the_totals_stay_apart(spcx_and_dip, sent, tmp_path, capsys):
+    path = tmp_path / "ledger.csv"
+    pl.log(path, DAY, pd.Timestamp(f"{DAY} 17:00", tz=pl.NY), FakeMarket(spcx_and_dip))
+    ledger = pl.read(path).set_index("rule")
+    slot, dip = ledger.net["SPCX red day + gap up"], ledger.net["BE midday dip"]
+    capsys.readouterr()
+    pl.report(path)
+    lines = {x[:36].strip(): x[36:].split() for x in capsys.readouterr().out.splitlines()}
+    assert lines["THE SLOT, without the midday dip"][:3] == ["1", "100%", f"{slot:+.0f}"]
+    assert lines["THE MIDDAY DIP, last in the slot"][:3] == ["1", "0%", f"{dip:+.0f}"]
+    pl.alert_result(tmp_path / "alerted.json", pl.read(path), DAY)
+    assert len(sent) == 2 and f"| total {slot:+.0f} in 1 trades" in sent[0] and f"| midday dip total {dip:+.0f} in 1 trades" in sent[1]
+
+
+class MiddayMarket(FakeMarket):
+    """12:31: the full market to 12:15, IEX for the whole morning at other prices."""
+
+    def sessions(self, start, end, feed="sip"):
+        shift = 0.05 if feed == "iex" else 0
+        last = time(12, 25) if feed == "iex" else time(12, 10)
+        return {t: {d: (b[b.index <= last] + shift if d == DAY else b) for d, b in own.items() if feed == "sip" or d == DAY} for t, own in self.data.items()}
+
+
+def test_the_dip_is_seen_on_time_with_the_last_bars_of_iex(spcx_and_dip, sent, tmp_path):
+    now, path = pd.Timestamp(f"{DAY} 12:31", tz=pl.NY), tmp_path / "alerted.json"
+    trade, dip, feed = pl.signal(now, MiddayMarket(spcx_and_dip))
+    assert trade["ticker"] == "SPCX" and dip["text"].startswith("BUY 101 BE at about 98.55 (12:30), sell 16:00")
+    pl.alert_signal(path, DAY, trade, "IEX")
+    for _ in range(2):
+        pl.alert_signal(path, DAY, trade, feed)
+        pl.alert_signal(path, DAY, dip, feed, key="dip")
+    assert [x.split()[2] for x in sent] == ["SPCX", "BE"]
+    pl.alert_signal(path, DAY, None, "full market", key="dip")
+    assert sent[2] == "CORRECTION, not BE: no midday dip today after all (full market)"

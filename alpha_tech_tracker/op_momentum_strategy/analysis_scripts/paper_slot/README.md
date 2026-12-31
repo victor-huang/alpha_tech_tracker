@@ -1,7 +1,7 @@
 # Paper log of the shared fourth slot
 
-`paper_log.py` logs the paper trades of the extra slot shared by SPCX, CRWD, FTNT and MPC, and the rules that are only watched (DELL's two rules, which
-belong in the book's 3 slots, ANT every session, FTNT after 10:30). Rules, backtests and the plan: sections 18 and 20–23 of
+`paper_log.py` logs the paper trades of the extra slot shared by SPCX, CRWD, FTNT, MPC and, from 12:30 ET, the midday dip in ALAB, APP or BE, and the rules that are only
+watched (DELL's two rules, which belong in the book's 3 slots, ANT every session, FTNT after 10:30). Rules, backtests and the plan: sections 18, 20–23 and 27 of
 [`intra_day_stock_pattern_discovery_dec_2026.md`](../../research/findings/intra_day_stock_pattern_discovery_dec_2026.md).
 It reads market data only and places no orders.
 
@@ -20,6 +20,17 @@ from the node's `config.json` and passes every command on, e.g. `ssh trade-node 
 
 **Alerts** (cron lines on the node, New York time): `36 9` and `52 9` run `signal --notify`, `45 16` runs `log --notify`. The first run uses IEX's early prices, the second the
 full market's. A day without a slot trade sends nothing. What was sent is in `logs/paper_slot/alerted.json`.
+
+**The midday dip** is the slot's fifth and last user:
+
+- **Rule:** ALAB, APP or BE (the first in that order) is in an uptrend and more than 0.3 ADR below the day's VWAP at 12:30 ET: buy, sell at the close. 10 bps.
+- **Only when the slot is free at 12:30:** nothing traded that day, or SPCX was sold at 12:00. Otherwise the row says "lost the slot".
+- **Its total is apart** (`THE MIDDAY DIP` in the report and in the alerts), so the February decision on the other four rules is not mixed up with it. Review it after 30 trades.
+- **It doesn't know the book's positions.** The study skips a dip in a ticker the book still holds; check the engine's log before trading both.
+- **Checked** against `midday_dip.py` from 2025-01-01 to 2026-12-30: the same 42 trades, each to the cent, and 5 more (−$612) in a ticker the book held. A 12:31 run would have decided the same
+  on 1,478 of 1,482 ticker days.
+- Sessions already in the ledger are not filled in for it: it starts with the first session logged after the update.
+- **Alert:** cron runs `signal --notify` at 12:31 ET too (`31 12`, since 2026-12-31), on full-market bars to 12:15 and IEX's for the last three. The 16:45 run logs the trade and sends its result.
 
 - Ledger: `logs/paper_slot/ledger.csv` (untracked), one row per rule and session, signals that lost the slot included.
 - `net` = bar closes less the study's cost; `quotes` = bought at the ask at the entry time, sold at the bid at the exit (a short the other way round), no other cost.

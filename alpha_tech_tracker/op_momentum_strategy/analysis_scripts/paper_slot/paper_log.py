@@ -1,18 +1,18 @@
-"""Paper log of the shared fourth slot (SPCX, CRWD, FTNT, MPC) and of the rules only watched (ANT, FTNT after 10:30, and DELL,
-which belongs in the book's three slots).
+"""Paper log of the shared fourth slot (SPCX, CRWD, FTNT, MPC, and from 12:30 the midday dip in ALAB, APP or BE, counted apart) and of the
+rules only watched (ANT, FTNT after 10:30, and DELL, which belongs in the book's three slots).
 
 It places no orders. Everything is worked out from Alpaca's SIP bars and quotes, so `log` can run any time after the close
-and fills in every session it has missed. Rules and priority: sections 18, 20-23 of
+and fills in every session it has missed. Rules and priority: sections 18, 20-23 and 27 of
 research/findings/intra_day_stock_pattern_discovery_dec_2026.md.
 
   signal            today's signals and the slot's trade, from 09:35 ET on. Until 09:51 the full-market bars are not served, so
-                    it uses IEX's own (a thin feed: prices can differ, `log` decides)
+                    it uses IEX's own (a thin feed: prices can differ, `log` decides); so do the last bars before 12:30 until 12:46
   log               add the finished sessions that are not in the ledger yet
   fill DAY NAME ENTRY EXIT    (NAME: ticker or rule) note your own fill prices for a logged trade
   report            totals for the slot and for each rule
 
-With --notify, `signal` sends the slot's trade by Telegram / SMS, and again only when a later run finds another one; `log` sends
-the result of today's.
+With --notify, `signal` sends the slot's trade by Telegram / SMS, and again only when a later run finds another one (the same for the
+midday dip); `log` sends the results of today's.
 
 P&L is on $10k a trade: `net` = bar closes less the study's cost; `quotes` = bought at the ask, sold at the bid
 (a short the other way round).
@@ -37,14 +37,16 @@ LEDGER = ROOT / "logs" / "paper_slot" / "ledger.csv"
 FIRST_DAY = date(2026, 12, 28)
 NY = "America/New_York"
 DOLLARS = 10_000
-WARM_UP_DAYS = 60  # calendar days before the first session: 20 sessions for the ADR and the MA20
+WARM_UP_DAYS = 100  # calendar days before the first session: 60 sessions for the MA50 now and 10 sessions earlier
 SIP_DELAY = timedelta(minutes=16)  # the account's data plan serves full-market data 15 minutes late
 SETTLED = timedelta(minutes=20)  # after the close, until the last bars and quotes are served
 OPEN, FULL_CLOSE = time(9, 30), time(16, 0)
+MIDDAY = time(12, 30)
 
-Rule = namedtuple("Rule", "name ticker leave cost_bps in_slot find side", defaults=(1,))  # side: 1 buys, -1 shorts
+# side: 1 buys, -1 shorts; dip: the midday dip uses the slot too, but its trades have their own total
+Rule = namedtuple("Rule", "name ticker leave cost_bps in_slot find side dip", defaults=(1, False))
 # facts of a day that are known at the open; None until there is enough history
-Facts = namedtuple("Facts", "open prev_open prev_high prev_low prev_close close_before adr ma8 ma20")
+Facts = namedtuple("Facts", "open prev_open prev_high prev_low prev_close close_before adr ma8 ma20 ma50 ma50_before")  # ma50_before: 10 sessions earlier
 COLUMNS = ["day", "rule", "ticker", "status", "why", "entry_time", "exit_time", "shares", "entry_bar", "exit_bar", "entry_quote",
            "exit_quote", "net", "quotes", "my_entry", "my_exit"]
 
@@ -111,17 +113,33 @@ def dip_below_ma20(f, bars):
     return None, text + f", no 0.3 ADR dip from 10:35 to {min(bar_end(bars.index[-1]), time(14, 30)):%H:%M}"
 
 
+def midday_dip(f, bars):
+    """Uptrend, and over 0.3 ADR under the day's VWAP at 12:30."""
+    text = f"yesterday's close {f.prev_close:.2f}, MA20 {f.ma20:.2f}, MA50 {f.ma50:.2f} (10 sessions ago {f.ma50_before:.2f})"
+    if not f.prev_close > f.ma50 or not f.ma20 > f.ma50 or not f.ma50 > f.ma50_before:
+        return None, "no uptrend: " + text
+    at = time(12, 25)
+    if at not in bars.index:
+        return None, "uptrend, no bar ending 12:30"
+    x = bars[bars.index <= at]
+    vwap = ((x.high + x.low + x.close) / 3 * x.volume).sum() / x.volume.sum()
+    far = (x.close[at] - vwap) / f.adr
+    return at if far < -0.3 else None, f"uptrend, {x.close[at]:.2f} is {far:+.2f} ADR from the VWAP {vwap:.2f} (needs under -0.30)"
+
+
 RULES = [  # the slot's rules come first, in its order of priority
     Rule("SPCX red day + gap up", "SPCX", time(12, 0), 15, True, red_day_gap_up),
     Rule("CRWD gap down + first bar up", "CRWD", FULL_CLOSE, 15, True, gap_down_first_bar_up),
     Rule("FTNT gap down", "FTNT", FULL_CLOSE, 8, True, gap_down_quarter_adr),
     Rule("MPC gap down below MA8", "MPC", time(14, 0), 7, True, gap_down_below_ma8),
+    *(Rule(f"{t} midday dip", t, FULL_CLOSE, 10, True, midday_dip, dip=True) for t in ("ALAB", "APP", "BE")),
     Rule("DELL gap + first bar up", "DELL", time(14, 0), 7, False, gap_first_bar_up),
     Rule("DELL short after strong close", "DELL", FULL_CLOSE, 7, False, strong_close_then_down, -1),
     Rule("ANT every session", "ANT", FULL_CLOSE, 15, False, every_day),
     Rule("FTNT after 10:30", "FTNT", FULL_CLOSE, 5, False, dip_below_ma20),
 ]
 SIDE = {r.name: r.side for r in RULES}
+DIPS = [r.name for r in RULES if r.dip]
 
 
 def bar_end(t):
@@ -138,12 +156,12 @@ def facts_of(sessions, day):
     mean = lambda values, n: float(np.mean(values[-n:])) if len(values) >= n else None
     last = past[-1]
     return Facts(sessions[day].open.iloc[0], last.open.iloc[0], last.high.max(), last.low.min(), closes[-1], closes[-2] if len(closes) > 1 else None,
-                 mean(ranges, 20), mean(closes, 8), mean(closes, 20))
+                 mean(ranges, 20), mean(closes, 8), mean(closes, 20), mean(closes, 50), mean(closes[:-10], 50))
 
 
 def day_rows(day, sessions, quote):
     """One row per rule for a session. sessions: {ticker: {date: bars}}; quote(ticker, day, time) -> (bid, ask)."""
-    rows, holder = [], None
+    rows, holder, until = [], None, OPEN  # until: when the holder's trade ends
     for rule in RULES:
         row = dict.fromkeys(COLUMNS)
         row.update(day=day.isoformat(), rule=rule.name, ticker=rule.ticker)
@@ -167,10 +185,10 @@ def day_rows(day, sessions, quote):
             continue
         if not rule.in_slot:
             row["status"] = "watched"
-        elif holder:
+        elif bar_end(start) < until:
             row.update(status="lost the slot", why=f"{row['why']}; {holder} has it")
         else:
-            row["status"], holder = "TRADE", rule.ticker
+            row["status"], holder, until = "TRADE", rule.ticker, rule.leave
         entry = bars.close[start]
         held = bars[[bar_end(t) <= rule.leave for t in bars.index]] if rule.leave != FULL_CLOSE else bars
         ends = held.index[-1]
@@ -212,7 +230,7 @@ class Market:
             for day, x in bars.groupby(bars.index.date):
                 if ticker == "SPCX" and day < date(2026, 6, 12):  # the symbol was an ETF before
                     continue
-                x = x[["open", "high", "low", "close"]].copy()
+                x = x[["open", "high", "low", "close", "volume"]].copy()
                 x.index = x.index.time
                 ended = [pd.Timestamp(datetime.combine(day, bar_end(t)), tz=NY) <= end for t in x.index]
                 x = x[(x.index >= OPEN) & (x.index < session_close(day)) & ended]
@@ -284,7 +302,7 @@ def show(rows):
 
 
 def signal(now, market):
-    """Prints the day's signals; returns the slot's trade (None without one) and the feed it was seen on."""
+    """Prints the day's signals; returns the slot's trade, the midday dip (None without one) and the feed they were seen on."""
     day = now.date()
     if now.time() < time(9, 35):
         sys.exit("run it from 09:35 ET on: the entry is the close of the first 5-min bar")
@@ -295,9 +313,15 @@ def signal(now, market):
             own = own.get(day)
             if own is not None:
                 sessions[ticker][day] = own
+    elif MIDDAY <= now.time() < (datetime.combine(day, MIDDAY) + SIP_DELAY).time():
+        feed = "full market, the last bars IEX"
+        for ticker, own in market.sessions(day, now, feed="iex").items():
+            if day in own:
+                full = sessions[ticker][day]
+                sessions[ticker][day] = pd.concat([full, own[day][own[day].index > full.index[-1]]])
     if not any(day in own for own in sessions.values()):
         sys.exit(f"no bars for {day}: not a session, or the feed is late")
-    holder, trade = None, None
+    holder, until, trades = None, OPEN, {}
     print(f"{day} {now:%H:%M} ET, prices: {feed}")
     for rule in RULES:
         bars = sessions[rule.ticker].get(day)
@@ -313,17 +337,18 @@ def signal(now, market):
             price = bars.close[start]
             words = ("BUY", "sell") if rule.side > 0 else ("SHORT", "cover")
             action = f"{words[0]} {int(DOLLARS // price)} {rule.ticker} at about {price:.2f} ({bar_end(start):%H:%M}), {words[1]} {rule.leave:%H:%M}"
-            if rule.in_slot and holder:
+            if rule.in_slot and bar_end(start) < until:
                 action = f"signal, but {holder} has the slot"
             elif rule.in_slot:
-                holder, trade = rule.ticker, dict(ticker=rule.ticker, text=f"{action} | {rule.name}")
+                holder, until = rule.ticker, rule.leave
+                trades[rule.dip] = dict(ticker=rule.ticker, text=f"{action} | {rule.name}")
                 action = "SLOT: " + action
             else:
                 action = "watch only: " + action
         print(f"  {rule.name:24s} {action}  ({why}; bars to {bar_end(bars.index[-1]):%H:%M})")
     if holder is None:
         print("  the slot has no trade today")
-    return trade, feed
+    return trades.get(False), trades.get(True), feed
 
 
 # --- alerts ---
@@ -334,7 +359,7 @@ def send(message):
 
 
 def alerted(path, day):
-    """What was sent for a day: ticker, the slot's trade; result, True once its result went out."""
+    """What was sent for a day: ticker, the slot's trade; dip, the midday dip; result, True once its result went out."""
     seen = json.loads(path.read_text()) if path.exists() else {}
     return seen if seen.get("day") == day.isoformat() else dict(day=day.isoformat(), ticker=None)
 
@@ -344,17 +369,17 @@ def note_alert(path, seen):
     path.write_text(json.dumps(seen))
 
 
-def alert_signal(path, day, trade, feed):
+def alert_signal(path, day, trade, feed, key="ticker"):
     """Once per trade: a run that finds the trade already sent says nothing, one that finds another or none corrects it."""
     seen = alerted(path, day)
-    before = seen["ticker"]
+    before = seen.get(key)
     ticker = trade and trade["ticker"]
     if ticker == before:
         return
-    text = trade["text"] if trade else "no trade today after all"
+    text = trade["text"] if trade else f"no {'midday dip' if key == 'dip' else 'trade'} today after all"
     if before:
         text = f"CORRECTION, not {before}: {text}"
-    note_alert(path, dict(seen, ticker=ticker))  # before sending: rather one alert lost than one a run
+    note_alert(path, dict(seen, **{key: ticker}))  # before sending: rather one alert lost than one a run
     send(f"{text} ({feed})")
 
 
@@ -365,9 +390,10 @@ def alert_result(path, ledger, day):
         return
     trades = ledger[(ledger.status == "TRADE") & ledger.net.notna()]
     for r in trades[trades.day == day.isoformat()].itertuples():
+        same = trades[trades.rule.isin(DIPS) == (r.rule in DIPS)]
         note_alert(path, dict(seen, result=True))
         send(f"{r.ticker} {r.shares:.0f} sh {r.entry_bar:.2f} -> {r.exit_bar:.2f}: {r.net:+.0f} after costs | "
-             f"total {trades.net.sum():+.0f} in {len(trades)} trades")
+             f"{'midday dip ' if r.rule in DIPS else ''}total {same.net.sum():+.0f} in {len(same)} trades")
 
 
 def fill(path, day, name, entry, leave):
@@ -390,7 +416,8 @@ def report(path):
     if not len(ledger):
         sys.exit(f"{path} is empty: run `log` first")
     print(f"{ledger.day.nunique()} sessions, {ledger.day.min()} to {ledger.day.max()}; $ on $10k a trade")
-    groups = [("THE SLOT", ledger[ledger.status == "TRADE"])]
+    dip, trade = ledger.rule.isin(DIPS), ledger.status == "TRADE"
+    groups = [("THE SLOT, without the midday dip", ledger[trade & ~dip]), ("THE MIDDAY DIP, last in the slot", ledger[trade & dip])]
     groups += [(r.name + ("" if r.in_slot else " (watched)"), ledger[(ledger.rule == r.name) & ledger.net.notna()]) for r in RULES]
     print(f"{'':36s}{'trades':>7s}{'won':>6s}{'net':>9s}{'a trade':>9s}{'at quotes':>11s}{'a trade':>9s}{'worst':>8s}")
     for name, x in groups:
@@ -404,8 +431,8 @@ def report(path):
         dollars = mine.rule.map(SIDE) * DOLLARS
         own, bars = dollars * (mine.my_exit / mine.my_entry - 1), dollars * (mine.exit_bar / mine.entry_bar - 1)
         print(f"your fills: {len(mine)} trades {own.sum():+.0f}, {(bars - own).mean() / DOLLARS * 1e4:+.1f} bps a trade behind the bar closes")
-    lost = ledger[ledger.status == "lost the slot"]
-    print(f"signals that lost the slot: {len(lost)} ({lost.net.sum():+.0f}); rows without data: {(ledger.status == 'NO DATA').sum()}; "
+    lost, late = (ledger[(ledger.status == "lost the slot") & k] for k in (~dip, dip))
+    print(f"signals that lost the slot: {len(lost)} ({lost.net.sum():+.0f}), midday dips {len(late)} ({late.net.sum():+.0f}); rows without data: {(ledger.status == 'NO DATA').sum()}; "
           f"trades without quotes: {(ledger.net.notna() & ledger.quotes.isna()).sum()}")
 
 
@@ -426,9 +453,10 @@ def main():
     now = pd.Timestamp.now(tz=NY)
     alerts = args.ledger.with_name("alerted.json")
     if args.command == "signal":
-        found = signal(now, Market())
+        trade, dip, feed = signal(now, Market())
         if args.notify:
-            alert_signal(alerts, now.date(), *found)
+            alert_signal(alerts, now.date(), trade, feed)
+            alert_signal(alerts, now.date(), dip, feed, key="dip")
     elif args.command == "log":
         added = log(args.ledger, args.start, now, Market())
         show(added)
