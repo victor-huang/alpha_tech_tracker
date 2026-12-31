@@ -576,7 +576,16 @@ class OpMomentumTradeEngine:
         )
         if not self._mock_trade_execution:
             fill_price, polled_qty = None, None
-            if order.get("order_id"):
+            if order.get("earlier_filled_qty") and order.get("avg_fill_price") is not None:
+                # filled over several orders: the broker's answer for the last one has only that order's price
+                fill_price = order["avg_fill_price"]
+                logger.info(
+                    "Entry fill confirmed %s: price=%.4f qty=%s (average of several orders)",
+                    order.get("order_id"),
+                    float(fill_price),
+                    order.get("total_filled_qty"),
+                )
+            elif order.get("order_id"):
                 fill_price, polled_qty = self._poll_entry_fill(order["order_id"])
             pos.entry_fill_price = fill_price
             # total_filled_qty from the executor accumulates partial fills across all

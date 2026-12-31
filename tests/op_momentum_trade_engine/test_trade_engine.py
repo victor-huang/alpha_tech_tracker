@@ -26,6 +26,7 @@ from alpha_tech_tracker.op_momentum_strategy.trade_engine import (
 )
 
 from conftest import _D, _make_active_position, _make_alpaca_client
+from test_order_safety import Broker, quiet
 from test_position_monitor import _make_stock_position
 
 ET = pytz.timezone("America/New_York")
@@ -3880,6 +3881,57 @@ class TestStockPartialFillFromExecutor:
 
         assert result is True
         assert captured_positions[0].shares == 35
+
+    def test_entry_split_over_two_orders_is_booked_at_the_average_price(self):
+        """2026-12-30 LUNR: 1034 shares at 9.18 and 52 at 9.189231 were booked as 1086 at 9.189231."""
+        engine = self._make_live_stock_engine()
+        broker = Broker()
+        place = broker.place_stock_order
+
+        def fill_in_two_orders(**order):
+            placed = place(**order)
+            fills = {"o1": (1034, 9.18, "new"), "o2": (52, 9.189231, "filled")}
+            filled, price, status = fills[placed["order_id"]]
+            broker.orders[placed["order_id"]].update(filled_qty=filled, filled_avg_price=price, status=status)
+            return placed
+        broker.place_stock_order = fill_in_two_orders
+        engine._client = broker
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(1086, _D("9.20"))), \
+             patch(_NOTIFY_PATH), quiet():
+            assert engine._enter_position(_make_signal_event("LUNR", signal="BEARISH"), rank=0) is True
+
+        pos = engine._monitor.add_position.call_args[0][0]
+        assert pos.shares == 1086 and len(broker.orders) == 2
+        assert float(pos.entry_fill_price) == pytest.approx((1034 * 9.18 + 52 * 9.189231) / 1086, abs=1e-6)
+
+    def test_price_of_the_earlier_order_is_kept_when_the_last_one_filled_nothing(self):
+        engine = self._make_live_stock_engine()
+        order = {"order_id": "o2", "total_filled_qty": 40, "earlier_filled_qty": 40, "avg_fill_price": _D("99.5")}
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(100, _D("100.00"))), \
+             patch(_PLACE_STOCK_ORDER_PATH, return_value=order), \
+             patch(_POLL_ENTRY_FILL_PATH, return_value=(None, 0)), \
+             patch(_NOTIFY_PATH):
+            assert engine._enter_position(_make_signal_event("NVDA"), rank=0) is True
+
+        pos = engine._monitor.add_position.call_args[0][0]
+        assert (pos.shares, pos.entry_fill_price) == (40, _D("99.5"))
+
+    @pytest.mark.parametrize("order", [
+        {"earlier_filled_qty": 0, "avg_fill_price": _D("100.10")},
+        {"earlier_filled_qty": 4, "avg_fill_price": None},
+    ])
+    def test_the_broker_is_asked_for_the_price_of_a_single_order_or_an_unknown_average(self, order):
+        engine = self._make_live_stock_engine()
+
+        with patch(_COMPUTE_STOCK_PATH, return_value=(10, _D("100.00"))), \
+             patch(_PLACE_STOCK_ORDER_PATH, return_value=dict(order, order_id="o1", total_filled_qty=10)), \
+             patch(_POLL_ENTRY_FILL_PATH, return_value=(_D("100.25"), 10)), \
+             patch(_NOTIFY_PATH):
+            assert engine._enter_position(_make_signal_event("NVDA"), rank=0) is True
+
+        assert engine._monitor.add_position.call_args[0][0].entry_fill_price == _D("100.25")
 
 
 _SAVE_SESSION_PATH = "alpha_tech_tracker.op_momentum_strategy.trade_engine._save_session"
