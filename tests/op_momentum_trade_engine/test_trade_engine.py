@@ -4117,6 +4117,7 @@ class TestFlushSessionState:
 class TestRecoverSession:
     def _make_live_engine(self):
         client = _make_alpaca_client()
+        client.get_open_positions.return_value = {}
         engine = OpMomentumTradeEngine(alpaca_client=client, mock_trade_execution=False)
         engine._returned_lock = __import__("threading").Lock()
         engine._window_returned = {}
@@ -4167,7 +4168,7 @@ class TestRecoverSession:
 
         assert result == []
 
-    def test_skips_position_when_order_status_raises(self):
+    def test_keeps_position_when_order_status_raises(self):
         engine = self._make_live_engine()
         pos = _make_checkpoint_position(is_closed=False)
         engine._client.order_status.side_effect = RuntimeError("network error")
@@ -4175,7 +4176,7 @@ class TestRecoverSession:
         with patch(_LOAD_SESSION_PATH, return_value=[pos]):
             result = engine._recover_session(date(2026, 4, 11))
 
-        assert result == []
+        assert result == [pos]
 
     def test_populates_entry_fill_price_when_none_in_checkpoint(self):
         engine = self._make_live_engine()
@@ -4227,42 +4228,36 @@ class TestRecoverSession:
         engine._monitor = Mock()
 
         with patch(_LOAD_SESSION_PATH, return_value=[pos]):
-            recovered = engine._recover_session(date(2026, 4, 11))
-        for p in recovered:
-            engine._monitor.add_position(p)
-            engine._window_state[p.window_label]["open_position_count"] += 1
+            engine._restore_session(date(2026, 4, 11))
 
         assert engine._window_state["M1"]["open_position_count"] == 1
 
-    def test_primary_ticker_added_to_window_primary_deployed(self):
+    def test_primary_capital_added_to_window_primary_deployed(self):
         engine = self._make_live_engine()
-        pos = _make_checkpoint_position(is_closed=False, trailing_arm_price=None)
+        pos = _make_checkpoint_position(is_closed=False, trailing_arm_price=None, slot_capital=_D("5000"))
         engine._client.order_status.return_value = {"status": "filled"}
         engine._monitor = Mock()
 
         with patch(_LOAD_SESSION_PATH, return_value=[pos]):
-            recovered = engine._recover_session(date(2026, 4, 11))
-        for p in recovered:
-            if p.trailing_arm_price is None:
-                engine._window_primary_deployed.setdefault(p.window_label, set()).add(p.ticker)
+            engine._restore_session(date(2026, 4, 11))
 
-        assert "NVDA" in engine._window_primary_deployed.get("M1", set())
+        assert engine._window_primary_deployed == {"M1": _D("5000")}
 
-    def test_reentry_ticker_not_added_to_primary_deployed(self):
+    def test_reentry_capital_not_added_to_primary_deployed(self):
         engine = self._make_live_engine()
         pos = _make_checkpoint_position(
             is_closed=False,
             trailing_arm_price=_D("121.00"),
+            slot_capital=_D("5000"),
             reentry_type="reversal",
         )
         engine._client.order_status.return_value = {"status": "filled"}
         engine._monitor = Mock()
 
         with patch(_LOAD_SESSION_PATH, return_value=[pos]):
-            recovered = engine._recover_session(date(2026, 4, 11))
-        for p in recovered:
-            if p.trailing_arm_price is None:
-                engine._window_primary_deployed.setdefault(p.window_label, set()).add(p.ticker)
+            engine._restore_session(date(2026, 4, 11))
+
+        assert engine._window_primary_deployed == {}
 
     def test_restores_initial_capital_from_checkpoint_metadata(self):
         engine = self._make_live_engine()

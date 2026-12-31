@@ -79,6 +79,8 @@ logger = logging.getLogger(__name__)
 
 _ENTRY_FOLLOW_SECONDS = 10  # between two looks at an entry order whose fate is open
 _ENTRY_FOLLOW_NOT_FOUND = 30  # looks without the order in the broker's list before it counts as never placed
+_RECOVERY_ATTEMPTS = 3  # requests for the broker's positions after a restart
+_RECOVERY_RETRY_SECONDS = 2
 _PREMARKET_WAIT_TIME = "09:20"  # ET — wake up this early before session open
 
 ET = pytz.timezone("America/New_York")
@@ -88,6 +90,15 @@ def _session_time(clock: str, day: date):
     """`clock` (HH:MM, set for a 16:00 close) on `day`: earlier by as much as the market closes early."""
     early_by = datetime.combine(day, REGULAR_CLOSE) - datetime.combine(day, session_close(day))
     return (datetime.strptime(clock, "%H:%M") - early_by).time()
+
+
+def _broker_symbol(pos: ActivePosition) -> str:
+    return pos.ticker if pos.trade_type == "stock" else pos.option_symbol
+
+
+def _held_qty(at_broker: Optional[dict], pos: ActivePosition) -> float:
+    entry = (at_broker or {}).get(_broker_symbol(pos))
+    return abs(entry["qty"]) if entry else 0
 
 
 class OpMomentumTradeEngine:
@@ -1179,6 +1190,10 @@ class OpMomentumTradeEngine:
             raw = (exit_ - entry) if pos.signal == "BULLISH" else (entry - exit_)
             return pos.slot_capital + _D(pos.contracts) * _D("100") * raw
 
+    def _dd_check_time(self, win: WindowConfig, day: date) -> datetime:
+        or_open = ET.localize(datetime.combine(day, datetime.strptime(win.opening_start, "%H:%M").time()))
+        return or_open + timedelta(minutes=win.opening_bars * 5 + self._doubledown_start_min)
+
     def _schedule_dd_check_for_window(self, win: WindowConfig):
         """Start a timer to fire _check_doubledown_for_window at OR close + doubledown_start_min.
 
@@ -1190,10 +1205,7 @@ class OpMomentumTradeEngine:
         if is_replay_mode():
             return
         today = _now_et().date()
-        opening_start_t = datetime.strptime(win.opening_start, "%H:%M").time()
-        or_open = ET.localize(datetime.combine(today, opening_start_t))
-        or_close = or_open + timedelta(minutes=win.opening_bars * 5)
-        dd_check_time = or_close + timedelta(minutes=self._doubledown_start_min)
+        dd_check_time = self._dd_check_time(win, today)
         eod = _session_time(EOD_EXIT_TIME, today)
         if dd_check_time >= ET.localize(datetime.combine(today, eod)):
             logger.info(
@@ -1556,13 +1568,46 @@ class OpMomentumTradeEngine:
         except Exception:
             logger.exception("Failed to flush session state")
 
-    def _recover_session(self, session_date: date) -> list:
-        """Load today's checkpoint and broker-verify each saved open position.
+    def _restore_session(self, session_date: date):
+        """Take over what an engine stopped earlier in this session left: its positions, open and closed, and the
+        slots, capital and double-downs they stand for."""
+        restored = self._recover_session(session_date)
+        slots = set()
+        for pos in restored:
+            self._monitor.add_position(pos)
+            if pos.window_label not in self._window_state or pos.trailing_arm_price is not None:
+                continue  # a re-entry uses the slot of the trade before it
+            # as in an uninterrupted session, a closed trade keeps its slot; parts of one trade share theirs
+            slots.add((pos.window_label, pos.ticker, pos.entry_order_id, pos.is_doubledown_addon))
+            if pos.slot_capital is not None and not pos.is_doubledown_addon:
+                self._window_primary_deployed[pos.window_label] = (
+                    self._window_primary_deployed.get(pos.window_label, _D("0")) + pos.slot_capital
+                )
+        for label, *_ in slots:
+            self._window_state[label]["open_position_count"] += 1
+        for win in self._windows:
+            held = [p for p in restored if p.window_label == win.label]
+            if any(p.is_doubledown_addon for p in held) or (held and _now_et() >= self._dd_check_time(win, session_date)):
+                self._dd_fired.add(win.label)
 
-        Skipped in mock/replay mode. Rebuilds _window_returned from closed
-        positions so afternoon-window budgets are correct after a restart.
-        Returns the list of verified open ActivePosition objects to re-add to
-        the monitor.
+    def _broker_positions(self) -> Optional[dict]:
+        """The broker's open positions, None when it doesn't answer."""
+        for attempt in range(1, _RECOVERY_ATTEMPTS + 1):
+            try:
+                return self._client.get_open_positions()
+            except Exception:
+                logger.warning("Recovery: could not fetch open positions (attempt %d/%d)", attempt, _RECOVERY_ATTEMPTS,
+                               exc_info=True)
+                if attempt < _RECOVERY_ATTEMPTS:
+                    time.sleep(_RECOVERY_RETRY_SECONDS)
+        return None
+
+    def _recover_session(self, session_date: date) -> list:
+        """Load today's checkpoint: the closed positions and the open ones the broker doesn't contradict.
+
+        Skipped in mock/replay mode. Rebuilds _window_returned and the day's realized P&L from the closed
+        positions. An open position is dropped only when the broker answers and neither holds it nor filled its
+        entry order; without an answer it is kept and alerted, so that its stops stay on.
         """
         if self._mock_trade_execution:
             return []
@@ -1584,38 +1629,62 @@ class OpMomentumTradeEngine:
         if not all_saved:
             return []
 
-        self._rebuild_window_returned([p for p in all_saved if p.is_closed])
+        closed = [p for p in all_saved if p.is_closed]
+        self._rebuild_window_returned(closed)
 
-        verified = []
-        for pos in [p for p in all_saved if not p.is_closed]:
-            try:
-                status = self._client.order_status(pos.entry_order_id)
-                if status.get("status") in ("filled", "partially_filled"):
-                    if pos.entry_fill_price is None:
-                        fill = status.get("filled_avg_price")
-                        if fill is not None and _D(str(fill)) > _D("0"):
-                            pos.entry_fill_price = _D(str(fill))
-                    verified.append(pos)
-                    logger.warning(
-                        "RECOVERED position %s %s (order %s)",
-                        pos.ticker,
-                        pos.option_symbol or "stock",
-                        pos.entry_order_id,
-                    )
-                else:
-                    logger.warning(
-                        "Skipping saved position %s — broker order status: %s",
-                        pos.ticker,
-                        status.get("status"),
-                    )
-            except Exception:
-                logger.exception(
-                    "Could not verify order %s for %s — skipping",
-                    pos.entry_order_id,
-                    pos.ticker,
-                )
+        at_broker = self._broker_positions()
+        still_open = [p for p in all_saved if not p.is_closed and self._recover_open_position(p, at_broker)]
+        for pos in closed:
+            self._recover_unfinished_close(pos, still_open, at_broker)
+        return still_open + closed
 
-        return verified
+    def _recover_open_position(self, pos: ActivePosition, at_broker: Optional[dict]) -> bool:
+        name = pos.option_symbol or f"{pos.ticker} stock"
+        try:
+            status = self._client.order_status(pos.entry_order_id)
+        except Exception:
+            logger.warning("Could not verify order %s for %s", pos.entry_order_id, name, exc_info=True)
+            status = {}
+        state = status.get("status")
+        answered = state not in (None, "unknown")
+        filled = state in ("filled", "partially_filled") or float(status.get("filled_qty") or 0) > 0
+        if pos.entry_fill_price is None:
+            price = status.get("filled_avg_price")
+            if price is not None and _D(str(price)) > _D("0"):
+                pos.entry_fill_price = _D(str(price))
+
+        if filled or _held_qty(at_broker, pos) > 0:
+            logger.warning("RECOVERED position %s (order %s)", name, pos.entry_order_id)
+            return True
+        if not answered or (at_broker is None and pos.entry_fill_price is not None):
+            logger.error("RECOVERED position %s without the broker's confirmation (order %s: %s)", name,
+                         pos.entry_order_id, state)
+            _notify(f"RECOVERED UNCONFIRMED {name}: the broker could not confirm it after the restart; the engine "
+                    f"keeps managing it — check the broker")
+            return True
+        logger.warning("Dropping saved position %s — broker order status: %s", name, state)
+        _notify(f"NOT RECOVERED {name}: entry order {pos.entry_order_id} is {state} and the broker holds no "
+                f"position — check the broker")
+        return False
+
+    def _recover_unfinished_close(self, pos: ActivePosition, still_open: list, at_broker: Optional[dict]):
+        """A close that had failed, or was cut off by the restart before its order was known, gets a fresh round of
+        retries; the monitor asks the broker for the shares before it sends anything."""
+        if pos.is_qty_sync_close or pos.close_order_reconciled:
+            return
+        if not pos.close_order_failed:
+            if pos.exit_order_id or pos.exit_fill_price is not None or pos.exit_fill_pending:
+                return
+            others = [p for p in still_open if _broker_symbol(p) == _broker_symbol(pos)]
+            others_qty = sum(p.shares if p.trade_type == "stock" else p.contracts for p in others)
+            if others if at_broker is None else _held_qty(at_broker, pos) <= others_qty:
+                return
+            pos.close_order_failed = True
+        pos.close_retry_count = 0
+        pos.close_alert_sent = False
+        name = pos.option_symbol or f"{pos.ticker} stock"
+        logger.warning("RECOVERED unfinished close of %s (%s)", name, pos.exit_reason)
+        _notify(f"CLOSE UNFINISHED {name}: its close had not gone through before the restart, trying again")
 
     def _get_window_budget(self, win: WindowConfig) -> Optional[_D]:
         """Return window budget based on available capital.
@@ -2848,7 +2917,7 @@ class OpMomentumTradeEngine:
         if not self._mock_trade_execution:
             self._monitor.start_reconciliation_thread()
 
-        recovered = self._recover_session(session_date)
+        self._restore_session(session_date)
         if self._initial_capital is None:
             first_nonsq = next((w for w in self._windows if not w.is_sequential), None)
             frac = _D(str(first_nonsq.capital_fraction)) if first_nonsq else _D("1")
@@ -2859,16 +2928,6 @@ class OpMomentumTradeEngine:
                 initial_capital,
                 frac,
             )
-        for pos in recovered:
-            self._monitor.add_position(pos)
-            label = pos.window_label
-            if label in self._window_state:
-                self._window_state[label]["open_position_count"] += 1
-            if pos.trailing_arm_price is None and pos.slot_capital is not None:
-                if label not in self._window_primary_deployed:
-                    self._window_primary_deployed[label] = _D("0")
-                self._window_primary_deployed[label] += pos.slot_capital
-
         self._signal_engine.start()
 
         for win in self._windows:

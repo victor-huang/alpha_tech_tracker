@@ -170,6 +170,9 @@ class PositionMonitor:
 
     def add_position(self, position: ActivePosition):
         with self._lock:
+            if position.is_qty_sync_close:  # restored from a checkpoint
+                self._qty_sync_closes.append(position)
+                return
             self._positions.append(position)
             if position.option_symbol:
                 logger.info(
@@ -188,9 +191,9 @@ class PositionMonitor:
                 )
 
     def get_all_positions(self) -> list:
-        """Return a thread-safe snapshot of all positions (open and closed)."""
+        """Return a thread-safe snapshot of all positions (open and closed), with the parts closed by hand."""
         with self._lock:
-            return list(self._positions)
+            return self._positions + self._qty_sync_closes
 
     def on_bar(self, ticker: str):
         latest = self._signal_engine.get_latest_bar(ticker)
@@ -760,9 +763,10 @@ class PositionMonitor:
                         partial_closed.is_closed = True
                         partial_closed.exit_reason = "manual_close"
                         partial_closed.exit_time = _now_et()
+                        partial_closed.is_qty_sync_close = True
+                        self._qty_sync_closes.append(copy.copy(partial_closed))
                         if self._close_callback:
                             self._close_callback(partial_closed)
-                        self._qty_sync_closes.append(copy.copy(partial_closed))
                         _notify(
                             f"PARTIAL MANUAL CLOSE {pos.ticker}:"
                             f" engine={pos.shares} broker={broker_qty} shares"
@@ -1004,9 +1008,10 @@ class PositionMonitor:
                         partial_closed.is_closed = True
                         partial_closed.exit_reason = "manual_close"
                         partial_closed.exit_time = _now_et()
+                        partial_closed.is_qty_sync_close = True
+                        self._qty_sync_closes.append(copy.copy(partial_closed))
                         if self._close_callback:
                             self._close_callback(partial_closed)
-                        self._qty_sync_closes.append(copy.copy(partial_closed))
                         _notify(
                             f"PARTIAL MANUAL CLOSE {_fmt_option(pos.option_symbol)}:"
                             f" engine={pos.contracts} broker={broker_qty}"
@@ -1409,9 +1414,10 @@ class PositionMonitor:
                     partial_closed.is_closed = True
                     partial_closed.exit_reason = "manual_close"
                     partial_closed.exit_time = _now_et()
+                    partial_closed.is_qty_sync_close = True
+                    self._qty_sync_closes.append(copy.copy(partial_closed))
                     if self._close_callback:
                         self._close_callback(partial_closed)
-                    self._qty_sync_closes.append(copy.copy(partial_closed))
                     _notify(
                         f"QTY SYNC {lookup_symbol}: recorded manual close"
                         f" of {close_qty} @ ${float(fill_price):.2f}"
