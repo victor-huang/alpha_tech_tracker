@@ -65,6 +65,8 @@ def _emit_raw(line: str):
 ET = pytz.timezone("America/New_York")
 
 EXIT_FILLED, EXIT_UNFILLED = "filled", "unfilled"
+_ORDER_CLOCK_SLACK = timedelta(seconds=5)  # the broker's clock against ours
+_POSITIONS_LAG = timedelta(minutes=10)  # a fresh entry can be missing from the broker's positions this long
 ENDED_ORDER_STATUSES = ("filled", "canceled", "cancelled", "expired", "rejected", "done_for_day")
 _QUICK_EXIT_MAX_SECONDS = 360  # positions held < 6 min trigger entry-price-first sell
 _QUICK_EXIT_STOCK_TOLERANCE_PCT = _D("0.003")  # stock must be within 0.3% of entry price
@@ -73,6 +75,31 @@ _QUICK_EXIT_STOCK_TOLERANCE_PCT = _D("0.003")  # stock must be within 0.3% of en
 def _effective_contracts(pos) -> int:
     """Return the filled contract count, falling back to remaining contracts when not yet set."""
     return pos.closed_contracts if pos.closed_contracts > 0 else pos.contracts
+
+
+def broker_symbol(pos: ActivePosition) -> str:
+    return pos.ticker if pos.trade_type == "stock" else pos.option_symbol
+
+
+def _qty(pos: ActivePosition) -> int:
+    return pos.shares if pos.trade_type == "stock" else pos.contracts
+
+
+def _is_stock_short(pos: ActivePosition) -> bool:
+    return pos.trade_type == "stock" and pos.signal == "BEARISH"
+
+
+def held_qty(at_broker: Optional[dict], pos: ActivePosition) -> int:
+    """What the broker holds of pos's symbol in pos's direction; 0 when the account is the other way round."""
+    qty = ((at_broker or {}).get(broker_symbol(pos)) or {"qty": 0})["qty"]
+    return max(0, int(-qty if _is_stock_short(pos) else qty))
+
+
+def _order_time(order: dict) -> Optional[datetime]:
+    at = order.get("submitted_at")
+    if isinstance(at, str):
+        at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    return at.replace(tzinfo=pytz.utc) if at is not None and at.tzinfo is None else at
 
 
 def _quick_exit_entry_price(
@@ -272,7 +299,7 @@ class PositionMonitor:
                     retry_failed.append(pos)
         _MAX_CLOSE_RETRIES = 3
         for pos in retry_failed:
-            if pos.close_order_reconciled:
+            if pos.close_order_reconciled or self.exit_needs_no_order(pos):
                 continue
             if pos.close_retry_count >= _MAX_CLOSE_RETRIES:
                 if not pos.close_alert_sent:
@@ -671,10 +698,95 @@ class PositionMonitor:
         if self._close_callback:
             self._close_callback(pos)
 
+    def exit_needs_no_order(self, pos: ActivePosition) -> bool:
+        """For a close whose fate a restart left open (exit_unverified): reads the broker's orders since the close
+        was decided. True when no order is to be sent now: the exit filled or is still working, the broker doesn't
+        hold the position, or it doesn't answer (asked again on the next call). False: the close can be sent."""
+        if not pos.exit_unverified:
+            return False
+        name = broker_symbol(pos)
+        try:
+            try:
+                orders = self._client.get_todays_orders(name)
+            except NotImplementedError:
+                orders = []
+            held = held_qty(self._client.get_open_positions(), pos)
+            exits = self._exit_orders(pos, orders)
+        except Exception:
+            logger.warning("Could not look up the exit of %s", name, exc_info=True)
+            if not pos.close_alert_sent:
+                pos.close_alert_sent = True
+                _notify(f"CLOSE UNCONFIRMED {name}: the broker doesn't answer what became of its close; nothing is "
+                        f"sent until it does — check the broker")
+            return True
+        pos.close_alert_sent = False
+
+        is_stock = pos.trade_type == "stock"
+        qty = _qty(pos)
+        with self._lock:
+            others = [p for p in self._positions if not p.is_closed and broker_symbol(p) == name]
+            # sold before the restart and taken off the position already
+            booked = pos.closed_contracts + sum(
+                _qty(p) for p in self._qty_sync_closes
+                if p.entry_order_id == pos.entry_order_id and p.exit_time and pos.exit_time
+                and p.exit_time >= pos.exit_time)
+        working = [o for o in exits if o["status"] not in ENDED_ORDER_STATUSES]
+        fills = [o for o in exits if o not in working and o["filled_qty"] and o["filled_avg_price"]]
+        sold = int(sum(o["filled_qty"] for o in fills)) - booked
+        price = (sum(_D(str(o["filled_qty"])) * _D(str(o["filled_avg_price"])) for o in fills)
+                 / _D(str(sum(o["filled_qty"] for o in fills)))) if fills else None
+
+        if working:
+            order = working[-1]
+            logger.warning("The exit order %s of %s is still working", order["order_id"], name)
+            if is_stock:  # followed like any exit left working
+                pos.exit_order_id, pos.exit_fill_pending = order["order_id"], True
+                pos.exit_partial_qty, pos.exit_partial_price = max(0, sold), price if sold > 0 else None
+                pos.close_order_failed = pos.exit_unverified = False
+                pos.unresolved_order_id = None
+                self._cancel_resting_exit(pos)
+            else:
+                self._client.cancel_order(order["order_id"])
+            return True
+        pos.exit_unverified, pos.unresolved_order_id = False, None
+        if fills and sold >= qty:
+            pos.exit_order_id, pos.exit_fill_price = fills[-1]["order_id"], price
+            pos.close_order_failed = False
+            if not is_stock:
+                pos.closed_contracts, pos.contracts = pos.closed_contracts + qty, 0
+            _notify(f"CLOSE CONFIRMED {name} x{qty} @ ${float(price):.2f}: it had filled before the restart")
+            if self._exit_retry_callback:
+                self._exit_retry_callback(pos)
+            return True
+        fresh = pos.entry_time is not None and _now_et() - pos.entry_time < _POSITIONS_LAG
+        if held > sum(_qty(p) for p in others) or (fresh and not held and not others):
+            return False
+        pos.close_order_reconciled = True  # the reconciliation looks for its price
+        _notify(f"CLOSE NOT SENT {name} x{qty}: the broker no longer holds it and shows no exit order — check the "
+                f"broker")
+        return True
+
+    def _exit_orders(self, pos: ActivePosition, orders: list) -> list:
+        """The orders that can be pos's exit, oldest first: its closing side, no more than its size, sent after the
+        close was decided, not known to belong to another position."""
+        side = "buy" if _is_stock_short(pos) else "sell"
+        since = (pos.exit_time or pos.entry_time) - _ORDER_CLOCK_SLACK
+        with self._lock:
+            tracked = self._positions + self._qty_sync_closes
+        of_others = {order_id for p in tracked if p.entry_order_id != pos.entry_order_id
+                     for order_id in (p.entry_order_id, p.exit_order_id) if order_id}
+        size = _qty(pos) + pos.closed_contracts + sum(
+            _qty(p) for p in self._qty_sync_closes if p.entry_order_id == pos.entry_order_id)
+        found = [o for o in orders if o["side"].lower().startswith(side) and o["order_id"] not in of_others
+                 and o["quantity"] <= size and _order_time(o) is not None and _order_time(o) >= since]
+        return sorted(found, key=_order_time)
+
     def _close_stock_position(self, pos: ActivePosition, reason: str, exit_stock_price_override=None,
                               order_options=None):
         """order_options: extra place_stock_order arguments (limit_attempts, market_fallback) for the escalated
         close; the end-of-day close stays one market order."""
+        if self.exit_needs_no_order(pos):
+            return
         logger.info(
             "EXIT %s %s reason=%s shares=%d",
             pos.ticker,
@@ -714,13 +826,14 @@ class PositionMonitor:
             try:
                 open_positions = self._client.get_open_positions()
                 broker_entry = open_positions.get(pos.ticker)
-                if broker_entry is None:
+                broker_qty = held_qty(open_positions, pos)
+                if broker_qty == 0:  # not there, or the account is the other way round: this order would add to it
                     logger.warning(
                         "PRE-CLOSE SYNC %s [stock]: not found at broker — checking entry order status",
                         pos.ticker,
                     )
-                    if pos.entry_order_id and self._entry_confirmed_filled_no_manual_close(pos):
-                        broker_entry = {"qty": float(-pos.shares if pos.signal == "BEARISH" else pos.shares)}
+                    if broker_entry is None and pos.entry_order_id and self._entry_confirmed_filled_no_manual_close(pos):
+                        broker_qty = pos.shares
                     else:
                         fill_price = self._fetch_manual_close_fill_price(pos)
                         if fill_price is not None:
@@ -737,7 +850,6 @@ class PositionMonitor:
                             f" — position already closed at broker{price_str}"
                         )
                         return
-                broker_qty = int(abs(broker_entry["qty"]))
                 if broker_qty < pos.shares:
                     manually_closed_qty = pos.shares - broker_qty
                     logger.warning(
@@ -755,8 +867,13 @@ class PositionMonitor:
                         partial_slot_capital = None
 
                     fill_price = self._fetch_manual_close_fill_price(pos)
+                    # first, so that a checkpoint written below doesn't count the shares twice
+                    whole = copy.copy(pos)
+                    if pos.slot_capital is not None:
+                        pos.slot_capital -= partial_slot_capital
+                    pos.shares = broker_qty
                     if fill_price is not None:
-                        partial_closed = copy.copy(pos)
+                        partial_closed = copy.copy(whole)
                         partial_closed.shares = manually_closed_qty
                         partial_closed.slot_capital = partial_slot_capital
                         partial_closed.exit_fill_price = fill_price
@@ -769,7 +886,7 @@ class PositionMonitor:
                             self._close_callback(partial_closed)
                         _notify(
                             f"PARTIAL MANUAL CLOSE {pos.ticker}:"
-                            f" engine={pos.shares} broker={broker_qty} shares"
+                            f" engine={whole.shares} broker={broker_qty} shares"
                             f" — recorded manual close of {manually_closed_qty}"
                             f" @ ${float(fill_price):.2f}"
                             f" — selling remaining {broker_qty} shares"
@@ -777,13 +894,10 @@ class PositionMonitor:
                     else:
                         _notify(
                             f"PARTIAL MANUAL CLOSE {pos.ticker}:"
-                            f" engine={pos.shares} broker={broker_qty} shares"
+                            f" engine={whole.shares} broker={broker_qty} shares"
                             f" — fill price unknown, P&L not recorded"
                             f" — selling remaining {broker_qty} shares"
                         )
-                    if pos.slot_capital is not None:
-                        pos.slot_capital -= partial_slot_capital
-                    pos.shares = broker_qty
             except Exception:
                 logger.warning(
                     "PRE-CLOSE SYNC: broker qty check failed for %s [stock]"
@@ -958,15 +1072,16 @@ class PositionMonitor:
             try:
                 open_positions = self._client.get_open_positions()
                 broker_entry = open_positions.get(pos.option_symbol)
-                if broker_entry is None:
+                broker_qty = held_qty(open_positions, pos)
+                if broker_qty == 0:
                     logger.warning(
                         "PRE-CLOSE SYNC %s: not found at broker — checking entry order status",
                         pos.option_symbol,
                     )
-                    if pos.entry_order_id and self._entry_confirmed_filled_no_manual_close(pos):
+                    if broker_entry is None and pos.entry_order_id and self._entry_confirmed_filled_no_manual_close(pos):
                         # Entry confirmed filled, no manual sell found — positions API lag.
                         # Proceed with close using the engine's known contract count.
-                        broker_entry = {"qty": float(pos.contracts)}
+                        broker_qty = pos.contracts
                     else:
                         fill_est = self._fetch_manual_close_fill_price(pos)
                         if fill_est is not None:
@@ -982,7 +1097,6 @@ class PositionMonitor:
                             f" — position already closed at broker, skipping order"
                         )
                         return
-                broker_qty = int(broker_entry["qty"])
                 if broker_qty < pos.contracts:
                     manually_closed_qty = pos.contracts - broker_qty
                     logger.warning(
@@ -1000,8 +1114,13 @@ class PositionMonitor:
                         partial_slot_capital = None
 
                     fill_price = self._fetch_manual_close_fill_price(pos)
+                    # first, so that a checkpoint written below doesn't count the shares twice
+                    whole = copy.copy(pos)
+                    if pos.slot_capital is not None:
+                        pos.slot_capital -= partial_slot_capital
+                    pos.contracts = broker_qty
                     if fill_price is not None:
-                        partial_closed = copy.copy(pos)
+                        partial_closed = copy.copy(whole)
                         partial_closed.contracts = manually_closed_qty
                         partial_closed.slot_capital = partial_slot_capital
                         partial_closed.exit_fill_price = fill_price
@@ -1014,7 +1133,7 @@ class PositionMonitor:
                             self._close_callback(partial_closed)
                         _notify(
                             f"PARTIAL MANUAL CLOSE {_fmt_option(pos.option_symbol)}:"
-                            f" engine={pos.contracts} broker={broker_qty}"
+                            f" engine={whole.contracts} broker={broker_qty}"
                             f" — recorded manual close of {manually_closed_qty}"
                             f" @ ${float(fill_price):.2f}"
                             f" — selling remaining {broker_qty} contracts"
@@ -1022,13 +1141,10 @@ class PositionMonitor:
                     else:
                         _notify(
                             f"PARTIAL MANUAL CLOSE {_fmt_option(pos.option_symbol)}:"
-                            f" engine={pos.contracts} broker={broker_qty}"
+                            f" engine={whole.contracts} broker={broker_qty}"
                             f" — fill price unknown, P&L not recorded"
                             f" — selling remaining {broker_qty} contracts"
                         )
-                    if pos.slot_capital is not None:
-                        pos.slot_capital -= partial_slot_capital
-                    pos.contracts = broker_qty
             except Exception:
                 logger.warning(
                     "PRE-CLOSE SYNC: broker qty check failed for %s"
@@ -1178,6 +1294,8 @@ class PositionMonitor:
                 if pos.is_closed and pos.close_order_failed:
                     stuck.append(pos)
         for pos in stuck:
+            if pos.close_order_reconciled or self.exit_needs_no_order(pos):
+                continue
             logger.warning(
                 "EOD sweep: force-closing stuck position %s %s (prior close order failed)",
                 pos.ticker, pos.signal,
@@ -1315,14 +1433,14 @@ class PositionMonitor:
             groups.setdefault(lookup_symbol, []).append(pos)
 
         for lookup_symbol, group in groups.items():
-            broker_entry = open_positions.get(lookup_symbol)
             sample_pos = group[0]
+            broker_qty = held_qty(open_positions, sample_pos)
             if sample_pos.trade_type == "stock":
                 total_engine_qty = sum(p.shares for p in group)
             else:
                 total_engine_qty = sum(p.contracts for p in group)
 
-            if broker_entry is None:
+            if broker_qty == 0:
                 # Position is fully absent at the broker.  Two possibilities:
                 #   (a) Manual close — detect and record it.
                 #   (b) API lag on a very fresh entry (positions API can take a few
@@ -1337,12 +1455,6 @@ class PositionMonitor:
                     age_seconds = (_now_et() - oldest_entry).total_seconds()
                     if age_seconds < 600:
                         continue
-                broker_qty = 0
-            else:
-                if sample_pos.trade_type == "stock":
-                    broker_qty = int(abs(broker_entry["qty"]))
-                else:
-                    broker_qty = int(broker_entry["qty"])
 
             if broker_qty >= total_engine_qty:
                 continue
@@ -1403,8 +1515,31 @@ class PositionMonitor:
                 else:
                     partial_slot_capital = None
 
+                # first, so that a checkpoint written below doesn't count the shares twice
+                whole = copy.copy(pos)
+                remaining_to_close -= close_qty
+                new_pos_qty = pos_qty - close_qty
+                with self._lock:
+                    if pos.trade_type == "stock":
+                        pos.shares = new_pos_qty
+                    else:
+                        pos.contracts = new_pos_qty
+                    if pos.slot_capital is not None:
+                        pos.slot_capital -= partial_slot_capital
+                    if new_pos_qty == 0:
+                        # Position fully consumed by QTY SYNC.  Remove it from
+                        # _positions so subsequent bar updates cannot trigger a
+                        # second exit signal on a 0-qty ghost, which would cause a
+                        # double capital return and a spurious reconcile loop.
+                        # The partial_closed copy in _qty_sync_closes carries the
+                        # correct fill price and P&L for summary rendering.
+                        try:
+                            self._positions.remove(pos)
+                        except ValueError:
+                            pass
+
                 if fill_price is not None:
-                    partial_closed = copy.copy(pos)
+                    partial_closed = copy.copy(whole)
                     if pos.trade_type == "stock":
                         partial_closed.shares = close_qty
                     else:
@@ -1432,27 +1567,6 @@ class PositionMonitor:
                         f"QTY SYNC {lookup_symbol}: updated to broker qty"
                         f" (fill price unknown — P&L not recorded)"
                     )
-
-                remaining_to_close -= close_qty
-                new_pos_qty = pos_qty - close_qty
-                with self._lock:
-                    if pos.trade_type == "stock":
-                        pos.shares = new_pos_qty
-                    else:
-                        pos.contracts = new_pos_qty
-                    if pos.slot_capital is not None:
-                        pos.slot_capital -= partial_slot_capital
-                    if new_pos_qty == 0:
-                        # Position fully consumed by QTY SYNC.  Remove it from
-                        # _positions so subsequent bar updates cannot trigger a
-                        # second exit signal on a 0-qty ghost, which would cause a
-                        # double capital return and a spurious reconcile loop.
-                        # The partial_closed copy in _qty_sync_closes carries the
-                        # correct fill price and P&L for summary rendering.
-                        try:
-                            self._positions.remove(pos)
-                        except ValueError:
-                            pass
 
     _MAX_RECONCILE_ATTEMPTS = 8
 
@@ -1489,8 +1603,7 @@ class PositionMonitor:
             return
 
         for pos in stuck:
-            lookup_symbol = pos.option_symbol if pos.trade_type != "stock" else pos.ticker
-            if lookup_symbol in open_positions:
+            if held_qty(open_positions, pos) > 0:
                 continue
 
             # Position is no longer open at the broker — manually closed.

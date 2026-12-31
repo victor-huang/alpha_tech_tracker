@@ -883,6 +883,7 @@ class WaveStrategyRunner:
         for key, retries in state.get("failed_closes", {}).items():
             if key in positions:
                 positions[key].close_order_failed, positions[key].close_retry_count = True, int(retries)
+                positions[key].exit_unverified = not self.mock
         self.positions = positions
         for pos in positions.values():
             self.position_monitor.add_position(pos)

@@ -138,6 +138,13 @@ class ExecutionClient(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} cannot look up orders by client order ID")
 
+    def get_todays_orders(self, symbol: str) -> list:
+        """
+        The day's orders for symbol, in any state, in order_status()'s format with
+        order_id, side, quantity and submitted_at. Raises when the request fails.
+        """
+        raise NotImplementedError(f"{type(self).__name__} cannot list the day's orders")
+
     @abstractmethod
     def order_status(self, order_id: str) -> dict:
         """

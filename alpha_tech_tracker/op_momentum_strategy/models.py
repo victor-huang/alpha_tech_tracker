@@ -121,6 +121,8 @@ class ActivePosition:
     exit_partial_price: Optional[Decimal] = None
     # a close order whose fate at the broker is unknown: looked up before the close is retried
     unresolved_order_id: Optional[str] = None
+    # closed before a restart, the exit's fate unknown: the broker's orders are read before one is sent
+    exit_unverified: bool = False
     use_ma_fast: bool = False
     max_favorable_move: Decimal = Decimal("0")
     timed_exit_minutes: Optional[int] = None
@@ -184,6 +186,7 @@ class ActivePosition:
             "close_alert_sent": self.close_alert_sent,
             "reconcile_pending_count": self.reconcile_pending_count,
             "unresolved_order_id": self.unresolved_order_id,
+            "exit_unverified": self.exit_unverified,
             "is_qty_sync_close": self.is_qty_sync_close,
         }
 
@@ -244,6 +247,7 @@ class ActivePosition:
             close_alert_sent=d.get("close_alert_sent", False),
             reconcile_pending_count=d.get("reconcile_pending_count", 0),
             unresolved_order_id=d.get("unresolved_order_id"),
+            exit_unverified=d.get("exit_unverified", False),
             is_qty_sync_close=d.get("is_qty_sync_close", False),
         )
 

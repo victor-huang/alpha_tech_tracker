@@ -62,6 +62,19 @@ def test_alpaca_refusal_wording(message, other):
     assert isinstance(error.value, OrderRefusedError) is other
 
 
+def test_alpaca_todays_orders_asks_for_every_state_of_the_symbol():
+    client = _alpaca()
+    order = SimpleNamespace(
+        id="7", client_order_id="abc", symbol="BE", qty="5", filled_qty="2", side=SimpleNamespace(value="sell"),
+        type=SimpleNamespace(value="limit"), status=SimpleNamespace(value="new"), limit_price="10", stop_price=None,
+        filled_avg_price="10", submitted_at=datetime.now(timezone.utc), filled_at=None, canceled_at=None, expired_at=None)
+    client._trading_client.get_orders.return_value = [order]
+    found, = client.get_todays_orders("BE")
+    request = client._trading_client.get_orders.call_args[0][0]
+    assert request.symbols == ["BE"] and request.status.value == "all" and request.after.hour in (4, 5, 0)
+    assert (found["order_id"], found["side"], found["quantity"], found["filled_qty"]) == ("7", "sell", 5, 2)
+
+
 # --- TradeStation --------------------------------------------------------
 
 
@@ -134,6 +147,17 @@ def test_tradestation_find_order_raises_when_the_lookup_failed():
         client.find_order("abc")
     with pytest.raises(LookupError):
         client.find_order("sent by another process")
+
+
+def test_tradestation_todays_orders_of_a_symbol():
+    client = _tradestation()
+    client._session.get.return_value = _response({"Orders": [
+        _ts_order("1", symbol="SNDK"), _ts_order("2", side="Sell"), _ts_order("3", symbol="BE 270115C20", Status="OPN")]})
+    assert [(o["order_id"], o["side"]) for o in client.get_todays_orders("BE")] == [("2", "Sell")]
+    assert [o["status"] for o in client.get_todays_orders("BE270115C00020000")] == ["open"]
+    client._session.get.return_value = _response({"Orders": [], "Errors": [{"Error": "x"}]})
+    with pytest.raises(APIError):
+        client.get_todays_orders("BE")
 
 
 def test_tradestation_answer_without_an_order_id_is_an_error():

@@ -59,7 +59,7 @@ from .contract_selector import MockContractSelector, ITMOptionContractSelector, 
 from .models import ActivePosition, ReentryWatcher, SignalEvent, WindowConfig, _D, _stock_bid_ask, apply_slippage
 from .option_price_monitor import OptionPriceMonitor
 from .order_executor import place_option_order_in_tranches, place_stock_order
-from .position_monitor import ENDED_ORDER_STATUSES, PositionMonitor
+from .position_monitor import ENDED_ORDER_STATUSES, PositionMonitor, broker_symbol, held_qty
 from .position_sizer import InsufficientBuyingPowerError, InsufficientSlotBudgetError, PositionSizer
 from .replay import BarReplayDriver, LiveBarsSource, _now_et, is_replay_mode, set_replay_clock, clear_replay_clock
 from .session_state import save as _save_session, load as _load_session, load_metadata as _load_session_metadata, delete as _delete_session
@@ -90,15 +90,6 @@ def _session_time(clock: str, day: date):
     """`clock` (HH:MM, set for a 16:00 close) on `day`: earlier by as much as the market closes early."""
     early_by = datetime.combine(day, REGULAR_CLOSE) - datetime.combine(day, session_close(day))
     return (datetime.strptime(clock, "%H:%M") - early_by).time()
-
-
-def _broker_symbol(pos: ActivePosition) -> str:
-    return pos.ticker if pos.trade_type == "stock" else pos.option_symbol
-
-
-def _held_qty(at_broker: Optional[dict], pos: ActivePosition) -> float:
-    entry = (at_broker or {}).get(_broker_symbol(pos))
-    return abs(entry["qty"]) if entry else 0
 
 
 class OpMomentumTradeEngine:
@@ -1200,7 +1191,7 @@ class OpMomentumTradeEngine:
         Skipped in replay mode (the replay _on_bar loop handles DD inline).
         Skipped when the computed check time falls at or after EOD.
         """
-        if not self._enable_doubledown or win.label in self._dd_fired:
+        if not self._enable_doubledown or win.label in self._dd_fired or win.label in self._dd_timers:
             return
         if is_replay_mode():
             return
@@ -1583,12 +1574,20 @@ class OpMomentumTradeEngine:
                 self._window_primary_deployed[pos.window_label] = (
                     self._window_primary_deployed.get(pos.window_label, _D("0")) + pos.slot_capital
                 )
+            if pos.slot_capital is not None and pos.is_doubledown_addon:
+                # the freed capital it was bought with, taken back when the double-down fired
+                self._window_returned[pos.window_label] = max(
+                    _D("0"), self._window_returned.get(pos.window_label, _D("0")) - pos.slot_capital)
         for label, *_ in slots:
             self._window_state[label]["open_position_count"] += 1
         for win in self._windows:
             held = [p for p in restored if p.window_label == win.label]
             if any(p.is_doubledown_addon for p in held) or (held and _now_et() >= self._dd_check_time(win, session_date)):
                 self._dd_fired.add(win.label)
+            elif held:  # its entries are done, so nothing else would schedule the check
+                self._schedule_dd_check_for_window(win)
+        for pos in restored:
+            self._monitor.exit_needs_no_order(pos)
 
     def _broker_positions(self) -> Optional[dict]:
         """The broker's open positions, None when it doesn't answer."""
@@ -1635,7 +1634,7 @@ class OpMomentumTradeEngine:
         at_broker = self._broker_positions()
         still_open = [p for p in all_saved if not p.is_closed and self._recover_open_position(p, at_broker)]
         for pos in closed:
-            self._recover_unfinished_close(pos, still_open, at_broker)
+            self._recover_unfinished_close(pos)
         return still_open + closed
 
     def _recover_open_position(self, pos: ActivePosition, at_broker: Optional[dict]) -> bool:
@@ -1653,9 +1652,19 @@ class OpMomentumTradeEngine:
             if price is not None and _D(str(price)) > _D("0"):
                 pos.entry_fill_price = _D(str(price))
 
-        if filled or _held_qty(at_broker, pos) > 0:
+        working = answered and state not in ENDED_ORDER_STATUSES and pos.trade_type == "stock"
+        if filled or held_qty(at_broker, pos) > 0:
             logger.warning("RECOVERED position %s (order %s)", name, pos.entry_order_id)
+            if working:
+                earlier = max(0, pos.shares - int(float(status.get("filled_qty") or 0)))
+                self._follow_entry_in_background(
+                    pos, {"order_id": pos.entry_order_id, "earlier_filled_qty": earlier}, tracked=True)
             return True
+        if working:
+            _notify(f"ENTRY UNCONFIRMED {name}: its order {pos.entry_order_id} was still working at the restart; it is "
+                    f"cancelled, and what it filled is taken over")
+            self._follow_entry_in_background(pos, {"order_id": pos.entry_order_id}, tracked=False)
+            return False
         if not answered or (at_broker is None and pos.entry_fill_price is not None):
             logger.error("RECOVERED position %s without the broker's confirmation (order %s: %s)", name,
                          pos.entry_order_id, state)
@@ -1667,24 +1676,20 @@ class OpMomentumTradeEngine:
                 f"position — check the broker")
         return False
 
-    def _recover_unfinished_close(self, pos: ActivePosition, still_open: list, at_broker: Optional[dict]):
+    def _recover_unfinished_close(self, pos: ActivePosition):
         """A close that had failed, or was cut off by the restart before its order was known, gets a fresh round of
-        retries; the monitor asks the broker for the shares before it sends anything."""
+        retries. The old process may have left an order for it, so the monitor looks for that one first."""
         if pos.is_qty_sync_close or pos.close_order_reconciled:
             return
-        if not pos.close_order_failed:
-            if pos.exit_order_id or pos.exit_fill_price is not None or pos.exit_fill_pending:
-                return
-            others = [p for p in still_open if _broker_symbol(p) == _broker_symbol(pos)]
-            others_qty = sum(p.shares if p.trade_type == "stock" else p.contracts for p in others)
-            if others if at_broker is None else _held_qty(at_broker, pos) <= others_qty:
-                return
-            pos.close_order_failed = True
+        if not pos.close_order_failed and (pos.exit_order_id or pos.exit_fill_price is not None
+                                           or pos.exit_fill_pending):
+            return
+        pos.close_order_failed = pos.exit_unverified = True
         pos.close_retry_count = 0
         pos.close_alert_sent = False
-        name = pos.option_symbol or f"{pos.ticker} stock"
+        name = broker_symbol(pos)
         logger.warning("RECOVERED unfinished close of %s (%s)", name, pos.exit_reason)
-        _notify(f"CLOSE UNFINISHED {name}: its close had not gone through before the restart, trying again")
+        _notify(f"CLOSE UNFINISHED {name}: its close was not confirmed before the restart, checking its orders")
 
     def _get_window_budget(self, win: WindowConfig) -> Optional[_D]:
         """Return window budget based on available capital.

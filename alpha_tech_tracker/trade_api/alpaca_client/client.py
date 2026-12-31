@@ -713,6 +713,15 @@ class AlpacaAPIClient(ExecutionClient):
             })
         return result
 
+    def get_todays_orders(self, symbol: str) -> list:
+        import pytz
+        from alpaca.trading.requests import GetOrdersRequest
+        from alpaca.trading.enums import QueryOrderStatus
+        now = datetime.now(pytz.timezone("America/New_York"))
+        request = GetOrdersRequest(symbols=[symbol], status=QueryOrderStatus.ALL, limit=500,
+                                   after=now.replace(hour=0, minute=0, second=0, microsecond=0))
+        return [self._order_dict(order) for order in self._trading_client.get_orders(request)]
+
     def cancel_order(self, order_id):
         try:
             self._trading_client.cancel_order_by_id(order_id)

@@ -470,6 +470,7 @@ class TestFailedCloses:
 
         pos = next(iter(second.positions.values()))
         assert (pos.close_order_failed, pos.close_retry_count) == (True, 0)
+        assert pos.exit_unverified  # the old process's order is looked for before one is sent
 
 
 def _pending_exit(tmp_path, mocker, settle_outcome):
