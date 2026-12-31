@@ -1,18 +1,13 @@
-"""Market calendar and session times for the wave setup strategy."""
+"""Session times for the wave setup strategy."""
 
 from datetime import datetime, time, timedelta
 
-import pandas as pd
 import pytz
-from pandas.tseries.holiday import (
-    AbstractHolidayCalendar,
-    Holiday,
-    USMartinLutherKingJr,
-    USPresidentsDay,
-    nearest_workday,
-)
 
-from alpha_tech_tracker.op_momentum_strategy.contract_selector import _NYSEHolidayCalendar
+from alpha_tech_tracker.op_momentum_strategy.market_calendar import (  # noqa: F401 (re-exported)
+    is_trading_day,
+    previous_trading_day,
+)
 
 ET = pytz.timezone("America/New_York")
 MARKET_OPEN = time(9, 30)
@@ -25,32 +20,6 @@ BAR_MINUTES = 5
 
 def _now_et():
     return datetime.now(ET)
-
-
-class _MarketHolidayCalendar(AbstractHolidayCalendar):
-    """The repo's NYSE calendar plus the holidays it lacks (MLK, Presidents' Day, Juneteenth)."""
-
-    rules = _NYSEHolidayCalendar.rules + [
-        USMartinLutherKingJr,
-        USPresidentsDay,
-        Holiday("Juneteenth", month=6, day=19, start_date="2022-01-01", observance=nearest_workday),
-    ]
-
-
-_HOLIDAYS = _MarketHolidayCalendar()
-
-
-def is_trading_day(day):
-    if day.weekday() >= 5:
-        return False
-    return pd.Timestamp(day) not in _HOLIDAYS.holidays(start=f"{day.year}-01-01", end=f"{day.year}-12-31")
-
-
-def previous_trading_day(day):
-    day -= timedelta(days=1)
-    while not is_trading_day(day):
-        day -= timedelta(days=1)
-    return day
 
 
 def session_close(day):

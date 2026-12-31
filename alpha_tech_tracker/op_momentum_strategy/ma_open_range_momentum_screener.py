@@ -19,7 +19,7 @@ from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 
 from .config import _notify, disable_notifications
-from .contract_selector import _prior_trading_day
+from .market_calendar import previous_trading_day as _prior_trading_day
 from .op_momentum_backtest import fetch_bars, fetch_daily_bars
 from .op_momentum_selector import DEFAULT_TICKERS
 from .replay import _now_et
