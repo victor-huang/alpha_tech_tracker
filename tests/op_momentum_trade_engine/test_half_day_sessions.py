@@ -3,6 +3,7 @@
 The SIP feed keeps sending 5-min bars to 15:55 on those days; they are after-hours prints.
 """
 from datetime import date, datetime, time
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -267,3 +268,22 @@ def test_day_cutoffs_move_with_the_early_close():
     assert backtest._day_cutoffs(FULL_DAY) == (time(15, 55), time(15, 48))
     assert backtest._day_cutoffs(HALF_DAY) == (time(12, 55), time(12, 48))
     assert backtest._day_cutoffs(datetime(2026, 12, 24).date()) == (time(12, 55), time(12, 48))
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_the_engines_averages_leave_out_the_bars_after_an_early_close(live):
+    from alpha_tech_tracker.op_momentum_strategy.signal_engine import LiveSignalEngine
+    index = pd.date_range("2026-12-24 09:30", "2026-12-24 16:00", freq="5min", tz="America/New_York")
+    bars = pd.DataFrame({c: 100.0 for c in ("Open", "High", "Low", "Close", "Volume")}, index=index)
+    bars.loc[bars.index.hour >= 13, "Close"] = 500.0
+    client = Mock()
+    client.warmup.return_value = client.fetch_bars.return_value = {"AMD": bars}
+    engine = LiveSignalEngine(tickers=["AMD"], opening_bars=3, on_signal=lambda e: None, market_data_client=client)
+
+    if live:
+        engine.start()
+    else:
+        engine._warmup_from_cache(date(2026, 12, 28), market_data_client=client)
+
+    history = engine._history["AMD"]
+    assert (len(history), history["MA20"].iloc[-1]) == (42, 100.0)
