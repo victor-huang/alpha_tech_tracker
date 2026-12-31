@@ -1,7 +1,7 @@
 """Rules of rule_pool.py that made money in a recent stretch AND in most half-years before it: 60+ trades, up in 70%+ of the half-years, 20+ $ a trade, 8+ trades and a gain in the stretch.
 The best different ones by period (days after END are not used to choose), the coin-flip check, whether picking this way worked at eight past dates, then the best one in detail: years, entry and exit
 neighbours, without its best days, the days it shares with the ticker's book rules, and the same rule on the other book tickers.  $ a trade at $10k, the study's cost.  Run from the repo root.
-LAST = the last session to load; a later one only adds days "after".  usage: steady_rule.py [TICKER] [START] [END] [LAST]"""
+LAST = the last session to load; a later one only adds days "after".  usage: steady_rule.py [TICKER] [START] [END] [LAST] [--bps N]   (N = this ticker's cost, the others keep the study's)"""
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date
@@ -15,11 +15,12 @@ import rule_pool  # noqa: E402
 
 OTHERS, T, HALF = "BE QBTS RGTI ASTS ALAB DELL PLTR SNDK CRWV APP MRNA CRWD".split(), pd.Timestamp, pd.DateOffset(months=6)
 FLIPS, FEWEST = 60, 60
+BPS = float(sys.argv.pop(sys.argv.index("--bps") + 1)) if "--bps" in sys.argv else None; sys.argv = [a for a in sys.argv if a != "--bps"]  # round-trip cost instead of the study's
 
 
-def search(ticker, last):
+def search(ticker, last, bps=None):
     from rule_hindsight import Search
-    rule_pool.END = last; return Search(ticker)
+    rule_pool.END = last; return Search(ticker, bps)
 
 
 def trades(S, key):
@@ -48,9 +49,9 @@ def elsewhere(key, last, ticker): x = trades(search(ticker, last), key); return 
 
 
 def main():
-    name, a, b, last = (sys.argv[1:] + ["BE", "2026-04-26", "2026-10-31", "2026-12-30"][len(sys.argv) - 1:])[:4]; last = date.fromisoformat(last); sys.argv = sys.argv[:1]; a, b = T(a), T(b); pd.set_option("display.width", 230, "display.max_columns", 40); S = search(name, last); R = steady(S, b, a); top = best(S, R, 12); label = lambda i: "/".join(map(str, S.keys[i]))
+    name, a, b, last = (sys.argv[1:] + ["BE", "2026-04-26", "2026-10-31", "2026-12-30"][len(sys.argv) - 1:])[:4]; last = date.fromisoformat(last); sys.argv = sys.argv[:1]; a, b = T(a), T(b); pd.set_option("display.width", 230, "display.max_columns", 40); S = search(name, last, BPS); R = steady(S, b, a); top = best(S, R, 12); label = lambda i: "/".join(map(str, S.keys[i]))
     print(f"=== {R[0].sum()} steady rules of {len(S.keys)}; the best different ones"); print(pd.DataFrame([dict(rule=label(i), t=round(R[3][i], 1), halves=f"{R[1][i]:.0%}", **periods(trades(S, S.keys[i]), a, b)) for i in top]).to_string(index=False))
-    rng = np.random.default_rng(5); cost = .07 if name == "DELL" else .15; gross = S.x + cost * S.on; L = [steady(S, b, a, rng.choice([-1, 1], len(S.days)).astype(np.float32)[:, None] * gross - cost * S.on) for _ in range(FLIPS)]; c = np.array([l[0].sum() for l in L]); t = np.array([l[3][l[0]].max() if l[0].any() else 0 for l in L])
+    rng = np.random.default_rng(5); cost = BPS / 100 if BPS else .07 if name == "DELL" else .15; gross = S.x + cost * S.on; L = [steady(S, b, a, rng.choice([-1, 1], len(S.days)).astype(np.float32)[:, None] * gross - cost * S.on) for _ in range(FLIPS)]; c = np.array([l[0].sum() for l in L]); t = np.array([l[3][l[0]].max() if l[0].any() else 0 for l in L])
     print(f"\ncoin flips: {np.median(c):.0f} steady rules, as many as here in {(c >= R[0].sum()).mean():.0%}; best t {np.median(t):.1f}, as good as here in {(t >= R[3][R[0]].max()).mean():.0%}")
     print("\n=== picked the same way at past dates, the six months after"); W = []
     for e in map(T, ("2022-12-31", "2023-06-30", "2023-12-31", "2024-06-30", "2024-12-31", "2025-06-30", "2025-12-31", "2026-06-30")): r = steady(S, e, e - HALF); m = np.asarray((S.days > e) & (S.days <= e + HALF)); n, x = S.on[m].sum(0), S.x[m].sum(0) * 100; k = best(S, r, 3); W.append(dict(date=e.date(), steady=r[0].sum(), steady_next=x[r[0]].sum() / max(n[r[0]].sum(), 1), all_next=x.sum() / n.sum(), top3_next=x[k].sum() / max(n[k].sum(), 1)))

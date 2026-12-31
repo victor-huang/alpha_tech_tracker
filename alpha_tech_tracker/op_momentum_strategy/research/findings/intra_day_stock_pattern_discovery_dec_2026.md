@@ -12,6 +12,7 @@ Follow-up 2026-12-19: APP's intraday moves, a direction model, the opening range
 Follow-up 2026-12-25: SPCX's daily and intraday patterns since its 2026-06-12 listing (section 17); ANT since its 2026-11-19
 listing (section 18). Follow-up 2026-12-26: VLO in 2026 (section 19); MPC in 2026 (section 20); FTNT (section 21); a fourth slot shared by SPCX, FTNT and MPC
 (section 22); DELL, and its swap with CRWD in the book (section 23).
+Follow-up 2026-12-31: MP, GS and LABU (sections 24–26); midday entries and the dip in an uptrend (section 27).
 
 Scripts: [`analysis_scripts/intraday_pattern_dec_2026/`](../../analysis_scripts/intraday_pattern_dec_2026/README.md) (wave and
 drive studies) and its `winrate_followups/` (lifecycle and win-rate studies); run them from the data folder
@@ -1867,6 +1868,124 @@ third one, and nothing after 10:00. **Decision (2026-12-26): the mock keeps its 
   signals out; `add_ticker_book.py` and `fourth_slot.py` don't check it.
 - Review after SPCX's Feb 9 2027 report, with the fourth slot. If the gap buy is not making money by then, take DELL out of the 3 slots first.
 
+## 24. MP: the gains came overnight
+
+Studied 2025-07-01 to 2026-03-31, with the days before and after as tests, at 15 bps (`new_rule.py MP 2025-07-01 2026-03-31`, `steady_rule.py`).
+
+**No rule for the book.** MP rose overnight and fell during the day: +245% overnight in the stretch (about +116% without the 60% gap of 2025-07-10), −58% open to close, down in 7 of 9
+months. The split held outside it too: before / after, nights +0.32% / +0.23% a day, days −0.13% / −0.21%. Daily range 6.7%.
+
+| Best rules of the stretch, $ a trade (trades) | Stretch | Before | After |
+| --- | --- | --- | --- |
+| Gap over 0.5 ADR, fade it 10:30–14:00 | +$140 (19) | −$4 (167) | −$67 (30) |
+| Closed in the bottom 20% yesterday, buy 09:35 to the close | +$124 (42) | −$5 (265) | −$14 (44) |
+| Downtrend, MP and QQQ the same way at 09:45, follow | +$170 (24) | +$40 (232) | −$33 (49) |
+| All rules in the top 5% of the stretch | +$91 | −$2 | −$21 |
+
+Random data gave a best rule as good in 88% of runs.
+
+**One lead, not adopted:** in an uptrend, after a close in the top 20% of yesterday's range, short 09:35–14:00. +$72 (78) before, +$127 (16) in the stretch, +$178 (3) after; all +$85 ±$29 (97 trades,
+66% right), 6 of 7 years up. But it ranked only 171st of 3,608 rules in the stretch, was picked with every period in view, and loses $24 a trade on the 12 book tickers. The simple test still open: holding
+MP overnight.
+
+## 25. GS: too small a move
+
+Studied 2026-05-01 to 2026-10-31 at 5 bps (`new_rule.py GS 2026-05-01 2026-10-31 --bps 5`).
+
+**No rule.** The price went $924 to $894: +38% overnight, −30% open to close, with every month from June to October down during the day. The daily range is only 2.6%, a third of the book tickers'.
+
+| $ a trade (trades) | 2020–24 | 2025 | Jan–Apr 2026 | Stretch | Nov–Dec 2026 |
+| --- | --- | --- | --- | --- | --- |
+| Best of the stretch: downtrend, closed in the top 30% yesterday, short 09:35–12:00 | −$17 (82) | −$25 (15) | +$1 (6) | +$45 (13) | +$64 (9) |
+
+- Nov 5 made $620; the other eight trades of Nov–Dec lost about $5 each. Luck alone does as well in 11%.
+- The steadiest rule, fading the 09:45 move in a downtrend until 14:00, made +$17 a trade (389); JPM, MS and BAC +$18, +$6 and +$4.
+- **5 bps is too low for early entries.** Quoted spreads: 17 bps at 09:35, 15 at 09:45, 12 at 10:00, 9 at 10:30, 6 at 14:00, 3 at the close. A round trip from 09:35–09:45 costs about 10–12 bps, which leaves
+  little of a $17 edge.
+
+## 26. LABU: one lead, wide spreads
+
+Studied 2026-03-01 to 2026-10-31 at 30 bps (spread 46 bps at 09:35, 15 at the close; `LAB_FILL=1 new_rule.py LABU 2026-03-01 2026-10-31 --bps 30`).
+
+**No rule.** $172 to $247: +26% open to close, +14% overnight, daily range 7.9%.
+
+| Best rules of the stretch, $ a trade (trades) | Stretch | Before | After |
+| --- | --- | --- | --- |
+| Strong close, down at 09:45, short to 12:00 | +$183 (19) | −$54 (175) | −$212 (4) |
+| Uptrend, fade yesterday's big day 09:45–12:00 | +$161 (18) | −$47 (112) | no trades |
+| Fade yesterday's big day 09:45 to the close | +$124 (42) | +$10 (244) | −$149 (5) |
+| All rules in the top 5% of the stretch | +$79 | −$21 | −$97 |
+
+Random data gave a best rule as good in 87% of runs.
+
+**The lead, found in hindsight:** buy 09:35 to the close after an open-to-close fall over 0.8 ADR: +$62 ±$50 (154 trades), but 91% of it came in 2025–26 (2020–24 +$8), the worst trade lost $1,673 and the
+deepest fall was $4,875. It made money on 10 of the 12 book tickers, about +$29 a trade: "buy weakness after a down day", as one fixed rule for many tickers, is the test worth doing (compare BE, section
+18 of the [hindsight doc](rule_selection_hindsight_dec_2026.md)).
+
+**Two data fixes.** LABU's 1-for-20 reverse split of 2023-12-04 was missing from the split list. And 75 of the stretch's 170 days were dropped because a 5-min bar had no trade; `LAB_FILL=1` carries the last
+price through such bars. It is off by default, so no other study changes.
+
+## 27. Midday entries: only the dip in an uptrend
+
+Entries every half hour from 12:00 to 14:30 ET (9:00–11:30 Pacific), about 40 signals, on LABU, MP, GS and the 12 book tickers, sold at 15:00, the close or a 0.3 ADR stop. Costs: 10 bps, LABU 20, DELL 7, MP
+6, GS 5. Scripts `midday_rules.py` (the search) and `midday_dip.py` (the dip rule).
+
+**No general midday edge.** The best rules of LABU, MP and GS in their own stretches look like luck (25–52%), and at each entry time the ten best rules of 2020–24 averaged about zero in 2025–26.
+
+**One rule stands out: buy the dip in an uptrend.** Close and MA20 above a rising MA50, and the price more than 0.3 ADR below the day's VWAP: buy, sell at the close.
+
+| Entry, ET (Pacific) | All, $ a trade | 2020–24 | 2025 | 2026 |
+| --- | --- | --- | --- | --- |
+| 12:00 (9:00) | +$20 (727) | +$4 | +$31 | +$58 |
+| **12:30 (9:30)** | **+$32 (798)** | +$11 | +$44 | +$74 |
+| 13:00 (10:00) | +$21 (780) | $0 | +$11 | +$89 |
+| 13:30 (10:30) | +$19 (806) | +$7 | +$19 | +$54 |
+| 14:00 (11:00) | +$20 (829) | +$10 | +$1 | +$72 |
+| 14:30 (11:30) | −$3 (873) | −$6 | −$13 | +$23 |
+
+- **Expect about $20 a trade,** not $32: 12:30 is the best of six similar times.
+- **It is recent:** 2020–24 made little at any time. The best 5 days are 44% of the profit; June 9, 2026 alone made $3,928 on ten tickers.
+- Buying any uptrend ticker at 12:30, dip or not, loses $5 a trade, so the dip matters.
+
+### 27.1 By ticker, 12:30
+
+| Ticker | $ a trade (trades) | Total | | Ticker | $ a trade (trades) | Total |
+| --- | --- | --- | --- | --- | --- | --- |
+| ALAB | +$153 (25) | +$3,834 | | CRWV | +$91 (13) | +$1,177 |
+| DELL | +$39 (84) | +$3,286 | | QBTS | +$50 (22) | +$1,104 |
+| BE | +$46 (71) | +$3,250 | | MP | +$16 (66) | +$1,078 |
+| RGTI | +$121 (23) | +$2,789 | | LABU | +$15 (68) | +$1,034 |
+| APP | +$41 (62) | +$2,570 | | PLTR | +$9 (53) | +$483 |
+| ASTS | +$55 (35) | +$1,923 | | MRNA | +$4 (63) | +$262 |
+| CRWD | +$19 (94) | +$1,784 | | GS | −$5 (89) | −$479 |
+| SNDK | +$46 (30) | +$1,385 | | | | |
+
+**The ranking is weak evidence.** Differences this large come up by chance in 29% of shuffles, and a ticker's rank in 2020–24 said nothing about its rank since.
+
+### 27.2 With the book and the fourth slot
+
+ALAB, APP and BE fit best: DELL dips on 43 of its 84 days while the book already holds or shorts it, and RGTI adds little. The first of ALAB, APP, BE that dips is bought, one a day, unless it is still held.
+Flat $10k a trade, 2020 to 2026-12-30:
+
+| | Total | Deepest fall | Sharpe | Dip trades (2026) | Dip profit | 5–95% range |
+| --- | --- | --- | --- | --- | --- | --- |
+| Book | +$106,391 | −$3,248 | 2.30 | | | |
+| Book + dip in an unused book slot | +$112,734 | −$3,405 | 2.40 | 106 (13) | +$6,343 | +$1,756 to +$11,257 |
+| Book + fourth slot | +$128,148 | −$3,885 | 2.46 | | | |
+| **… + dip when the fourth slot is free** | +$134,009 | −$3,935 | 2.54 | 89 (16) | +$5,861 | +$1,590 to +$10,422 |
+| … + dip in a slot of its own | +$135,950 | −$3,935 | 2.55 | 124 (24) | +$7,802 | +$3,050 to +$12,558 |
+
+- **It fits the fourth slot because it comes later.** The other four enter at 09:35, so it can't take their place. The slot is free at 12:30 on 67% of days, also after SPCX's 12:00 exit.
+- **It trades seldom and in bursts:** 7, 5, 11, 10, 14, 26 and 16 trades a year from 2020 to 2026. Of the $5,861, $4,611 came in 2025–26.
+- **The three tickers were picked on these same trades,** so the +$66 a trade is flattering.
+- **Steadiness check for new rules: passes, narrowly.** Without its best tenth of trades +$14 a trade (+$47 since 2025), 10 of 12 half-years in profit. On all 15 tickers it fails: −$14.
+
+### 27.3 Decision (2026-12-31): paper, fifth and last user of the fourth slot
+
+- The slot's order is SPCX, CRWD, FTNT, MPC, then the dip (ALAB, APP, BE) at 12:30 if the slot is free.
+- **Its results are counted apart,** so the February decision on the first four rules (section 22) is not mixed up with a new rule.
+- Review after 30 trades. In the fourth slot that is about two years at 2026's pace, so don't expect an early answer.
+
 ## Caveats
 
 - Fills at exact 5-min closes. Market orders at 09:35 and stops on SNDK / CRWV / MRNA will slip; the 20 bps rows are the
@@ -1909,3 +2028,5 @@ third one, and nothing after 10:00. **Decision (2026-12-26): the mock keeps its 
 - [ ] Compare adding at 10:30 too with the mock's method on its three-trade days, before any change (section 23.5).
 - [ ] Rerun VLO at 5–10 bps, including the gap down buy to 14:00 (section 20.5).
 - [ ] If `ticker_lifecycle.py` stays in use as a dashboard: match the engine's selection (bottom 8 on SHORT days, ~17-session window).
+- [ ] Paper-trade the midday dip (ALAB, APP, BE at 12:30 ET) as the last user of the fourth slot, totals apart; review after 30 trades (section 27).
+- [ ] Optional: hold MP and GS overnight only (sections 24–25); "buy weakness after a down day" as one rule on many tickers (section 26).

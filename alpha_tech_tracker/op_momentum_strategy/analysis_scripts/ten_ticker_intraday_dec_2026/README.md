@@ -125,8 +125,10 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `setup_families.py` | Eleven classic setups with fixed definitions, buy and short, with or against QQQ (section 13). |
 | `rule_groups.py`, `group_agreement.py` | The rule pool grouped by idea and likeness; trading when the groups agree (section 14). |
 | `own_rule_and_stage.py` | APP's red-day bounce on the other tickers; each ticker's own rules by stage; what tells a rule's next year (section 15). |
-| `new_rule.py [TICKER] [START] [END]`, `gap_follow_size.py` | A ticker's best rules of a stretch against the days before and after; gap follow by gap size on 30 tickers (sections 16, CRWV, and 17, BE). |
-| `steady_rule.py [TICKER] [START] [END] [LAST]` | Rules good in a stretch and in most half-years before it, whether that way of picking works, and the best one in detail (section 17: BE's downtrend short, on paper). |
+| `new_rule.py [TICKER] [START] [END] [--bps N]`, `gap_follow_size.py` | A ticker's best rules of a stretch against the days before and after; gap follow by gap size on 30 tickers (sections 16, CRWV, and 17, BE; MP, GS and LABU: sections 24–26 of the discovery doc). `LAB_FILL=1` keeps the days of thinly traded tickers with a 5-min bar without a trade. |
+| `steady_rule.py [TICKER] [START] [END] [LAST] [--bps N]` | Rules good in a stretch and in most half-years before it, whether that way of picking works, and the best one in detail (section 17: BE's downtrend short, on paper). |
+| `midday_rules.py` | Rules that enter every half hour from 12:00 to 14:30 ET, for LABU, MP and GS and for all 15 tickers (section 27 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
+| `midday_dip.py` | The one that held up, the dip under VWAP in an uptrend: by entry time and ticker, the steadiness check, next to the book and in the fourth slot (section 27). |
 | `gap_down_prior_day.py [LAST]` | The gap-down buy after a down day against after an up day, on BE and the 11 other book tickers, and its last trades with their tag (section 18). |
 | `rule_health.py [--plant 60]` | Can a rule's health or a cycle be seen with the data of the time: 19 metrics, states, how long a dead rule goes unnoticed (section 19). |
 | `rule_health_book.py [--end D]` | The same for the engine's current 14 rules: states, pausing a rule, cycles, alarms, today (section 19), and the steadiness table of the monthly log (section 20). |

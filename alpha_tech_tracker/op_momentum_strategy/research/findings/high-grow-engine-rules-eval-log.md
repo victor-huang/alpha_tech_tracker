@@ -139,6 +139,7 @@ At each monthly update run `rule_health_book.py --end <last session>`, compare i
 | CRWV: after about 30 more trades with a gap of 0.16–0.5 ADR, move the cutoff to 0.5 if they still lose (agreed 12-27) | 1 trade, −2.3% |
 | BE's downtrend short (in the mock from 12-31): review after 15 new trades, about a year (**proposed**); expect about +$79 a trade | 0 trades since 12-28 |
 | PLTR's gap-down buy (BE's has the condition since 12-31): add "only after a down day" if BE's and PLTR's up-day trades are still behind after about 15 new trades of the two together (**proposed**, about 5 months) | 0 trades since 12-28 |
+| Midday dip buy (paper only, last in the fourth slot, not in the engine): review after 30 trades; expect about +$20 a trade | not started |
 | Whole book: a clear profit after costs over about 300 new trades (**proposed**, about 7 to 8 months) | 5 trades |
 | Any rule under 5% on "earlier runs no better" with 15+ new trades: look at it closely (**proposed**) | none has 15 |
 
@@ -161,6 +162,12 @@ gap-down buy by the day before. Details: [rule_selection_hindsight_dec_2026.md](
 | The 11 tickers without BE | +$78 (427) | −$20 (391) |
 
 At each monthly update run `gap_down_prior_day.py <last session>`: it lists the last BE and PLTR trades with their tag.
+
+### Midday dip buy (added 2026-12-31, paper only)
+
+ALAB, APP or BE (the first in that order) is in an uptrend and more than 0.3 ADR below the day's VWAP at 12:30 ET, and the shared fourth slot is free. **Buy at 12:30, sell at the close.** 89 trades since 2020,
++$66 a trade, +$14 without the best tenth, 10 of 12 half-years in profit. The tickers were picked on the same trades and the profit is mostly from 2025–26. Details:
+[intra_day_stock_pattern_discovery_dec_2026.md](intra_day_stock_pattern_discovery_dec_2026.md), section 27. The paper log's `report` counts it apart from the slot's other four rules.
 
 ## Log
 

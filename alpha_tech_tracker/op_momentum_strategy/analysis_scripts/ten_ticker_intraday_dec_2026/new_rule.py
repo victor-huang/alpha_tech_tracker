@@ -1,11 +1,12 @@
 """A new rule for one ticker from a recent stretch of days: its intraday profile, the best different rules of rule_pool.py on that stretch (12+ trades), what they made on the days before it
 (not used to choose), the coin-flip check, the rules that made money in every quarter of the stretch, and setup_families.py's eleven setups.  $10k a trade in %, the study's cost for the ticker.
-Run from the repo root.  With END the days after it are a second test ("later").  usage: new_rule.py [TICKER] [START] [END]"""
+Run from the repo root.  With END the days after it are a second test ("later").  usage: new_rule.py [TICKER] [START] [END] [--bps N]"""
 import sys
 from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+BPS = float(sys.argv.pop(sys.argv.index("--bps") + 1)) if "--bps" in sys.argv else None; sys.argv = [a for a in sys.argv if a != "--bps"]  # round-trip cost instead of the study's
 TICKER, START, END = (sys.argv[1:] + ["CRWV", "2026-07-01", "2026-12-31"][len(sys.argv) - 1:])[:3]
 sys.argv = sys.argv[:1]
 import numpy as np  # noqa: E402
@@ -24,7 +25,7 @@ def line(z):
 
 
 def main():
-    pd.set_option("display.width", 330, "display.max_columns", 40, "display.max_colwidth", 60); rule_pool.END = date(2026, 12, 30); S = Search(TICKER); new = np.asarray((S.days >= START) & (S.days <= END)); late = np.asarray(S.days > END); q = pd.PeriodIndex(S.days, freq="Q"); g = sys.modules["ticker_switch_lab"].load(TICKER, full_only=False)
+    pd.set_option("display.width", 330, "display.max_columns", 40, "display.max_colwidth", 60); rule_pool.END = date(2026, 12, 30); S = Search(TICKER, BPS); new = np.asarray((S.days >= START) & (S.days <= END)); late = np.asarray(S.days > END); q = pd.PeriodIndex(S.days, freq="Q"); g = sys.modules["ticker_switch_lab"].load(TICKER, full_only=False)
     C = np.array([np.r_[g[d].Open.iloc[0], g[d].Close.values[[0, 5, 11, 29, 53, 77]]] for d in S.days]); seg = (C[:, 1:] / C[:, :-1] - 1) * 100; o = (C[:, -1] / C[:, 0] - 1) * 100; prior = pd.Series({d: x.Close.iloc[-1] for d, x in g.items()}).sort_index().shift(1).reindex(S.days).values; night = (C[:, 0] / prior - 1) * 100
     P = pd.DataFrame(seg, columns=["09:30-35", "-10:00", "-10:30", "-12:00", "-14:00", "-16:00"]); P["open-close"], P["night"], P["size"], P["up"] = o, night, np.abs(o), (o > 0) * 100.; P["per"] = np.where(new, "stretch", np.where(late, "later", "before")); print("=== average % by part of the day"); print(P.groupby("per").mean().round(2).to_string()); print("sums by month, open to close:", {str(k): round(v, 1) for k, v in pd.Series(o).groupby(pd.PeriodIndex(S.days, freq="M")).sum().items()}); print("last price", round(C[-1, -1], 2))
     base = S.at[("long", 0, "09:35", "close", "long", "all")]; cost = o * 0 + 0; first5 = (C[:, -1] / C[:, 1] - 1) * 100; cost = float(np.nanmedian(first5 - S.x[:, base])); print("cost %", round(cost, 3))
