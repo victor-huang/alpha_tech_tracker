@@ -11,10 +11,14 @@ research/findings/intra_day_stock_pattern_discovery_dec_2026.md.
   fill DAY NAME ENTRY EXIT    (NAME: ticker or rule) note your own fill prices for a logged trade
   report            totals for the slot and for each rule
 
+With --notify, `signal` sends the slot's trade by Telegram / SMS, and again only when a later run finds another one; `log` sends
+the result of today's.
+
 P&L is on $10k a trade: `net` = bar closes less the study's cost; `quotes` = bought at the ask, sold at the bid
 (a short the other way round).
-usage: paper_log.py [--ledger CSV] [--start 2026-12-28] {signal,log,fill,report}"""
+usage: paper_log.py [--ledger CSV] [--start 2026-12-28] {signal,log} [--notify] | {fill,report}"""
 import argparse
+import json
 import os
 import sys
 from collections import namedtuple
@@ -280,6 +284,7 @@ def show(rows):
 
 
 def signal(now, market):
+    """Prints the day's signals; returns the slot's trade (None without one) and the feed it was seen on."""
     day = now.date()
     if now.time() < time(9, 35):
         sys.exit("run it from 09:35 ET on: the entry is the close of the first 5-min bar")
@@ -292,7 +297,7 @@ def signal(now, market):
                 sessions[ticker][day] = own
     if not any(day in own for own in sessions.values()):
         sys.exit(f"no bars for {day}: not a session, or the feed is late")
-    holder = None
+    holder, trade = None, None
     print(f"{day} {now:%H:%M} ET, prices: {feed}")
     for rule in RULES:
         bars = sessions[rule.ticker].get(day)
@@ -307,16 +312,47 @@ def signal(now, market):
         if start is not None:
             price = bars.close[start]
             words = ("BUY", "sell") if rule.side > 0 else ("SHORT", "cover")
-            action = f"{words[0]} {int(DOLLARS // price)} at about {price:.2f}, {words[1]} {rule.leave:%H:%M}"
+            action = f"{words[0]} {int(DOLLARS // price)} {rule.ticker} at about {price:.2f} ({bar_end(start):%H:%M}), {words[1]} {rule.leave:%H:%M}"
             if rule.in_slot and holder:
                 action = f"signal, but {holder} has the slot"
             elif rule.in_slot:
-                holder, action = rule.ticker, "SLOT: " + action
+                holder, trade = rule.ticker, dict(ticker=rule.ticker, text=f"{action} | {rule.name}")
+                action = "SLOT: " + action
             else:
                 action = "watch only: " + action
         print(f"  {rule.name:24s} {action}  ({why}; bars to {bar_end(bars.index[-1]):%H:%M})")
     if holder is None:
         print("  the slot has no trade today")
+    return trade, feed
+
+
+# --- alerts ---
+def send(message):
+    from alpha_tech_tracker.op_momentum_strategy.config import _load_config, _notify
+    _load_config()
+    _notify(f"[fourth slot, paper] {message}")
+
+
+def alert_signal(path, day, trade, feed):
+    """Once per trade: a run that finds the trade already sent says nothing, one that finds another or none corrects it."""
+    seen = json.loads(path.read_text()) if path.exists() else {}
+    before = seen.get("ticker") if seen.get("day") == day.isoformat() else None
+    ticker = trade and trade["ticker"]
+    if ticker == before:
+        return
+    text = trade["text"] if trade else "no trade today after all"
+    if before:
+        text = f"CORRECTION, not {before}: {text}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dict(day=day.isoformat(), ticker=ticker)))  # before sending: rather one alert lost than one a run
+    send(f"{text} ({feed})")
+
+
+def alert_result(ledger, day):
+    trades = ledger[(ledger.status == "TRADE") & ledger.net.notna()]
+    for r in trades[trades.day == day.isoformat()].itertuples():
+        send(f"{r.ticker} {r.shares:.0f} sh {r.entry_bar:.2f} -> {r.exit_bar:.2f}: {r.net:+.0f} after costs | "
+             f"total {trades.net.sum():+.0f} in {len(trades)} trades")
 
 
 def fill(path, day, name, entry, leave):
@@ -363,8 +399,9 @@ def main():
     parser.add_argument("--ledger", type=Path, default=LEDGER)
     parser.add_argument("--start", type=date.fromisoformat, default=FIRST_DAY, help="first session of the log")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("signal", "log", "report"):
-        commands.add_parser(name)
+    for name in ("signal", "log"):
+        commands.add_parser(name).add_argument("--notify", action="store_true")
+    commands.add_parser("report")
     noted = commands.add_parser("fill")
     noted.add_argument("day")
     noted.add_argument("name", help="ticker, or the rule's name when a ticker has two trades that day")
@@ -373,9 +410,14 @@ def main():
     args = parser.parse_args()
     now = pd.Timestamp.now(tz=NY)
     if args.command == "signal":
-        signal(now, Market())
+        found = signal(now, Market())
+        if args.notify:
+            alert_signal(args.ledger.with_name("alerted.json"), now.date(), *found)
     elif args.command == "log":
-        show(log(args.ledger, args.start, now, Market()))
+        added = log(args.ledger, args.start, now, Market())
+        show(added)
+        if args.notify and now.date().isoformat() in set(added.day):
+            alert_result(read(args.ledger), now.date())
     elif args.command == "fill":
         fill(args.ledger, args.day, args.name, args.entry, args.exit)
     else:

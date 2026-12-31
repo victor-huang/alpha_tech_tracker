@@ -220,3 +220,61 @@ def test_a_day_without_data_is_tried_again(sessions, tmp_path):
     pl.log(path, DAY, now, FakeMarket(sessions))
     ledger = pl.read(path)
     assert (ledger.status == "NO DATA").sum() == 0 and len(ledger) == len(pl.RULES)
+
+
+# --- alerts ---
+@pytest.fixture
+def sent(monkeypatch):
+    out = []
+    monkeypatch.setattr(pl, "send", out.append)
+    return out
+
+
+FTNT, SPCX = dict(ticker="FTNT", text="BUY 50 FTNT"), dict(ticker="SPCX", text="BUY 64 SPCX")
+
+
+def test_a_trade_is_alerted_once_a_day(sent, tmp_path):
+    path = tmp_path / "new" / "alerted.json"
+    for day in (DAY, DAY, DAY + timedelta(days=1)):
+        pl.alert_signal(path, day, FTNT, "IEX")
+    assert sent == ["BUY 50 FTNT (IEX)"] * 2
+
+
+@pytest.mark.parametrize("early,late,expected", [
+    (None, None, []), (None, FTNT, ["BUY 50 FTNT (full)"]),
+    (FTNT, SPCX, ["BUY 50 FTNT (IEX)", "CORRECTION, not FTNT: BUY 64 SPCX (full)"]),
+    (FTNT, None, ["BUY 50 FTNT (IEX)", "CORRECTION, not FTNT: no trade today after all (full)"])])
+def test_the_full_market_corrects_the_early_alert(sent, tmp_path, early, late, expected):
+    path = tmp_path / "alerted.json"
+    pl.alert_signal(path, DAY, early, "IEX")
+    for _ in range(2):
+        pl.alert_signal(path, DAY, late, "full")
+    assert sent == expected
+
+
+class LiveMarket:
+    """The full market until yesterday, IEX today."""
+
+    def __init__(self, sessions):
+        self.all = sessions
+
+    def sessions(self, start, end, feed="sip"):
+        return {t: {d: b.iloc[:1] if d == DAY else b for d, b in own.items() if (d == DAY) == (feed == "iex")} for t, own in self.all.items()}
+
+
+def test_signal_returns_the_trade_of_the_slot(sessions):
+    now = pd.Timestamp("2027-01-12 09:36", tz=pl.NY)
+    assert pl.signal(now, LiveMarket(sessions)) == (None, "IEX only, preliminary"), "ANT is only watched"
+    red_yesterday(sessions["SPCX"])
+    sessions["FTNT"][DAY] = bars(99, 99)
+    trade, _ = pl.signal(now, LiveMarket(sessions))
+    assert trade == dict(ticker="SPCX", text="BUY 100 SPCX at about 100.00 (09:35), sell 12:00 | SPCX red day + gap up")
+
+
+def test_the_result_is_sent_for_todays_slot_trade_only(sent, sessions):
+    sessions["FTNT"][DAY] = bars(99, 100)
+    ledger = pd.DataFrame(pl.day_rows(DAY, sessions, quote), columns=pl.COLUMNS)
+    pl.alert_result(ledger, DAY + timedelta(days=1))
+    assert not sent
+    pl.alert_result(ledger, DAY)
+    assert sent == ["FTNT 101 sh 99.00 -> 100.00: +93 after costs | total +93 in 1 trades"]

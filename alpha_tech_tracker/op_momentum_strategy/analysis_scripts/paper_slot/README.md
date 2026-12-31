@@ -12,10 +12,14 @@ From the repo root, with the virtualenv and the `ALPACA_*` keys set:
 | After the close (16:20 ET or any later day) | `python alpha_tech_tracker/op_momentum_strategy/analysis_scripts/paper_slot/paper_log.py log` | Adds every finished session since 2026-12-28 that is missing |
 | Any time | `… paper_log.py report` | Totals for the slot and each rule |
 | Optional, from 09:35 ET | `… paper_log.py signal` | Today's slot trade |
+| Alerts | `… signal --notify`, `… log --notify` | Telegram / SMS: the slot's trade once, a correction when a later run finds another, and its result |
 | Optional | `… paper_log.py fill 2026-12-28 FTNT 201.50 203.10` | Notes your own fills, compared in the report |
 
 **Scheduled on the trading node** since 2026-12-28: cron runs `~/paper_slot.sh log` at 16:45 ET on weekdays (output in `~/paper_slot_cron.log`). The wrapper takes the data keys
 from the node's `config.json` and passes every command on, e.g. `ssh trade-node '~/paper_slot.sh report'`. The node's ledger is the one to use: note `fill`s there too.
+
+**Alerts** (cron lines on the node, New York time): `36 9` and `52 9` run `signal --notify`, `45 16` runs `log --notify`. The first run uses IEX's early prices, the second the
+full market's. A day without a slot trade sends nothing. What was sent is in `logs/paper_slot/alerted.json`.
 
 - Ledger: `logs/paper_slot/ledger.csv` (untracked), one row per rule and session, signals that lost the slot included.
 - `net` = bar closes less the study's cost; `quotes` = bought at the ask at the entry time, sold at the bid at the exit (a short the other way round), no other cost.
