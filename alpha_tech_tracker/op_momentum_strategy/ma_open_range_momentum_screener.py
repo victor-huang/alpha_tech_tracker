@@ -1678,7 +1678,8 @@ def _winrate_exit_with_fallback(
       bear_hard_stop  = or_low    (arms when close < or_low)
       bear_fallback   = or_low + 0.20 × or_range   (fires when not armed and close >= fallback)
 
-    Scans bars from entry_bar_idx+1 onwards. Returns the exit price (override or last close).
+    Scans bars from entry_bar_idx+1 onwards. Every exit is decided on a bar's close and filled there, as in
+    the live engine and its replay, not at the stop price.
 
     hold_minutes: if set (e.g. 15 for CAUTION/+15m regime-hold), the position exits at the
     first bar at or after entry_time + hold_minutes, matching the live engine's timed_exit.
@@ -1710,34 +1711,18 @@ def _winrate_exit_with_fallback(
     for i in range(len(bars_after)):
         bar = bars_after.iloc[i]
         close = float(bar["Close"])
-        bar_open = float(bar["Open"])
-        bar_high = float(bar["High"])
-        bar_low = float(bar["Low"])
         bar_time = bars_after.index[i].time()
 
         if signal == "BULLISH":
             if not hard_stop_armed and close > hard_stop:
                 hard_stop_armed = True
-            if hard_stop_armed and close <= hard_stop:
-                # Hard stop: price broke above OR_high then came back to it.
-                # Override: exit at hard_stop if bar reached it, else bar_open.
-                return hard_stop if bar_high >= hard_stop else bar_open
-            elif not hard_stop_armed and close <= fallback_price:
-                # Fallback: price dropped adversely to/below fallback level.
-                # Override: exit at fallback if bar's high reached fallback (gapped through),
-                # else exit at close (bar opened and stayed below fallback, no better fill).
-                return fallback_price if bar_high >= fallback_price else close
+            stopped = close <= (hard_stop if hard_stop_armed else fallback_price)
         else:  # BEARISH
             if not hard_stop_armed and close < hard_stop:
                 hard_stop_armed = True
-            if hard_stop_armed and close >= hard_stop:
-                # Hard stop: price broke below OR_low then bounced back to it.
-                return hard_stop if bar_low <= hard_stop else bar_open
-            elif not hard_stop_armed and close >= fallback_price:
-                # Fallback: price bounced adversely to/above fallback level.
-                # Override: exit at fallback if bar's low reached it (gapped through),
-                # else exit at bar_open (bar opened above fallback, fill at open).
-                return fallback_price if bar_low <= fallback_price else bar_open
+            stopped = close >= (hard_stop if hard_stop_armed else fallback_price)
+        if stopped:
+            return close
 
         # Timed exit: checked after stops so hard_stop/fallback take precedence on the same bar
         # (mirrors position_monitor._evaluate_stop order: stops → timed_exit).

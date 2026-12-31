@@ -913,7 +913,7 @@ def compute_signals_with_backtest(
                     and rev_bar_close < rev_bar_ma50
                 )
                 rev_ma20_exit_price = (
-                    reversal_hard_stop if rev_hard_stop_hit else rev_bar_close
+                    reversal_hard_stop if rev_hard_stop_hit and not exit_at_bar_close else rev_bar_close
                 )
                 rev_ma20_exit_reason = (
                     "hard_stop" if rev_hard_stop_hit else _rev_eff_reason
@@ -1005,7 +1005,9 @@ def compute_signals_with_backtest(
                     and _br_eff_trail < midpoint
                     and br_bar_close > _br_eff_trail
                 )
-                br_exit_price_candidate = br_hard_stop if br_hard_stop_hit else br_bar_close
+                br_exit_price_candidate = (
+                    br_hard_stop if br_hard_stop_hit and not exit_at_bar_close else br_bar_close
+                )
                 br_exit_reason_candidate = "hard_stop" if br_hard_stop_hit else _br_eff_reason
                 br_stop_hit = br_hard_stop_hit or br_ma20_trailing
 
@@ -1156,7 +1158,9 @@ def compute_signals_with_backtest(
                         and _bru_eff_trail > bru_hard_stop
                         and bru_bar_close < _bru_eff_trail
                     )
-                    bru_exit_price_candidate = bru_hard_stop if bru_hard_stop_hit else bru_bar_close
+                    bru_exit_price_candidate = (
+                        bru_hard_stop if bru_hard_stop_hit and not exit_at_bar_close else bru_bar_close
+                    )
                     bru_exit_reason_candidate = "hard_stop" if bru_hard_stop_hit else _bru_eff_reason
                     bru_stop_hit = bru_hard_stop_hit or bru_ma20_trailing
 
@@ -1240,7 +1244,9 @@ def compute_signals_with_backtest(
                     and _brev_eff_trail < midpoint
                     and brev_bar_close > _brev_eff_trail
                 )
-                brev_exit_price_candidate = brev_hard_stop if brev_hard_stop_hit else brev_bar_close
+                brev_exit_price_candidate = (
+                    brev_hard_stop if brev_hard_stop_hit and not exit_at_bar_close else brev_bar_close
+                )
                 brev_exit_reason_candidate = "hard_stop" if brev_hard_stop_hit else _brev_eff_reason
                 brev_stop_hit = brev_hard_stop_hit or brev_ma20_trailing
 

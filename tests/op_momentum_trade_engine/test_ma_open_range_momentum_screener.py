@@ -2073,45 +2073,45 @@ class TestWinrateExitWithFallback:
         )
         assert exit_price == pytest.approx(104.0)
 
-    def test_bullish_hard_stop_exits_at_or_high_when_bar_reached_it(self):
+    def test_bullish_hard_stop_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=106 → arms hard stop (close > 105)
-        # Bar 2 (09:40): close=104, high=107 → hard stop fires; bar_high>=105 → returns 105
+        # Bar 2 (09:40): close=104, high=107 → hard stop fires → returns the close
         bars = [(100.0, 106.0, 94.0), (106.0, 107.0, 105.5), (104.0, 107.0, 103.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BULLISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(105.0)
+        assert exit_price == pytest.approx(104.0)
 
-    def test_bullish_fallback_exits_at_fallback_price_when_bar_reached_it(self):
+    def test_bullish_fallback_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=102, high=104 → not armed, close<=103 → fallback fires
-        # bar_high=104 >= 103 → returns 103
+        # returns the close
         bars = [(100.0, 106.0, 94.0), (102.0, 104.0, 101.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BULLISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(103.0)
+        assert exit_price == pytest.approx(102.0)
 
-    def test_bearish_hard_stop_exits_at_or_low_when_bar_reached_it(self):
+    def test_bearish_hard_stop_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=94 → arms hard stop (close < 95)
-        # Bar 2 (09:40): close=96, low=92 → hard stop fires; bar_low<=95 → returns 95
+        # Bar 2 (09:40): close=96, low=92 → hard stop fires → returns the close
         bars = [(100.0, 106.0, 94.0), (94.0, 94.5, 93.0), (96.0, 97.0, 92.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BEARISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(95.0)
+        assert exit_price == pytest.approx(96.0)
 
-    def test_bearish_fallback_exits_at_fallback_price_when_bar_reached_it(self):
+    def test_bearish_fallback_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=97.5, low=96 → not armed, close>=97 → fallback fires
-        # bar_low=96 <= 97 → returns 97
+        # returns the close
         bars = [(100.0, 106.0, 94.0), (97.5, 98.0, 96.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BEARISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(97.0)
+        assert exit_price == pytest.approx(97.5)
 
     def test_timed_exit_fires_at_hold_minutes(self):
         # entry at 09:30 (idx=0), hold_minutes=10 → timed_exit_time=09:40
@@ -2125,18 +2125,16 @@ class TestWinrateExitWithFallback:
         )
         assert exit_price == pytest.approx(104.0)
 
-    def test_hard_stop_takes_precedence_over_timed_exit_on_same_bar(self):
-        # entry at 09:30 (idx=0), hold_minutes=10 → timed_exit_time=09:40
-        # Bar 1 (09:35): close=106 → arms hard stop
-        # Bar 2 (09:40): close=104, high=107 → hard stop fires (bar_high>=105 → returns 105)
-        #   timed exit also fires at 09:40 but stop is checked first
-        bars = [(100.0, 106.0, 94.0), (106.0, 107.0, 105.5), (104.0, 107.0, 103.0)]
+    def test_a_stop_before_the_timed_exit_ends_the_trade(self):
+        # entry at 09:30 (idx=0), hold_minutes=15 → timed exit at 09:45, close=110
+        # Bar 1 (09:35): close=106 → arms hard stop; bar 2 (09:40): close=104 → hard stop fires
+        bars = [(100.0, 106.0, 94.0), (106.0, 107.0, 105.5), (104.0, 107.0, 103.0), (110.0, 111.0, 109.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BULLISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE,
-            entry_bar_idx=0, hold_minutes=10,
+            entry_bar_idx=0, hold_minutes=15,
         )
-        assert exit_price == pytest.approx(105.0)
+        assert exit_price == pytest.approx(104.0)
 
 
 # ─── day_groups optimization regression ──────────────────────────────────────
