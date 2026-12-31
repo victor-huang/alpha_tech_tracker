@@ -271,10 +271,34 @@ def test_signal_returns_the_trade_of_the_slot(sessions):
     assert trade == dict(ticker="SPCX", text="BUY 100 SPCX at about 100.00 (09:35), sell 12:00 | SPCX red day + gap up")
 
 
-def test_the_result_is_sent_for_todays_slot_trade_only(sent, sessions):
+def test_the_result_is_sent_once_and_for_todays_slot_trade_only(sent, sessions, tmp_path):
+    path = tmp_path / "alerted.json"
     sessions["FTNT"][DAY] = bars(99, 100)
     ledger = pd.DataFrame(pl.day_rows(DAY, sessions, quote), columns=pl.COLUMNS)
-    pl.alert_result(ledger, DAY + timedelta(days=1))
+    pl.alert_result(path, ledger, DAY + timedelta(days=1))
     assert not sent
-    pl.alert_result(ledger, DAY)
+    for _ in range(2):  # the second run after a day whose quotes were missing, or that was logged by hand
+        pl.alert_result(path, ledger, DAY)
     assert sent == ["FTNT 101 sh 99.00 -> 100.00: +93 after costs | total +93 in 1 trades"]
+
+
+def test_the_result_and_the_trade_are_noted_apart(sent, sessions, tmp_path):
+    path = tmp_path / "alerted.json"
+    sessions["FTNT"][DAY] = bars(99, 100)
+    ledger = pd.DataFrame(pl.day_rows(DAY, sessions, quote), columns=pl.COLUMNS)
+    pl.alert_signal(path, DAY, FTNT, "full")
+    pl.alert_result(path, ledger, DAY)
+    pl.alert_signal(path, DAY, FTNT, "full")
+    pl.alert_result(path, ledger, DAY)
+    assert len(sent) == 2
+
+
+def test_the_result_is_sent_after_a_log_by_hand(sent, sessions, tmp_path, monkeypatch):
+    sessions["FTNT"][DAY] = bars(99, 100)
+    path, now = tmp_path / "ledger.csv", pd.Timestamp(f"{DAY} 16:45", tz=pl.NY)
+    monkeypatch.setattr(pl, "Market", lambda: FakeMarket(sessions))
+    monkeypatch.setattr(pl.pd.Timestamp, "now", staticmethod(lambda tz=None: now), raising=False)
+    for extra in ([], ["--notify"], ["--notify"]):
+        monkeypatch.setattr("sys.argv", ["paper_log", "--ledger", str(path), "--start", str(DAY), "log"] + extra)
+        pl.main()
+    assert len(sent) == 1

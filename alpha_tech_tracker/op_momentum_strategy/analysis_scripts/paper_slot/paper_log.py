@@ -333,24 +333,39 @@ def send(message):
     _notify(f"[fourth slot, paper] {message}")
 
 
+def alerted(path, day):
+    """What was sent for a day: ticker, the slot's trade; result, True once its result went out."""
+    seen = json.loads(path.read_text()) if path.exists() else {}
+    return seen if seen.get("day") == day.isoformat() else dict(day=day.isoformat(), ticker=None)
+
+
+def note_alert(path, seen):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(seen))
+
+
 def alert_signal(path, day, trade, feed):
     """Once per trade: a run that finds the trade already sent says nothing, one that finds another or none corrects it."""
-    seen = json.loads(path.read_text()) if path.exists() else {}
-    before = seen.get("ticker") if seen.get("day") == day.isoformat() else None
+    seen = alerted(path, day)
+    before = seen["ticker"]
     ticker = trade and trade["ticker"]
     if ticker == before:
         return
     text = trade["text"] if trade else "no trade today after all"
     if before:
         text = f"CORRECTION, not {before}: {text}"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(dict(day=day.isoformat(), ticker=ticker)))  # before sending: rather one alert lost than one a run
+    note_alert(path, dict(seen, ticker=ticker))  # before sending: rather one alert lost than one a run
     send(f"{text} ({feed})")
 
 
-def alert_result(ledger, day):
+def alert_result(path, ledger, day):
+    """Once a day, also when the day was logged before without an alert or is logged again."""
+    seen = alerted(path, day)
+    if seen.get("result"):
+        return
     trades = ledger[(ledger.status == "TRADE") & ledger.net.notna()]
     for r in trades[trades.day == day.isoformat()].itertuples():
+        note_alert(path, dict(seen, result=True))
         send(f"{r.ticker} {r.shares:.0f} sh {r.entry_bar:.2f} -> {r.exit_bar:.2f}: {r.net:+.0f} after costs | "
              f"total {trades.net.sum():+.0f} in {len(trades)} trades")
 
@@ -409,15 +424,16 @@ def main():
     noted.add_argument("exit", type=float)
     args = parser.parse_args()
     now = pd.Timestamp.now(tz=NY)
+    alerts = args.ledger.with_name("alerted.json")
     if args.command == "signal":
         found = signal(now, Market())
         if args.notify:
-            alert_signal(args.ledger.with_name("alerted.json"), now.date(), *found)
+            alert_signal(alerts, now.date(), *found)
     elif args.command == "log":
         added = log(args.ledger, args.start, now, Market())
         show(added)
-        if args.notify and now.date().isoformat() in set(added.day):
-            alert_result(read(args.ledger), now.date())
+        if args.notify:
+            alert_result(alerts, read(args.ledger), now.date())
     elif args.command == "fill":
         fill(args.ledger, args.day, args.name, args.entry, args.exit)
     else:
