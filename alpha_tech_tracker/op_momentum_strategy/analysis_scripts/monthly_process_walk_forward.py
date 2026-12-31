@@ -24,8 +24,9 @@ averaged over the days traded. Years the rules were tuned on (TUNED_ON) are mark
 Against hindsight: the universe includes delisted stocks (--listed-only to drop them), the screen's price floor uses
 the raw close of the time, and neither the ranking nor the setup refresh sees an overnight hold that exits after the
 month starts. The setup report and the per-ticker short trades are cached under
---cache-dir/<year>/<setup_report|short_legs>/<start>_<end>/ (a later --end is a new window), the ticker picks under
-ticker_screen_walk_forward's cache.
+--cache-dir/<year>/<setup_report|short_legs>/<start>_<end>/ (a later --end is a new window, extended from the latest
+earlier one: replayed from 30 sessions before its end and checked against it on its last 10, else run in full), the
+ticker picks under ticker_screen_walk_forward's cache.
 
   python -m alpha_tech_tracker.op_momentum_strategy.analysis_scripts.monthly_process_walk_forward --year 2026 \\
     --end 2026-11-06 --extra-cost-bps 5 --borrow-bps 2
@@ -47,9 +48,13 @@ from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_screen impo
     legs_job,
 )
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_screen_walk_forward import (
+    extend_legs,
+    latest_earlier_end,
     parse_args as walk_forward_args,
+    replay_window,
     run_year,
     screen_universe,
+    spliced,
 )
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_stats_report import clamp_end_for_sip
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.wave_risk_reward_setup_report import (
@@ -224,10 +229,28 @@ def window_folder(folder, start, end):
     return folder / f"{start}_{end}"
 
 
-def cached_short_legs(tickers, start, end, folder, workers):
-    """The monitor short legs per ticker over start..end, cached one CSV per ticker."""
+def earlier_window(folder, start, end, needed):
+    """The folder of the latest window with the same start that ends before `end` and holds `needed`, or None."""
+    names = [p.name for p in folder.parent.glob(f"{start}_*") if (p / needed).exists()]
+    found = latest_earlier_end(names, f"{start}_", end)
+    return window_folder(folder.parent, start, found) if found else None
+
+
+def cached_short_legs(tickers, start, end, folder, workers, sessions=None):
+    """The monitor short legs per ticker over start..end, cached one CSV per ticker. With `sessions`, a ticker cached
+    in an earlier window with the same start is extended from there (extend_legs) instead of replayed in full."""
     folder.mkdir(parents=True, exist_ok=True)
     missing = [t for t in tickers if not (folder / f"{t}.csv").exists()]
+    if missing and sessions:
+        earlier = {}
+        for ticker in missing:
+            old_folder = earlier_window(folder, start, end, f"{ticker}.csv")
+            if old_folder:
+                old = pd.read_csv(old_folder / f"{ticker}.csv")
+                earlier[ticker] = (start, date.fromisoformat(old_folder.name[-10:]), old)
+        for ticker, legs in extend_legs(earlier, end, sessions, workers, SHORT_LEGS).items():
+            legs.to_csv(folder / f"{ticker}.csv", index=False)
+        missing = [t for t in missing if not (folder / f"{t}.csv").exists()]
     if missing:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             for ticker, legs in zip(missing, pool.map(legs_job, [(t, start, end) for t in missing])):
@@ -237,10 +260,48 @@ def cached_short_legs(tickers, start, end, folder, workers):
     return legs
 
 
-def cached_setup_report(tickers, start, end, folder, workers):
+def extend_setup_report(tickers, start, end, folder, workers, sessions):
+    """Seeds the window's setup report from the latest earlier window with the same start: its tickers are run only
+    from shortly before its end (replay_window) and spliced onto its trades; a ticker whose replay differs from the
+    earlier report on the check sessions is left out (cached_setup_report runs it in full)."""
+    old_folder = earlier_window(folder, start, end, "trades.csv")
+    if old_folder is None:
+        return
+    before = date.fromisoformat(old_folder.name[-10:])
+    plan = replay_window(sessions, before, start)
+    tried_path = old_folder / "tickers_tried.txt"
+    old = pd.read_csv(old_folder / "trades.csv")
+    tried = set(tried_path.read_text().split()) if tried_path.exists() else set(old.ticker)
+    targets = [t for t in tickers if t in tried]
+    if plan is None or not targets:
+        return
+    replay_start, check = plan
+    extra = folder / "extended"
+    setup_report_main(["--tickers", *targets, "--start", replay_start.isoformat(), "--end", end.isoformat(),
+                       "--workers", str(workers), "--setups", *REFRESH_SETUPS, "--out-dir", str(extra)])
+    new = pd.read_csv(extra / "trades.csv")
+    parts, kept = [], []
+    for ticker in targets:
+        joined = spliced(old[old.ticker == ticker], new[new.ticker == ticker], "entry_time", before, check)
+        if joined is None:
+            print(f"{ticker}: the setup report from {replay_start} differs from the one through {before}; "
+                  f"running the whole window")
+        else:
+            parts.append(joined)
+            kept.append(ticker)
+    if kept:
+        pd.concat(parts, ignore_index=True).to_csv(folder / "trades.csv", index=False)
+        (folder / "tickers_tried.txt").write_text("\n".join(sorted(kept)))
+
+
+def cached_setup_report(tickers, start, end, folder, workers, sessions=None):
     """The setup report's trades for the refresh setups; tickers missing from the cached report are run on their own
-    and appended (a ticker the report cannot run is recorded as tried, with no trades)."""
+    and appended (a ticker the report cannot run is recorded as tried, with no trades). With `sessions`, a new window
+    starts from the latest earlier one with the same start (extend_setup_report)."""
     path, tried_path = folder / "trades.csv", folder / "tickers_tried.txt"
+    if sessions and not path.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        extend_setup_report(tickers, start, end, folder, workers, sessions)
     cached = pd.read_csv(path) if path.exists() else pd.DataFrame()
     tried = set(tried_path.read_text().split()) if tried_path.exists() else set(cached.get("ticker", []))
     missing = [t for t in tickers if t not in tried]
@@ -269,7 +330,7 @@ def load_data(year, args):
     tickers = sorted({t for names in picks.values() for t in names})
     folder = Path(args.cache_dir) / str(year)
     trades = cached_setup_report(tickers, report_start, end, window_folder(folder / "setup_report", report_start, end),
-                                 args.workers)
+                                 args.workers, sessions)
     splits = split_days(fetch_daily(tickers, report_start, end, Adjustment.RAW), fetch_daily(tickers, report_start, end))
     kept = drop_split_trades(trades, splits)
     if len(kept) < len(trades):
@@ -277,7 +338,7 @@ def load_data(year, args):
         print(f"dropped {len(trades) - len(kept)} setup report trades held across a split ({found})")
     trades = kept
     short_legs = cached_short_legs(tickers, starts[0], end, window_folder(folder / "short_legs", starts[0], end),
-                                  args.workers)
+                                  args.workers, sessions)
     gates = (gate_days(args.short_gate, starts[0], end), gate_days(args.overnight_short_gate, starts[0], end),
              session_flags(market_trend(qqq), sessions, "overnight_ok"))
     fixed_exit = trades[[REPORT_EXITS.get(s) == x for s, x in zip(trades.setup, trades.exit)]]

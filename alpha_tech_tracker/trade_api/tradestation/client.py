@@ -819,6 +819,16 @@ class TradeStationAPIClient(ExecutionClient):
                     "Errors": (data.get("Errors") or []) + (page.get("Errors") or [])}
         raise APIError(code="ORDERS_FAILED", message=f"more than {_MOST_PAGES} pages of orders")
 
+    def _todays_order_list(self) -> list:
+        data = self._todays_orders()
+        if isinstance(data, dict) and data.get("Errors"):
+            raise APIError(code="ORDERS_FAILED", message=str(data["Errors"]))
+        return data if isinstance(data, list) else data["Orders"]
+
+    def get_todays_orders(self, symbol: str) -> list:
+        orders = [self._normalize_order(raw) for raw in self._todays_order_list()]
+        return [order for order in orders if order["symbol"].strip().upper() == symbol.upper()]
+
     def find_order(self, client_order_id: str):
         """TradeStation doesn't return the client order ID, so the day's orders are searched for what this client sent
         under it (ticker, side, shares, type, price, time), leaving out the orders known to belong to another ID. A
@@ -826,11 +836,8 @@ class TradeStationAPIClient(ExecutionClient):
         sent = self._sent_orders.get(client_order_id)
         if not sent:
             raise LookupError(f"order {client_order_id} was not sent by this client")
-        data = self._todays_orders()
-        if isinstance(data, dict) and data.get("Errors"):
-            raise APIError(code="ORDERS_FAILED", message=str(data["Errors"]))
         ended = None
-        for order in data if isinstance(data, list) else data["Orders"]:
+        for order in self._todays_order_list():
             order_id = str(order.get("OrderID", ""))
             owner = self._order_ids.get(order_id)
             if owner == client_order_id or (

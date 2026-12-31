@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Optional
@@ -119,12 +119,22 @@ class ActivePosition:
     exit_fill_pending: bool = False
     exit_partial_qty: int = 0
     exit_partial_price: Optional[Decimal] = None
-    # a close order whose fate at the broker is unknown: looked up before the close is retried (not saved)
+    # a close order whose fate at the broker is unknown: looked up before the close is retried
     unresolved_order_id: Optional[str] = None
+    # closed before a restart, the exit's fate unknown: the broker's orders are read before one is sent
+    exit_unverified: bool = False
+    # shares or contracts already taken off the position, by the order that sold them
+    accounted_fills: dict = field(default_factory=dict)
+    # every order the engine sent for this trade, entry and exit
+    order_ids: list = field(default_factory=list)
+    # shares bought by the orders before entry_order_id
+    entry_earlier_qty: int = 0
     use_ma_fast: bool = False
     max_favorable_move: Decimal = Decimal("0")
     timed_exit_minutes: Optional[int] = None
     disable_ma_stop: bool = False
+    # the part of a position closed at the broker by hand, recorded apart from what is left of it
+    is_qty_sync_close: bool = False
 
     def to_dict(self) -> dict:
         def _ser_dec(v):
@@ -175,6 +185,18 @@ class ActivePosition:
             "exit_fill_pending": self.exit_fill_pending,
             "exit_partial_qty": self.exit_partial_qty,
             "exit_partial_price": _ser_dec(self.exit_partial_price),
+            "closed_contracts": self.closed_contracts,
+            "close_order_failed": self.close_order_failed,
+            "close_order_reconciled": self.close_order_reconciled,
+            "close_retry_count": self.close_retry_count,
+            "close_alert_sent": self.close_alert_sent,
+            "reconcile_pending_count": self.reconcile_pending_count,
+            "unresolved_order_id": self.unresolved_order_id,
+            "exit_unverified": self.exit_unverified,
+            "accounted_fills": dict(self.accounted_fills),
+            "order_ids": list(self.order_ids),
+            "entry_earlier_qty": self.entry_earlier_qty,
+            "is_qty_sync_close": self.is_qty_sync_close,
         }
 
     @classmethod
@@ -227,6 +249,18 @@ class ActivePosition:
             exit_fill_pending=d.get("exit_fill_pending", False),
             exit_partial_qty=d.get("exit_partial_qty", 0),
             exit_partial_price=_dec(d.get("exit_partial_price")),
+            closed_contracts=d.get("closed_contracts", 0),
+            close_order_failed=d.get("close_order_failed", False),
+            close_order_reconciled=d.get("close_order_reconciled", False),
+            close_retry_count=d.get("close_retry_count", 0),
+            close_alert_sent=d.get("close_alert_sent", False),
+            reconcile_pending_count=d.get("reconcile_pending_count", 0),
+            unresolved_order_id=d.get("unresolved_order_id"),
+            exit_unverified=d.get("exit_unverified", False),
+            accounted_fills=dict(d.get("accounted_fills") or {}),
+            order_ids=list(d.get("order_ids") or []),
+            entry_earlier_qty=d.get("entry_earlier_qty", 0),
+            is_qty_sync_close=d.get("is_qty_sync_close", False),
         )
 
 

@@ -1,9 +1,12 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import pytest
 
+from alpaca.data.enums import Adjustment
+
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_screen import (
+    NEW_YORK,
     core_results,
     daily_stats,
     delisted_stocks,
@@ -139,17 +142,101 @@ class TestParseArgs:
                 args.rank_shorts) == (150, 4.0, 10.0, 63, 5, "none")
 
 
+def _bars(closes_by_ticker):
+    if not closes_by_ticker:
+        return pd.DataFrame()
+    rows = [(t, pd.Timestamp("2026-10-01") + pd.Timedelta(days=i)) for t, closes in closes_by_ticker.items()
+            for i in range(len(closes))]
+    index = pd.MultiIndex.from_tuples(rows, names=["symbol", "timestamp"])
+    closes = [c for values in closes_by_ticker.values() for c in values]
+    return pd.DataFrame({"open": closes, "close": closes, "high": closes, "low": closes, "volume": 1.0,
+                         "trade_count": 1.0, "vwap": closes}, index=index)
+
+
 class TestFetchDaily:
-    def test_splits_each_batch_by_symbol(self, mocker):
-        index = pd.MultiIndex.from_tuples([("AMD", pd.Timestamp("2026-10-01")), ("AMD", pd.Timestamp("2026-10-02")),
-                                           ("MU", pd.Timestamp("2026-10-01"))], names=["symbol", "timestamp"])
-        frame = pd.DataFrame({"close": [1.0, 2.0, 3.0], "high": 1.0, "low": 1.0, "volume": 1.0}, index=index)
+    END = DAY + timedelta(days=1)
+
+    @pytest.fixture
+    def client(self, mocker, tmp_path):
+        mocker.patch(f"{MODULE}.MARKET_DAILY_CACHE_DIR", tmp_path)
+        client = mocker.patch(f"{MODULE}.StockHistoricalDataClient").return_value
+        client.get_stock_bars.side_effect = lambda request: mocker.Mock(df=_bars(
+            {t: [1.0, 2.0] for t in request.symbol_or_symbols if t != "GONE"}))
+        return client
+
+    def requested(self, client):
+        return [call.args[0].symbol_or_symbols for call in client.get_stock_bars.call_args_list]
+
+    def test_splits_each_batch_by_symbol(self, mocker, tmp_path):
+        mocker.patch(f"{MODULE}.MARKET_DAILY_CACHE_DIR", tmp_path)
+        frame = _bars({"AMD": [1.0, 2.0], "MU": [3.0]})
         client = mocker.patch(f"{MODULE}.StockHistoricalDataClient").return_value
         client.get_stock_bars.return_value = mocker.Mock(df=frame)
 
-        daily = fetch_daily(["AMD", "MU"], DAY, DAY + timedelta(days=1))
+        daily = fetch_daily(["AMD", "MU"], DAY, self.END)
 
         assert (daily["AMD"]["Close"].tolist(), daily["MU"]["Close"].tolist()) == ([1.0, 2.0], [3.0])
+
+    def test_complete_window_is_not_downloaded_twice(self, client):
+        fetch_daily(["AMD", "MU"], DAY, self.END)
+        fetch_daily(["AMD", "MU"], DAY, self.END)
+
+        assert client.get_stock_bars.call_count == 1
+
+    def test_cached_frames_match_the_downloaded_ones(self, client):
+        first = fetch_daily(["AMD", "MU"], DAY, self.END)
+        second = fetch_daily(["AMD", "MU"], DAY, self.END)
+
+        for ticker in ("AMD", "MU"):
+            pd.testing.assert_frame_equal(first[ticker], second[ticker])
+        assert list(second["AMD"].columns) == ["Open", "High", "Low", "Close", "Volume"]
+
+    def test_downloaded_frames_are_capitalized_bars(self, client):
+        daily = fetch_daily(["AMD"], DAY, self.END)
+
+        assert list(daily["AMD"].index) == [pd.Timestamp("2026-10-01"), pd.Timestamp("2026-10-02")]
+
+    def test_extra_tickers_download_only_the_missing_ones(self, client):
+        fetch_daily(["AMD"], DAY, self.END)
+        fetch_daily(["AMD", "MU"], DAY, self.END)
+
+        assert self.requested(client) == [["AMD"], ["MU"]]
+
+    def test_returns_only_the_requested_tickers(self, client):
+        fetch_daily(["AMD", "MU"], DAY, self.END)
+
+        assert set(fetch_daily(["AMD"], DAY, self.END)) == {"AMD"}
+
+    def test_tickers_without_bars_are_not_requested_again(self, client):
+        first = fetch_daily(["AMD", "GONE"], DAY, self.END)
+        second = fetch_daily(["AMD", "GONE"], DAY, self.END)
+
+        assert (set(first), set(second), client.get_stock_bars.call_count) == ({"AMD"}, {"AMD"}, 1)
+
+    def test_adjustments_are_cached_separately(self, client):
+        fetch_daily(["AMD"], DAY, self.END)
+        fetch_daily(["AMD"], DAY, self.END, Adjustment.RAW)
+
+        assert client.get_stock_bars.call_count == 2
+
+    def test_window_ending_today_is_not_cached(self, client, tmp_path):
+        today = datetime.now(NEW_YORK).date()
+        fetch_daily(["AMD"], DAY, today)
+        fetch_daily(["AMD"], DAY, today)
+
+        assert (client.get_stock_bars.call_count, list(tmp_path.iterdir())) == (2, [])
+
+    def test_unreadable_cache_file_is_a_miss(self, client, tmp_path):
+        (tmp_path / "daily_split_2026-10-01_2026-10-02.pkl.gz").write_bytes(b"partial")
+
+        daily = fetch_daily(["AMD"], DAY, self.END)
+
+        assert set(daily) == {"AMD"}
+
+    def test_no_temporary_file_is_left_behind(self, client, tmp_path):
+        fetch_daily(["AMD"], DAY, self.END)
+
+        assert [p.suffix for p in tmp_path.iterdir()] == [".gz"]
 
 
 class TestDelistedStocks:

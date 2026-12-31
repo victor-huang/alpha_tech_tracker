@@ -100,6 +100,7 @@ autoflake -i --remove-all-unused-imports <files>
 - `stock_price_data_loader.py` - Loads historical price data
 - `redis_client.py` - Redis integration for caching
 - Market data saved to `market_data/` directory as JSON files
+- Inventory of all research market data and analysis output (what, where, size, which scripts read it, cleanup candidates): `alpha_tech_tracker/research/docs/research_market_and_analysis_data.md`
 
 ### Strategy Configuration
 

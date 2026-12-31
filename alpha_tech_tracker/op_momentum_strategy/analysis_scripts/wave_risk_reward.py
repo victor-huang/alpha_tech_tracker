@@ -143,11 +143,10 @@ from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.earnings_calendar 
     ticker_earnings_windows,
 )
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_stats_report import (
-    MARKET_OPEN,
-    SESSION_END,
     clamp_end_for_sip,
 )
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import fetch_bars
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import regular_bars
 from alpha_tech_tracker.wave import Wave
 
 DEFAULT_TICKERS = ["NVDA"]
@@ -247,9 +246,9 @@ class WaveRiskRewardParams:
 
 
 def regular_hours(bars):
-    """Bars from 09:30 up to (not including) 16:00, renamed to lowercase OHLC columns."""
-    times = bars.index.time
-    frame = bars[(times >= MARKET_OPEN) & (times < SESSION_END)]
+    """Each day's bars from 09:30 up to its close (16:00, or 13:00 on early-close days),
+    renamed to lowercase OHLC columns."""
+    frame = regular_bars(bars)
     return frame.rename(columns=str.lower)[["open", "high", "low", "close"]]
 
 

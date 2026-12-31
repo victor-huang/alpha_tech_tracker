@@ -25,13 +25,17 @@ monitor with `--trend-filters overnight`.
 """
 
 import argparse
+import gzip
 import json
 import os
+import pickle
 import re
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
+import pytz
 from alpaca.data.enums import Adjustment, DataFeed
 from alpaca.data.historical import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
@@ -49,6 +53,10 @@ RANGE_SESSIONS = 60
 DAILY_CALENDAR_DAYS = 330
 QQQ_CALENDAR_DAYS = 420
 FETCH_BATCH = 400
+MARKET_DAILY_CACHE_DIR = Path(__file__).resolve().parents[3] / "market_data" / "cache" / "market_daily"
+CACHED_COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+TICKER_COLUMN = "Ticker"
+NEW_YORK = pytz.timezone("America/New_York")
 EXCHANGES = ("NYSE", "NASDAQ")
 FUND_NAME = re.compile(r"\bETF\b|ProShares|Direxion|iShares|SPDR|Invesco QQQ|Trust Units|\bFund\b|2X|3X|Leveraged|"
                        r"Bitcoin|Ether", re.IGNORECASE)
@@ -145,9 +153,34 @@ def monitor_config(picks, as_of, lookback_start):
     }
 
 
-def fetch_daily(tickers, start, end, adjustment=Adjustment.SPLIT):
-    """{ticker: daily SIP bars (Close / High / Low / Volume), split-adjusted by default}, FETCH_BATCH symbols a request;
-    not cached (fetch_daily_bars caches one file per ticker, too slow for the whole market)."""
+def _cache_path(start, end, adjustment):
+    return MARKET_DAILY_CACHE_DIR / f"daily_{Adjustment(adjustment).value}_{start}_{end}.pkl.gz"
+
+
+def _cacheable(end):
+    """A window is complete once its end is before today (New York); today's bars can still change."""
+    return end < datetime.now(NEW_YORK).date()
+
+
+def _load_cache(path):
+    """(long bar table, tickers Alpaca had no bars for) from the cache file; empty when missing or unreadable."""
+    try:
+        with gzip.open(path, "rb") as handle:
+            cached = pickle.load(handle)
+        return cached["bars"], set(cached["empty"])
+    except (OSError, EOFError, KeyError, TypeError, pickle.UnpicklingError):
+        return None, set()
+
+
+def _save_cache(path, bars, empty):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with gzip.open(tmp, "wb", compresslevel=6) as handle:
+        pickle.dump({"bars": bars, "empty": sorted(empty)}, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    tmp.replace(path)
+
+
+def _download_daily(tickers, start, end, adjustment):
     key = os.environ.get("ALPACA_API_KEY") or os.environ.get("ALPACA_KEY_ID")
     client = StockHistoricalDataClient(key, os.environ.get("ALPACA_SECRET_KEY"))
     daily = {}
@@ -164,6 +197,31 @@ def fetch_daily(tickers, start, end, adjustment=Adjustment.SPLIT):
             bars.columns = [c.capitalize() for c in bars.columns]
             daily[ticker] = bars
     return daily
+
+
+def fetch_daily(tickers, start, end, adjustment=Adjustment.SPLIT):
+    """{ticker: daily SIP bars (Open / High / Low / Close / Volume), split-adjusted by default}, FETCH_BATCH symbols a
+    request. A window ending before today (New York) is cached in one file under MARKET_DAILY_CACHE_DIR per
+    (start, end, adjustment): only the tickers missing from it are downloaded, and tickers with no bars are remembered."""
+    tickers = list(tickers)
+    if not _cacheable(end):
+        return _download_daily(tickers, start, end, adjustment)
+    path = _cache_path(start, end, adjustment)
+    bars, empty = _load_cache(path)
+    known = set(empty) | (set(bars[TICKER_COLUMN].unique()) if bars is not None else set())
+    missing = [t for t in tickers if t not in known]
+    if missing:
+        downloaded = _download_daily(missing, start, end, adjustment)
+        empty |= set(missing) - set(downloaded)
+        frames = [bars] if bars is not None else []
+        frames += [f[CACHED_COLUMNS].assign(**{TICKER_COLUMN: t}) for t, f in downloaded.items()]
+        if frames:
+            bars = pd.concat(frames)
+        _save_cache(path, bars, empty)
+    if bars is None:
+        return {}
+    wanted = bars[bars[TICKER_COLUMN].isin(set(tickers))]
+    return {t: f.drop(columns=TICKER_COLUMN) for t, f in wanted.groupby(TICKER_COLUMN)}
 
 
 def legs_job(job):

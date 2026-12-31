@@ -53,6 +53,14 @@ def load(t, full_only=True):
         pre = df.index.date < date.fromisoformat(day_)
         df.loc[pre, ["Open", "High", "Low", "Close"]] /= ratio
         df.loc[pre, "Volume"] *= ratio
+    if os.environ.get("LAB_FILL") == "1":  # thinly traded tickers: a 5-min bar without a trade carries the last price instead of dropping the day (first bar present, 60+ bars, not a half-day)
+        out = []
+        for d, x in df.groupby(df.index.date):
+            if 60 <= len(x) < 78 and closes[d] == time(16, 0) and x.index[0].time() == time(9, 30):
+                x = x.reindex(pd.date_range(x.index[0], periods=78, freq="5min")); x["Close"] = x["Close"].ffill(); x["Volume"] = x["Volume"].fillna(0)
+                for c in ("Open", "High", "Low"): x[c] = x[c].fillna(x["Close"])
+            out.append(x)
+        df = pd.concat(out)
     if full_only:
         return {pd.Timestamp(d): x for d, x in df.groupby(df.index.date) if len(x) == 78}
     return {pd.Timestamp(d): x for d, x in df.groupby(df.index.date)}  # every session (half-days, short ones too)

@@ -96,6 +96,10 @@ We already trade options, so the data is essentially free. Front-week IV often t
 ### 15. Earnings calendar / post-earnings drift (PEAD)
 Earnings beats produce persistent multi-week drift. "N days post-earnings" + "beat/miss" is highly predictive.
 
+> **Tested 2026-11-12, not supported for 2026 Q1–Q3:** after a ≥ +10% earnings day, the median return over the
+> following 4–12 weeks is about zero, and SEC fundamental filters reversed from one period to the next. See
+> [`findings/post_earning_gap_up_continuation_2026.md`](../findings/post_earning_gap_up_continuation_2026.md).
+
 ### 16. News sentiment / catalyst presence
 Even a binary "had ≥1 news item in last 24h" boosts breakout reliability.
 

@@ -429,8 +429,9 @@ class WaveStrategyRunner(StrategyRunner):
         if not closed:
             return
         plan = [p for key, p in closed.items() if not is_sleeve_key(key)]
+        trades = sum(not p.is_qty_sync_close for p in plan)
         sleeve = [p for key, p in closed.items() if is_sleeve_key(key)]
-        text = f"{session} wave engine: {len(plan)} trades closed, ${self._total_pnl(plan):+,.2f}"
+        text = f"{session} wave engine: {trades} trades closed, ${self._total_pnl(plan):+,.2f}"
         if sleeve:
             text += f" | {SLEEVE_SETUP} ${self._total_pnl(sleeve):+,.2f}"
         self._notify(text)

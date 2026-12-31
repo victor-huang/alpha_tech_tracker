@@ -6,6 +6,10 @@ Live engine validation run for 2026 YTD (99 trading days).
 
 Run date: 2026-06-04
 
+> **Update 2026-12-25:** all returns here have no trading costs and no stop. With both, the engine about breaks even at 8 bps a
+> round trip: [`WIN_RATE_SELECTOR_BACKTEST.md`](WIN_RATE_SELECTOR_BACKTEST.md), section "Costs, the current stop, and return
+> on deployed capital".
+
 ---
 
 ## Models

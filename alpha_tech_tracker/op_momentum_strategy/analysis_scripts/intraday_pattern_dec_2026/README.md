@@ -46,6 +46,32 @@ cd winrate_followups && python $S/winrate_followups/winrate_threshold.py
 | `regime_patterns.py TICKER EVENT_DATE` | 15 | the search `.pkl`, fresh bars | stdout |
 | `biweekly_best_rules.py TICKER START END [--block]` | 15 | the search `.pkl`, fresh bars | stdout |
 | `open_close_variants.py TICKER [--focus START END]` | 15 | fresh SIP bars (2020 on) | stdout |
-| `block_patterns.py TICKER [--block]`, `dip_check.py TICKER TT_BPS` | 15 (LLY) | the search `.pkl`, fresh bars | stdout |
+| `block_patterns.py TICKER [--block]`, `dip_check.py TICKER TT_BPS` | 15 (LLY), 16 (APP) | the search `.pkl`, fresh bars | stdout |
+| `intraday_direction_model.py [TICKER] [--train] [--lam]` | 16 | fresh SIP bars + QQQ | stdout |
+| `or_m1_check.py [TICKER]`, `qqq_direction_split.py [TICKER]` | 16 | fresh SIP bars (+ QQQ) | stdout |
+| `intraday_move_profile.py [TICKER] [--from]` | 16 | fresh SIP bars + QQQ | `intraday_move_profile_<TICKER>.pkl` |
+| `intraday_rule_lab.py [TICKER] [--cost] [--top]` | 16 | fresh SIP bars + QQQ | `intraday_rule_lab_<TICKER>.pkl` |
+| `rule_lab_combo.py [TICKER]` | 16 | `intraday_rule_lab_<TICKER>.pkl` | stdout |
+| `ipo_patterns.py TICKER LISTING_DATE [--end] [--cost]` | 17 | fresh SIP bars + QQQ | `ipo_patterns_<TICKER>.pkl` |
+| `ipo_daily_candles.py TICKER LISTING_DATE [--end] [--cost]` | 17 | fresh SIP bars | `ipo_daily_candles_<TICKER>.pkl` |
+| `ipo_recent_first.py TICKER LISTING_DATE REPORT_DATE [--split]` | 17 | the two `.pkl` above, fresh bars + QQQ | `ipo_recent_first_<TICKER>.pkl` |
+| `red_day_gap_up.py TICKER START SPLIT [--others]`, `quiet_day_fade.py TICKER START [--others]`, `small_candle_qqq_fade.py TICKER START REPORT_DATE [--others]` | 17 | fresh SIP bars (+ QQQ) | stdout |
+| `red_day_gap_up_tickers.py`, `small_candle_qqq_fade_tickers.py` `run OUT.pkl TICKER ...` / `report IN.pkl ...` | 17 | fresh SIP bars (+ QQQ) | the named `.pkl`, stdout |
+| `ma200_5min.py TICKER LISTING_DATE SPLIT REPORT_DATE` | 17 | fresh SIP bars + QQQ | stdout |
+| `ipo_weeks.py TICKER LISTING_DATE SPLIT [--min] [--cost]` | 18 | fresh SIP bars + QQQ | `ipo_weeks_<TICKER>.pkl` |
+| `ipo_buy_the_session.py` | 18 | fresh SIP bars | stdout |
+| `buy_the_session_tickers.py` `run OUT.pkl TICKER ...` / `report IN.pkl ...` | 18 | fresh SIP bars + QQQ | the named `.pkl` |
+| `buy_the_session_refine.py TICKER ...` | 18 | fresh SIP bars + QQQ | stdout |
+| `ticker_character.py TICKER [--split] [--end]` (from the repo root) | 19 | the ten-ticker lab's bars + QQQ | stdout |
+| `ma_switch.py TICKER [--split] [--end]` (from the repo root) | 19 | the ten-ticker lab's bars + QQQ, 2019-06 on | stdout |
+| `top_fifth_rules.py TICKER [COST]` (from the repo root) | 19 | fresh SIP bars + QQQ, 2019-11 on; the rules of `ipo_weeks.py` | stdout |
+| `best_rules_by_cost.py TICKER [COST]` (from the repo root) | 20 | the same; runs `top_fifth_rules.py` first | stdout |
+| `gap_down_buy.py [COST]` (from the repo root) | 20 | the ten-ticker lab's bars, 8 tickers | stdout |
+| `spread_check.py TICKER ... [--times] [--start] [--end]` | 20, 21 | Alpaca SIP quotes and trades | stdout |
+| `drift_rules.py TICKER [--cost] [--others T ...]` (from the repo root) | 21 | the ten-ticker lab's bars, 2019-09 on | stdout |
+| `drift_rules_2016.py TICKER ... [--cost]` | 21 | fresh SIP bars, 2016-01 – 2019-09 | stdout |
+| `dip_buy.py TICKER [--cost]` (from the repo root) | 21 | the lab's bars + fresh SIP bars for 2016-01 – 2019-09 | stdout, `m5_2016_<TICKER>.pkl` |
+| `gap_size.py TICKER [--cost]` (from the repo root) | 21 | as `dip_buy.py` | stdout |
+| `dell_rules.py [--ticker] [--cost] [--others T ...]` (from the repo root) | 23 | the ten-ticker lab's bars + fresh SIP bars for 2019-01 – 2019-09 | stdout |
 
 Outputs (`*_out.txt`) live in `logs/stock_pattern_20261212/`.

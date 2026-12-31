@@ -7,7 +7,7 @@ import signal
 import statistics
 import sys
 import time
-from datetime import date, datetime, time as _dt_time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 import pandas as pd
@@ -19,10 +19,11 @@ from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 
 from .config import _notify, disable_notifications
-from .contract_selector import _prior_trading_day
+from .market_calendar import previous_trading_day as _prior_trading_day
 from .op_momentum_backtest import fetch_bars, fetch_daily_bars
 from .op_momentum_selector import DEFAULT_TICKERS
 from .replay import _now_et
+from .wave_strategy.session import regular_session, session_close
 
 logger = logging.getLogger(__name__)
 ET = pytz.timezone("America/New_York")
@@ -285,7 +286,7 @@ def _compute_collection_vol_20day_avg(
 
     daily_avgs = []
     for d in prior_dates:
-        day = day_groups[d] if day_groups is not None else df[df.index.date == d]
+        day = day_groups[d] if day_groups is not None else regular_session(df[df.index.date == d])
         if day is None or day.empty:
             continue
         window = day[
@@ -309,7 +310,7 @@ def _scan_ticker(
     if df is None or df.empty:
         return None
 
-    day = df[df.index.date == target_date]
+    day = regular_session(df[df.index.date == target_date])
     if day.empty:
         return None
 
@@ -1024,11 +1025,12 @@ _HIST_HOLD_MIN = [15, 30, 60, 120, 300, None]
 def _forward_pct(day_df: pd.DataFrame, signal_time, signal_date: date, hold_min):
     """
     Return % change from signal bar close to the close N minutes later.
-    hold_min=None means EOD — uses the last bar of the day.
+    hold_min=None means EOD — the regular close (16:00, or 13:00 on early-close days).
     Falls back to the last available bar when exit time is past market close.
     """
     if day_df is None or day_df.empty or not hasattr(day_df.index, "time"):
         return None
+    day_df = regular_session(day_df)
     entry_bars = day_df[day_df.index.time == signal_time]
     if entry_bars.empty:
         return None
@@ -1063,6 +1065,7 @@ def _precompute_or_anchor_returns(ticker_day_groups, or_start, or_bars):
     for ticker, day_groups in ticker_day_groups.items():
         ticker_returns = {}
         for d, day_df in day_groups.items():
+            day_df = regular_session(day_df)
             from_or = day_df[day_df.index.time >= or_start_time]
             if len(from_or) < or_bars:
                 continue
@@ -1103,7 +1106,8 @@ def _compute_hold_history(df_5m, target_date, or_start, or_bars, lookback=20, da
     """
     For the past `lookback` trading days before target_date, compute the average
     forward return from the OR-close bar at +15m, +30m, +1h, +2h, and the average
-    absolute daily move (|last_close - first_open| / first_open).
+    absolute daily move (|last_close - first_open| / first_open). Only regular-session
+    bars count, so EOD is the 16:00 close, or 13:00 on early-close days.
     Returns a dict or None if insufficient data.
 
     anchor_returns: pre-computed {date: {hold_min: pct, "daily_move": float}} from
@@ -1165,7 +1169,9 @@ def _compute_hold_history(df_5m, target_date, or_start, or_bars, lookback=20, da
     daily_moves = []
 
     for day in past_days:
-        day_df = day_groups[day] if day_groups is not None else df_5m[df_5m.index.date == day]
+        day_df = regular_session(
+            day_groups[day] if day_groups is not None else df_5m[df_5m.index.date == day]
+        )
         if day_df.empty:
             continue
         entry_bars = day_df[day_df.index.time == or_close_time]
@@ -1318,7 +1324,7 @@ def _build_presession_picks_rows(ticker_bars_5m, trading_days, or_start, or_bars
         for rank_idx, (ticker, _hist) in enumerate(ranked[:2], 1):
             day_df = ticker_bars_5m.get(ticker, pd.DataFrame())
             if not day_df.empty:
-                day_df = day_df[day_df.index.date == day]
+                day_df = regular_session(day_df[day_df.index.date == day])
             entry_bars = day_df[day_df.index.time == or_close_time] if not day_df.empty else pd.DataFrame()
             if entry_bars.empty:
                 continue
@@ -1655,6 +1661,11 @@ def _winrate_signal_day(ticker, df, day, or_start_time, or_bars, collection_bars
     return None, None
 
 
+def _winrate_eod_cutoff(session: date):
+    """End of the win-rate backtest's day: 15:55, or 12:55 on early-close days."""
+    return (datetime.combine(session, session_close(session)) - timedelta(minutes=5)).time()
+
+
 def _winrate_exit_with_fallback(
     day_df, signal, or_high, or_low, or_range, entry_bar_idx, hold_minutes=None
 ):
@@ -1667,7 +1678,8 @@ def _winrate_exit_with_fallback(
       bear_hard_stop  = or_low    (arms when close < or_low)
       bear_fallback   = or_low + 0.20 × or_range   (fires when not armed and close >= fallback)
 
-    Scans bars from entry_bar_idx+1 onwards. Returns the exit price (override or last close).
+    Scans bars from entry_bar_idx+1 onwards. Every exit is decided on a bar's close and filled there, as in
+    the live engine and its replay, not at the stop price.
 
     hold_minutes: if set (e.g. 15 for CAUTION/+15m regime-hold), the position exits at the
     first bar at or after entry_time + hold_minutes, matching the live engine's timed_exit.
@@ -1681,7 +1693,8 @@ def _winrate_exit_with_fallback(
 
     # Exclude the 15:55 bar — replay's BarReplayDriver uses strict < 15:55 cutoff,
     # so position_monitor.close_all() exits at the 15:50 bar close, not 15:55.
-    eod_df = day_df[day_df.index.time < _dt_time(15, 55)]
+    # Early-close days move the cutoff with the close, to 12:55.
+    eod_df = day_df[day_df.index.time < _winrate_eod_cutoff(day_df.index[0].date())]
     bars_after = eod_df.iloc[entry_bar_idx + 1:]
 
     # Compute timed exit cutoff if hold_minutes is specified.
@@ -1698,34 +1711,18 @@ def _winrate_exit_with_fallback(
     for i in range(len(bars_after)):
         bar = bars_after.iloc[i]
         close = float(bar["Close"])
-        bar_open = float(bar["Open"])
-        bar_high = float(bar["High"])
-        bar_low = float(bar["Low"])
         bar_time = bars_after.index[i].time()
 
         if signal == "BULLISH":
             if not hard_stop_armed and close > hard_stop:
                 hard_stop_armed = True
-            if hard_stop_armed and close <= hard_stop:
-                # Hard stop: price broke above OR_high then came back to it.
-                # Override: exit at hard_stop if bar reached it, else bar_open.
-                return hard_stop if bar_high >= hard_stop else bar_open
-            elif not hard_stop_armed and close <= fallback_price:
-                # Fallback: price dropped adversely to/below fallback level.
-                # Override: exit at fallback if bar's high reached fallback (gapped through),
-                # else exit at close (bar opened and stayed below fallback, no better fill).
-                return fallback_price if bar_high >= fallback_price else close
+            stopped = close <= (hard_stop if hard_stop_armed else fallback_price)
         else:  # BEARISH
             if not hard_stop_armed and close < hard_stop:
                 hard_stop_armed = True
-            if hard_stop_armed and close >= hard_stop:
-                # Hard stop: price broke below OR_low then bounced back to it.
-                return hard_stop if bar_low <= hard_stop else bar_open
-            elif not hard_stop_armed and close >= fallback_price:
-                # Fallback: price bounced adversely to/above fallback level.
-                # Override: exit at fallback if bar's low reached it (gapped through),
-                # else exit at bar_open (bar opened above fallback, fill at open).
-                return fallback_price if bar_low <= fallback_price else bar_open
+            stopped = close >= (hard_stop if hard_stop_armed else fallback_price)
+        if stopped:
+            return close
 
         # Timed exit: checked after stops so hard_stop/fallback take precedence on the same bar
         # (mirrors position_monitor._evaluate_stop order: stops → timed_exit).
@@ -1903,6 +1900,8 @@ def run_winrate_selector_backtest(
                     break
             from_or_start = int(day_df.index.searchsorted(from_or.index[0]))
             entry_abs_idx = from_or_start + (or_bars - 1) + entry_scan_idx
+            if day_df.index[entry_abs_idx].time() >= _winrate_eod_cutoff(day):
+                continue  # no bar left to exit on
 
             # Apply fallback_20pct stop (always active, mirrors PositionMonitor with stop_pct=0).
             # For CAUTION timed exit: live engine drain fires at OR close (or_bars*5m after start),

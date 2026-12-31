@@ -9,6 +9,7 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
 
 ## Summary
 
+- **Read first (2026-12-26): most of the book's profit is hindsight** (section 28). The same process run blind on 2025 data made about $4 a trade in 2026.
 - **No ticker's own 2026 patterns have carried to its earlier years** (QBTS, RGTI, ASTS). The top 3 picked on each
   ticker's 2026 by a procedure fixed in advance lost in most earlier years, and the yearly walk-forward of that procedure
   lost or broke even on every ticker. Switching between patterns did worse still on QBTS.
@@ -87,6 +88,19 @@ Scripts: `analysis_scripts/ten_ticker_intraday_dec_2026/` (README there). Output
 - **Leverage (section 21):** flat every night, so intraday buying power is enough. Compounded from $10k: 3× (whole
   account a trade) $64.5M, −36.6% drawdown, worst day −28.6%; 2× $4.7M, −24.1%; after a 40% yearly tax 3× ≈ $10.2M.
   Sizes past ~$1M a trade are not tradable in these names; suggested 2× or a capped 3×.
+- **Sizing by trades in the day (section 22), at the planned live settings** (book +$96.1k, drawdown −10.1%): one-trade days
+  barely pay (+$10 a trade, against +$84 and +$113 on two- and three-trade days). Splitting the unused slot over the open
+  trades on two-trade days: +$113.1k, −12.0%, better in all 7 years, worth building. Doubling three-trade days (up to $60k
+  in use): +$146.7k, −12.4%, but 83% of the gain is 2025–26, so paper first. Both: +$163.8k.
+- **IONQ (section 23): not a replacement for QBTS.** QBTS's rule makes +$28 a trade on IONQ (QBTS +$124) and the swap lowers the
+  book to +$91.4k, drawdown −15.7%. No rule stands out in IONQ's 2026. One lead for paper: buy at 09:35 after a drop of over
+  0.8 ADR on MA-down days, 0.3 ADR stop: 30 trades, +$246 a trade; in the book +$2.2k, few slot conflicts, nothing on top of
+  the idle slot, +$9.1k with the three-trade doubling (three days make all of it). IONQ lost its 2026 ground intraday (−45%,
+  overnight +8%); a second paper rule follows its 10:00 move against QQQ for two hours: 127 trades, +$68 a trade, 6 of 6
+  years, but luck finds a rule as steady about half the time.
+- **BE buys only since 2026-12-26 (section 25).** Over 2020–26 its gap-down buys made +$15.5k (115 trades), its gap-up shorts −$1.1k (136). Book at
+  live settings +$95.3k → +$98.6k, all of it from 2026; drawdown −10.1% → −11.7%. Sections 1–24 have BE both ways.
+- **BE's downtrend short (12-30, paper only):** see section 17 of [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md). The book's BE rule is unchanged; it does better after a down day (section 18 there).
 - **Next:** test a market-crash pause for the book's buy-the-dip rules (CRWD, PLTR, ALAB weak-close, BE long, MRNA).
   New tickers are added one at a time only when a ticker-specific rule improves the book (as with MRNA); rules that carry
   across tickers are a bonus.
@@ -616,6 +630,8 @@ handover chain, steadiness and recent character. None worked.
   flat for 3 months, as in Aug–Oct before; 4–37 trades a rule can't tell a break from a flat spell.
 
 ### 8.8 BE rule card and P&L by year
+
+**Since 2026-12-26 BE only buys (gap down): section 25.** The card below is the two-sided rule.
 
 **Gap fade:** if the open is more than 0.5 ADR (20-day average high − low) from the prior close, enter at the 09:35
 bar's close against the gap (gap up → short, gap down → buy) and hold to the close, no stop. $10k a trade.
@@ -1350,6 +1366,8 @@ best ratio of P&L to drawdown (+$109k, −$3.6k).
 
 ### 18.2 The default book: 12 rules, max 3 a day (`top3_book.py`)
 
+(BE only buys since 2026-12-26: section 25. The numbers here have it both ways.)
+
 Rules and entry slots: 09:35 — BE gap fade, ALAB prior-big fade, ALAB weak-close buy, CRWD bounce, PLTR gap-down buy;
 09:45 — APP QQQ agree long; 10:00 — QBTS / RGTI / ASTS agree, SNDK / CRWV gap follow; 10:30 — MRNA QQQ catch-up. Earlier
 slots fill first; within a slot rules rank by their trailing $/trade.
@@ -1552,8 +1570,422 @@ account is in the market 09:35 → close. Fixed book of 19.4, compounded from $1
 (fixed $10k trades on a $10k account, 3× on 3-trade days): +1,024% (+$102.4k), max drawdown −21% of the peak (−17.7% in
 2020).
 
-- **One day can take over a quarter of the account at 3×:** 2020-07-15, all three trades lost (−28.6%); next worst −15.8%.
+- **One day can take over a quarter of the account at 3×:** 2020-07-15, both trades lost (−28.6%; the BE short alone −24.2%); next worst −15.8%.
 - **The compounded figures are not reachable:** by 2025 a 3× trade is over $1M, more than ALAB, QBTS or RGTI take at
   09:35 at a 15 bps cost; results flatten once trades are large.
 - **Hindsight is multiplied too.** A fast sell-off like Feb–Apr 2020 hits the buy-the-dip rules together.
 - **Suggested:** 2× (−24% drawdown), or 3× with a cap on each trade's size (e.g. $50k–100k).
+
+## 22. Sizing by the number of trades in the day, at the planned live settings (`sizing_live.py`)
+
+The book as the engine would trade it: the config's fixed ranks, restricted shorts skipped, no stop check after 15:45, days
+with missing bars kept. 1,502 trades on 965 days, 2020-01-02 .. 2026-12-22, $10k a slot on $30k, not compounded, after cost:
+**+$96,059, max drawdown −10.1%** (+$102.4k at the study's looser settings of 19.4). Reports with 2026 by month:
+`backtest_result/hgtp_sizing/1_idle_slot_live.md` and `2_three_trade_doubling_live.md`.
+
+### 22.1 One-trade days barely pay
+
+| Trades that day | Days | Trades | Win rate | $ a trade | Total |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 575 | 575 | 51.7% | +$10 | +$5.7k |
+| 2 | 243 | 486 | 54.7% | +$84 | +$40.7k |
+| 3 | 147 | 441 | 58.3% | +$113 | +$49.6k |
+
+One-trade days are 60% of the days and 6% of the P&L. APP is 265 of them at +$2 a trade; MRNA (85, +$54) and BE (95, +$44)
+do better, ASTS alone lost (30, −$136). Not a filter: how many rules will fire is not known at entry.
+
+### 22.2 The two ways to add money, and what they make
+
+- **Idle slot (two-trade days):** the unused $10k is split over the trades still open once no other rule can fire: at 10:00
+  when MRNA (the only rule after 10:00) is not in its MA-up stage, else at 10:30. Never over $30k in use.
+- **Doubling (three-trade days):** when the third trade fires, $10k more in each trade still open. Up to $60k in use: 2×
+  intraday margin on $30k, or $60k of capital.
+
+Added money goes in at that bar's close, pays the same cost, leaves with the trade, and is not added to a restricted short.
+
+| Version | Total | Change | Max drawdown (of $30k) | Worst day | Daily Sharpe* |
+| --- | --- | --- | --- | --- | --- |
+| Book | +$96.1k | | −10.1% | −$2.9k | 2.84 |
+| **Idle slot** | **+$113.1k** | **+$17.1k** | −12.0% | −$3.2k | 2.93 |
+| **Doubling** | **+$146.7k** | **+$50.7k** | −12.4% | −$2.9k | 2.92 |
+| **Both** | **+$163.8k** | **+$67.7k** | −12.4% | −$3.2k | 3.05 |
+| Second trade $20k, third still taken (up to $40k) | +$128.2k | +$32.1k | −16.0% | −$3.3k | 2.82 |
+| Second trade $20k, third skipped (max $30k) | +$109.9k | +$13.9k | −16.4% | −$3.3k | 2.66 |
+| Every trade doubled | +$192.1k | +$96.1k | −20.3% | −$5.7k | 2.84 |
+
+\*Over days with a trade only, so higher than section 20's; compare within this table. Whole shares cost about 1% of each total.
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Book | +$4.2k | +$8.5k | +$6.4k | +$2.2k | +$15.4k | +$29.5k | +$29.8k |
+| Idle slot | +$5.6k | +$9.9k | +$7.1k | +$3.3k | +$20.9k | +$32.0k | +$34.4k |
+| Doubling | +$4.2k | +$9.8k | +$12.2k | +$0.5k | +$18.8k | +$53.1k | +$48.1k |
+| Both | +$5.6k | +$11.2k | +$12.9k | +$1.6k | +$24.2k | +$55.6k | +$52.7k |
+| Three-trade days | 0 | 5 | 4 | 4 | 11 | 45 | 78 |
+
+### 22.3 What to do with them
+
+- **Idle slot: worth building.** Better in all 7 years, +$70 a two-trade day (std err $17), at 10:00 and at 10:30 alike; 41% of
+  the gain is from 2025–26. It is more money at work, not a better edge: the Sharpe hardly moves.
+- **Doubling: paper trade it first.** +$345 a three-trade day (std err $71), but 83% of the gain is from 2025–26, the best 10
+  days make 53% of it, and it hurt 2023. Its small drawdown may not last: the book's worst day (2020-07-15) had two trades.
+- **A third trade at 10:30 is not worth doubling** (−$0.8k over 22 days); the gain comes from 09:35 (+$17.5k, 19 days), 09:45
+  (+$6.2k, 13) and 10:00 (+$27.7k, 93).
+- **Doubling the second trade is worse for its risk:** a deeper drawdown than the idle slot and, kept within $30k, less money.
+- The engine can't add to an open trade yet. The rules were chosen on this data, so all of it carries the book's hindsight.
+
+### 22.4 With a fourth slot (2026-12-26): the rules stay as they are
+
+Asked: how do the idle slot and the doubling change with the fourth slot shared by SPCX, FTNT and MPC (section 22 of
+[intra_day_stock_pattern_discovery_dec_2026.md](intra_day_stock_pattern_discovery_dec_2026.md)), and is there a better use of the free slot and the backup
+cash? `sizing_four_slots.py`, 18 plans, to 2026-12-24, BE buys only, output `logs/stock_pattern_20261212/sizing_four_slots_out.txt`.
+
+**Decision: don't change the idle-slot and doubling rules.** They count and add to the book's own trades only; the fourth slot's trade stays at $10k. No plan
+improves the return for the risk: they move profit, drawdown and cash together.
+
+| Plan | Peak cash | 2026 | Drawdown | Sharpe* | 2020–25 | Drawdown | Sharpe* |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Book, nothing added | $30k | +$33,094 | −$1,977 | 4.42 | +$65,509 | −$3,513 | 1.77 |
+| Book, idle + doubling | $60k | +$57,137 | −$3,103 | 4.69 | +$107,560 | −$4,375 | 1.80 |
+| 4 slots, nothing added | $40k | +$40,314 | −$1,692 | 4.97 | +$76,661 | −$3,829 | 1.83 |
+| **4 slots, idle + doubling on the book's trades (kept)** | $70k | +$64,358 | −$2,941 | 5.07 | +$118,711 | −$4,667 | 1.84 |
+| All trades count: 2 = idle $20k split, 3+ = doubled | $80k | +$71,093 | −$3,932 | 4.94 | +$144,252 | −$5,265 | 1.88 |
+| Book's trades doubled on days with two or more | $70k | +$68,945 | −$3,932 | 5.04 | +$128,654 | −$4,667 | 1.86 |
+| 2.5× on two-trade days, 2× on three | $70k | +$73,532 | −$4,924 | 4.96 | +$138,597 | −$5,258 | 1.86 |
+| 3× on three-trade days | $100k | +$83,815 | −$3,759 | 4.92 | +$150,818 | −$6,390 | 1.76 |
+| Every trade doubled | $80k | +$80,628 | −$3,385 | 4.97 | +$153,322 | −$7,658 | 1.83 |
+
+\*Over all days, so lower than in 22.2.
+
+What $10k added earned, by where it went:
+
+| Added to | 2020–25 | 2026 |
+| --- | --- | --- |
+| Book trades, three book trades that day (slot empty / used) | +$114 / +$214 | +$60 / +$130 |
+| Book trades, two book trades that day (slot empty / used) | +$81 / +$47 | +$39 / +$91 |
+| The slot's trade, two book trades that day | +$19 | −$9 |
+| One book trade and the slot's trade (book / slot) | +$13 / +$21 | +$28 / +$5 |
+
+- **More signals mean more profit a trade but also more risk:** money added on days with two or three book trades earns more than a usual trade, yet the Sharpe
+  does not move, so the count of signals is a reason to size up, not an edge of its own.
+- **The fourth slot's trade is not a signal for the others** and should not count: counting it adds money on the weak one-plus-one days.
+- Adding only to trades that are ahead: no consistent difference.
+- With $70k of own cash, $17.5k a slot and no additions comes to about the same (+$70.5k in 2026, drawdown about −$3.0k; 2020–25 about −$6.7k). Additions
+  only make sense if the backup is margin or cash used elsewhere.
+- If the rules are ever changed, the candidate is doubling the book's trades on days with two or more. The 18 plans were compared on the years the rules
+  were found on, and the engine still can't add to an open trade.
+
+**Tested, not adopted: doubling on two or more trades** (four slots, against today's rule)
+
+| | Today's rule | 2+ book trades | 2+ trades, the slot's counted and doubled too |
+| --- | --- | --- | --- |
+| 2026 | +$64,358 | +$68,945 | +$71,093 |
+| Drawdown / worst day / Sharpe, 2026 | −$2,941 / −$1,510 / 5.07 | −$3,932 / −$1,662 / 5.04 | −$3,932 / −$1,662 / 4.94 |
+| 2020–25 | +$118,711 | +$128,654 | +$144,252 |
+| Drawdown / worst day / Sharpe, 2020–25 | −$4,667 / −$2,194 / 1.84 | −$4,667 / −$2,979 / 1.86 | −$5,265 / −$2,979 / 1.88 |
+| Peak cash | $70k | $70k | $80k |
+
+- It differs from today's rule only on days with two book trades: $10k more in each instead of the idle $10k split. Better in all 7 years, for a third more drawdown in
+  2026; the money added beyond today's rule earned +$62–68 per $10k, against +$86–131 for today's additions.
+
+**Tested, not adopted: doubling only on a fourth signal** (three book trades and a trade in the shared slot, which is known from 09:35)
+
+| $10k added to each book trade earned | With a fourth signal | Slot empty | Gap as large by chance |
+| --- | --- | --- | --- |
+| 2020–25 | +$214 (40 days) | +$114 (19 days) | 19% |
+| 2026 | +$130 (34 days) | +$62 (36 days) | 7% |
+| All | +$175 (74 days) | +$80 (55 days) | 3% |
+
+- As a rule it gives up +$6.2k in 2026 and +$6.5k over 2020–25: +$58,147 (Sharpe 5.11, drawdown −$2,325) and +$112,241 (1.79). Three-signal days pay too.
+- Not proven: one of many comparisons on the same years, and on two-trade days a slot trade went with worse results in 2020–25 (+$47 against +$81) and better in
+  2026 (+$91 against +$39). By the slot's ticker: FTNT +$181 (49 days), MPC +$216 (18), SPCX +$31 (7).
+- Track three- and four-signal days apart in paper trading. If the gap holds, add more on four-signal days rather than nothing on the others.
+
+## 23. IONQ: in place of QBTS, and rules of its own (`ionq_rules.py`, `intraday_capture.py`, `against_qqq.py`)
+
+Asked because QBTS has closed under $10 since mid-November 2026, where the book skips it. Planned live settings of section 22,
+$10k a trade, to 2026-12-23 (book +$96,359, drawdown −10.1%). IONQ was above $10 on parts of 2021–24 and all of 2025–26; its
+daily returns since 2025 correlate 0.75 with QBTS and 0.80 with RGTI.
+
+### 23.1 The book's rules unchanged on IONQ
+
+| Rule | Trades | $ a trade | Total | 2026 |
+| --- | --- | --- | --- | --- |
+| **QBTS on its own rule** (gap + trend agree) | 62 | +$124 | +$7.7k | +$3.4k |
+| The same rule on IONQ | 91 | +$28 | +$2.6k | +$1.1k |
+| ALAB prior-big-day fade | 53 | +$90 | +$4.8k | +$1.4k |
+| ALAB weak-close buy | 81 | +$38 | +$3.1k | +$0.8k |
+| APP QQQ agree | 281 | +$27 | +$7.5k | −$6.0k |
+| SNDK / CRWV gap follow | 196 | +$26 | +$5.1k | +$2.4k |
+| BE gap fade | 106 | −$24 | −$2.6k | −$5.6k |
+| MRNA catch-up | 61 | −$50 | −$3.1k | +$1.6k |
+| CRWD bounce | 31 | −$56 | −$1.7k | −$1.7k |
+| PLTR gap-down buy | 50 | −$76 | −$3.8k | −$3.5k |
+
+IONQ for QBTS: book +$91.4k, drawdown −15.7%. Both on the same rule: +$96.1k, −15.4%. Neither: +$89.2k, −10.6%.
+**QBTS stays.**
+
+### 23.2 Looking for IONQ's own rule, 2026 first
+
+- **2026 has no strong pattern.** Of 432 rules with 15+ trades, 48 were positive in both halves and none reached t = 2 (best 1.84).
+  The 20 best made −$17 a trade before 2026 (all rules −$10): being good in 2026 said nothing about earlier years.
+- **Its character changed:** following the 10:00 move made +$7.8k in 2025 and −$9.8k in 2026. The standard run's 2026 top 3 lost
+  in every earlier year, and the walk-forward lost $6k–16k in 2026.
+- **Lead 1, buy after a big down day:** prior open → close below −0.8 ADR, MA-down, buy 09:35, 0.3 ADR stop, else the close.
+
+| | Trades | Win rate | $ a trade | Total |
+| --- | --- | --- | --- | --- |
+| 2026 | 16 | 50% | +$155 | +$2.5k |
+| 2021–25 | 14 | 50% | +$351 | +$4.9k |
+
+  Positive in all four years it traded (2022, 2024, 2025, 2026), with every cutoff from 0.5 to 1.0 ADR and every stop tried
+  in both periods. The short side lost $2.5k before 2026 and is left out.
+- **Lead 2, follow a gap up at 10:00 to the close:** +$81 a trade in 2026 (38), +$65 before (70), but losing 2021 and 2023, and
+  it lowers the book to +$94.3k with a −14.8% drawdown. Dropped.
+
+### 23.3 Lead 1 in the book
+
++$98.5k (+$2.2k), drawdown unchanged; 2025 −$0.9k, 2026 +$2.7k. **Slot conflicts are rare:** 7 of 30 signals fell on days that
+already had three trades. IONQ pushed out 4 later trades (+$1.6k, IONQ +$1.7k on those days) and was skipped 3 times (+$3.6k
+missed). A 0.6 ADR cutoff conflicts on 14 of 56 days.
+
+| Sizing of section 22 | Without IONQ | With IONQ | Change |
+| --- | --- | --- | --- |
+| Plain book | +$96.4k | +$98.5k | +$2.2k |
+| Idle slot on two-trade days | +$113.4k | +$113.3k | −$0.1k |
+| Three-trade days doubled | +$147.0k | +$156.1k | +$9.1k |
+| Both | +$164.1k | +$170.9k | +$6.8k |
+
+On 11 of its 27 trading days IONQ turns a two-trade day into a three-trade day: it takes the money the idle slot would have
+used, and gives the doubling more days (147 → 158). Three days (2026-02-06, 04-02, 11-06) make all of the doubling's gain.
+
+**Status: paper only,** for 15–20 signals (about a year). 30 trades, picked after seeing both periods, are too few; with the
+idle slot alone it adds nothing.
+
+### 23.4 QBTS below $10
+
+| QBTS's rule | Trades | Win rate | $ a trade | Total |
+| --- | --- | --- | --- | --- |
+| Last 6 months, prior close $10+ | 17 | 71% | +$153 | +$2.6k |
+| Last 6 months, under $10 | 4 | 75% | +$251 | +$1.0k |
+| 2023–26, under $10 | 35 | 51% | +$47 | +$1.7k |
+
+It still made money, but on four trades. Allowing QBTS from $5 leaves the book at +$96.3k with a −12.4% drawdown. **The $10 limit
+stays;** follow QBTS's $5–10 signals on paper (the price limit is one number for all tickers, so that needs a small change).
+
+### 23.5 Overnight, intraday, and catching the intraday moves
+
+Sums of daily log returns, before costs, every session (2026 to 12-23; compounded: overnight +9%, intraday −36%, total −30%):
+
+| | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Overnight | +125% | +9% | +40% | +55% | +43% | +8% |
+| Intraday | −82% | −167% | +87% | +67% | −35% | −45% |
+
+- **2026's fall was all intraday,** but not one-way: 45% of days up, 3.9% average open → close move, months from +55% (May) to
+  −39% (July). After costs, buying every open lost $5.1k and holding every night lost $1.7k.
+- **By the clock:** 09:30–10:00 moves 2.5% on average, every later half hour under 1.4%. 12:30–13:30 was the weakest (−33%), less
+  than the ≈ 37% it costs to short it every day. One half hour does not predict the next (correlations −0.18 to +0.11).
+- **A grid of 20,700 rules** (8 entry times, follow / fade, move size, QQQ, gap, MA stage, volume; 10 exits) finds nothing that
+  carries: the top 20 of 2026 H1 fell from +$100 to +$1 a trade in H2; the top 20 of 2026 made −$31 before. The best t in 2026
+  (3.62) is what random day signs give (median 3.69).
+- **The most steady one:** at 10:00 IONQ is over 0.25 ADR from its open and QQQ is on the other side of its own open → follow IONQ
+  for two hours, no stop. 66 rules of the grid were this steady (both halves of 2026, 4+ of 5 earlier years); random day signs
+  give 56, and one as good as the best in 48% of runs.
+- Its neighbours mostly hold (entry 09:45–10:15, size 0–0.35 ADR, 90–180 minutes), but held to the close it lost $0.7k in 2026, and
+  from 10:30 it made nothing before 2026.
+
+### 23.6 The two paper rules side by side
+
+| | A. Buy after a big down day (23.2) | B. Follow IONQ against QQQ (23.5) |
+| --- | --- | --- |
+| Entry | 09:35, prior open → close below −0.8 ADR, MA-down | 10:00, moved over 0.25 ADR, QQQ the other way, both sides |
+| Exit | 0.3 ADR stop, else the close | 12:00, no stop |
+| 2026 | 16 trades, +$2.5k | 37 trades, +$2.7k |
+| 2021–25 | 14 trades, +$4.9k | 90 trades, +$6.0k |
+| $ a trade, win rate | +$246, 50% | +$68, 57% |
+| Average win / loss | +$763 / −$270 | +$277 / −$214 |
+| Worst trade, max drawdown | −$479, −$1.5k | −$744, −$1.7k |
+| Best 3 trades' share of the profit | 72% | 29% |
+| Years positive | 4 of the 4 it traded | 6 of 6 |
+| The book's 11 other tickers, 2026 | +$106 a trade (101) | −$3 (433) |
+| The same, before 2026 | −$5 (204) | −$7 (1,277) |
+
+They shared 3 days. A is the better lead: more a trade, and in 2026 it also paid on QBTS, RGTI, ASTS, ALAB and CRWV, though not on
+the others or before 2026, so it may belong to this year's market. B builds a sample faster. The luck test was run on B only.
+**Both are paper only;** neither is in the book or its config. Buying IONQ on A's days is rare (16 in 2026), so judge each after
+15–20 signals. B's book effect was not tested, and the engine has no rule type or timed exit for it yet.
+
+## 24. The book against the wave and win-rate engines on deployed capital (2026-12-25)
+
+Three backtests on one measure: 2020-01-02 to 2026-12-24 (the book to 12-18), fixed size, not compounded. **Return on
+deployed** = P&L ÷ the most money open at once on a trading day, averaged over the days with trades. Book = the frozen
+live-settings ledger (`backtest_result/hgtp_baseline/live_signals.csv`, 1,503 trades, $10k a trade, 3 slots). Wave = the
+monthly plan's intraday trades, no overnight holds. Win-rate = the engine's current setup.
+
+### 24.1 All three at 8 bps a round trip
+
+| Year | Win-rate | Wave intraday | Book |
+| --- | --- | --- | --- |
+| 2020 | −44.8% | −29.4% | +32.3% |
+| 2021 | −11.1% | +5.0% | +72.3% |
+| 2022 | −19.3% | +14.3% | +62.1% |
+| 2023 | +11.8% | +30.1% | +26.6% |
+| 2024 | +7.9% | +4.1% | +117.5% |
+| 2025 | +19.2% | +7.9% | +179.4% |
+| 2026 | +31.9% | +74.1% | +156.4% |
+| **Average a year** | **−0.5%** | **+17.3%** | **+97.1%** |
+| Average of 2020–23 | −15.9% | +5.0% | +48.3% |
+| Worst drop, % of deployed | −95% | −50% | −18% |
+| Trades | 5,098 | 7,356 | 1,503 |
+| Profit per dollar traded, before costs | 8 bps | 14 bps | 78 bps |
+
+### 24.2 Average a year on deployed, by cost
+
+| Round-trip cost | Win-rate | Wave intraday | Book |
+| --- | --- | --- | --- |
+| 5 bps | +8.3% | +25.6% | +101.2% |
+| 8 bps | −0.5% | +17.3% | +97.1% |
+| 10 bps | −6.4% | +11.7% | +94.3% |
+| 15 bps (the book's own assumption) | not run | −2.2% | +87.4% |
+
+The book at 15 bps: +$95.0k, $15,523 deployed on an average trading day, 965 days with trades. Win-rate was replayed at each
+cost; for the other two the cost was changed on the same trades.
+
+### 24.3 Reading it
+
+- **Costs hardly matter to the book,** which makes few trades with a lot of profit in each. They decide the other two.
+- **Its lead is flattered by hindsight, so don't expect +97% a year.** Tickers and rules were picked on data that includes
+  2025–26, while wave re-picks its tickers each month from past data. QBTS, RGTI, ALAB, SNDK and CRWV have no trades in
+  2020–23 and made 236 of 2026's 438 trades and $25.3k of its $29.8k (at 15 bps).
+- **2020–23 is the more careful guide:** still ahead of the other two, but the hindsight applies there too.
+- **Not proven live:** the first mock session is 2026-12-28. Telling the edge from luck takes about 580 trades, so the mock
+  run checks that the engine works, not that it makes money.
+- **Order of priority:** book, wave, win-rate.
+
+Details: wave in [`wave_risk_reward_strategy_ticker_params_tunning.md`](wave_risk_reward_strategy_ticker_params_tunning.md),
+Finding 53; win-rate in [`WIN_RATE_SELECTOR_BACKTEST.md`](../ticker_selection/WIN_RATE_SELECTOR_BACKTEST.md), section "Costs,
+the current stop, and return on deployed capital". One-off scripts, not in the repo.
+
+## 25. BE buys only (`be_check.py`, 2026-12-26)
+
+**BE's default is now the buy side of its gap fade:** gap down > 0.5 ADR, buy the 09:35 close, sell the close. User's decision; `side`
+is `long` in `monitor_configs/2026-12-22_hgtp.json`, rank unchanged at 0.67. Asked because BE lost $1,731 on 25 trades in the 13
+weeks from Sep 28, the worst ticker in 7 of them. Live settings, $10k a trade, 15 bps, to 2026-12-23 (output
+`logs/stock_pattern_20261212/be_check_out.txt`). **Sections 1–24 and the SPCX and ANT studies used BE both ways.**
+
+### 25.1 Fading, or a losing stretch?
+
+Unusually bad, but inside the rule's past range, so not proof that it broke:
+
+- 1.5% of earlier runs of 25 trades were this bad (worst −$2,340); 25 drawn at random do it 8% of the time.
+- The drop from the peak is −$2,656 (deepest before: −$3,026). The last 30 trades average −$33, above the old pause level (−$94).
+- Big gaps still fill as often as in early 2026 (23% against 27%). But all of 2026 is weak: −$941 on 60 trades, 2025 made +$5,567.
+
+### 25.2 The two sides
+
+| | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | Total | $ a trade |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Buys (gap down) | +1,742 / 12 | +2,518 / 12 | +2,821 / 16 | −114 / 15 | +2,008 / 14 | +6,048 / 21 | +432 / 25 | **+$15,455 / 115** | +$134 |
+| Shorts (gap up) | −3,163 / 6 | −58 / 20 | −441 / 15 | +1,923 / 21 | +2,488 / 17 | −481 / 22 | −1,373 / 35 | **−$1,105 / 136** | −$8 |
+
+- The buys made money in 6 of 7 years, the shorts in 2. Six shorts in 2020 lost $3,163; without them the shorts made about +$2,100.
+- The last 13 weeks: buys −$145 / 14 (36% won, 60% in 2020–25), shorts −$1,586 / 11. **The buys are not strong now either.**
+- The gap-down buy also carried to other tickers (PLTR's rule, sections 14 and 16); the gap-up short did not (PLTR $0 on 113 trades, section 14.3).
+
+### 25.3 The book
+
+| Book, freed slots go to the next signal | 2020–25 | 2026 | 2020–26 | Max drawdown | Last 13 weeks |
+| --- | --- | --- | --- | --- | --- |
+| BE both ways (old) | +$65,193 | +$30,137 | +$95,330 (1,506) | −$3,042 (−10.1%) | +$8,859 |
+| **BE buys only (new default)** | **+$65,509** | **+$33,094** | **+$98,603 (1,385)** | **−$3,513 (−11.7%)** | **+$11,758** |
+| No BE | +$52,380 | +$34,099 | +$86,478 (1,295) | −$3,755 (−12.5%) | +$12,986 |
+
+- **The gain is all 2026** (+$2,957); before that it is level. The drawdown is $471 deeper. The sides were split after seeing BE's losses, so
+  read this as "the shorts add nothing", not as +$3,000 a year. Fewer trades and no BE borrow or short-sale limits are the sure part.
+- Dropping BE looks best only lately; it would have cost $12,800 over 2020–25.
+- With the sizings of section 22: idle slot +$111.6k → +$113.1k (drawdown −12.0% → −12.2%); three-trade days doubled +$146.0k →
+  +$150.2k, but −12.4% → −16.0%.
+- A rank of 1.34 (the buys' own average) would add $758, all in 2026: not used.
+- **SPCX and ANT on the new book** barely change: SPCX +$2,664 since Jun 23 (was +$3,512: the trades it pushes out now made money), ANT +$4,535
+  since Nov 24 (was +$4,259). Outputs `spcx_book_be_long_out.txt`, `ant_book_be_long_out.txt`.
+
+### 25.4 Watching it
+
+- **Pause BE** when its last 30 buys average below −$12 (the 5% level of section 12.6's method for the buys alone; now +$75) or the drawdown passes
+  2× −$1,874. This replaces −$94, which was for both sides. BE now buys about 20 times a year, so 30 trades take over a year.
+- **IONQ's study file** `ionq_book.json` keeps BE both ways, so section 23 can be rerun as written.
+- **Shorts:** `be_check.py` keeps counting them on past bars. No engine logs them: a config takes one gap rule per ticker.
+- **The mock engine reads its own config,** changed to buys only on 2026-12-26, before its first session. When `hgtp-additions` is merged, its copy of
+  the config, `hgtp_report.py`'s limits for BE (made for both sides) and the tests that expect them need the same change.
+
+## 26. DELL for CRWD (2026-12-26)
+
+**The book is now 11 tickers and 13 rules: DELL's two rules replace CRWD's, and CRWD's rule moves to the shared fourth slot,** second in line behind SPCX. The idle-slot and
+doubling rules (22.4) don't change. The study, by year and by plan: section 23 of
+[intra_day_stock_pattern_discovery_dec_2026.md](intra_day_stock_pattern_discovery_dec_2026.md).
+
+| 3 slots, fourth slot, idle and doubling | 2020–25 | 2026 | Drawdown 2026 | Worst day 2026 |
+| --- | --- | --- | --- | --- |
+| 12 rules with CRWD; SPCX > FTNT > MPC | +$118,711 | +$64,358 | −$2,941 | −$1,510 |
+| **13 rules with DELL; SPCX > CRWD > FTNT > MPC** | **+$126,565** | **+$78,573** | −$3,084 | −$2,598 |
+
+- **A bet on 2026:** DELL's gap buy made +$125 a trade in 2026 and +$4 over 2020–25. More profit comes with more money in the market, not a better return for the risk.
+- **The mock engine keeps doubling only the trades that opened with the third one** (+$71,490 in 2026, worst day −$2,119); the table above doubles all three. At about equal risk
+  the two make the same: section 23.5 of that doc.
+- Config: `monitor_configs/2026-12-28_hgtp.json` on the branch `hgtp-additions`. The studies above keep the 12-rule book of `2026-12-22_hgtp.json`.
+
+## 27. The current book by year, against the wave engine, with and without doubling (`book_by_year.py`, 2026-12-26)
+
+**The book makes more per dollar at work than wave in every year except 2022, and doubling isn't where that comes from.** The book of section 26 with its fourth slot, $10k a
+trade, after each ticker's cost, 2020-01-02 to 2026-12-24, not compounded. **Deployed** = the most money open at once on a day, averaged over the days with a trade, for both.
+Wave = the monthly plan with overnight holds and the gated 2× drive long (Finding 49 of
+[wave_risk_reward_strategy_ticker_params_tunning.md](wave_risk_reward_strategy_ticker_params_tunning.md)): $2k a slot, $20k, 5 bps, 2026 to Nov 25.
+
+### 27.1 By year
+
+| Year | Book, the mock's doubling | Deployed | Return | Wave | Deployed | Return |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2020 | +$8,299 | $16,886 | +49.1% | +$1,452 | $10,838 | +13.4% |
+| 2021 | +$11,212 | $18,743 | +59.8% | +$1,830 | $11,421 | +16.0% |
+| 2022 | +$7,179 | $18,817 | +38.1% | +$7,237 | $12,783 | +56.6% |
+| 2023 | +$7,233 | $20,000 | +36.2% | +$3,700 | $11,847 | +31.2% |
+| 2024 | +$23,001 | $20,881 | +110.2% | +$8,959 | $11,696 | +76.6% |
+| 2025 | +$54,197 | $31,028 | +174.7% | +$4,907 | $11,920 | +41.2% |
+| 2026 | +$71,490 | $34,569 | +206.8% | +$11,259 | $13,195 | +85.3% |
+| **Average a year** | **+$26,087** | **$22,989** | **+96.4%** | **+$5,621** | **$11,957** | **+45.8%** |
+
+### 27.2 With and without doubling
+
+| 2020–26 | The mock's doubling | Idle split only | Flat $10k a trade | Wave |
+| --- | --- | --- | --- | --- |
+| Total | +$182,611 | +$135,838 | +$128,610 | +$39,344 |
+| Average a year | +$26,087 | +$19,405 | +$18,373 | +$5,621 |
+| Return on deployed, a year | +96% | +84% | +89% | +46% |
+| The same, 2020–24 | +59% | +54% | +55% | +39% |
+| Most cash needed | $70k | $40k | $40k | $20k |
+| Return on that cash, a year | +37% | +49% | +46% | +28% |
+| Largest drawdown | −$4,681 | −$4,160 | −$3,885 | −$3,727 |
+| Worst day | −$2,119 | −$1,672 | −$1,583 | not checked |
+| Sharpe | 2.44 | 2.38 | 2.47 | not compared |
+
+### 27.3 Reading it
+
+- **Doubling adds size, not edge:** the Sharpe is the same without it. 86% of its extra $46,774 is from 2025–26, and it needs $30k more cash that is rarely used. The idle split
+  adds about $7,200 in seven years.
+- **2025–26 make 69% of the book's profit,** and its tickers and rules were picked with those years in view. Wave re-picks its tickers each month from past data. 2020–24 is the
+  better guide (59% against 39%), though not free of hindsight either.
+- **The measure matters:** on the most cash needed, wave leads the book with doubling over 2020–24 (23% a year against 16%), because the book rarely uses its $70k.
+- **Costs differ:** wave pays 5 bps a round trip, the book mostly more. The drawdowns differ too: wave's is the largest within a year, the book's over the whole period.
+- The +0.10 daily correlation with wave (section 20) is from the book before DELL and the fourth slot; not rerun.
+- **Suggested, not decided:** run both, and start live money at a flat $10k a trade ($40k), with doubling only after live three-trade days have made money. The mock keeps doubling.
+
+## 28. How much of this is hindsight? (2026-12-26)
+
+**Most of it, as far as past data can tell.** The full study: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md).
+
+- With six months of 2026 and the earlier years the search finds 6 of the 13 rules, and the rules it would have picked lost $18 a trade afterwards.
+- Tickers and rules chosen blind on 2025-12-31 made +$571 in 2026 on five tickers, +$4,678 on 20.
+- After an allowance for luck the 13 rules keep about $5 of their $60 a trade. ALAB's two rules, SNDK and QBTS hold up best; CRWV and ASTS fail.
+- **No live money on the strength of these backtests.** This replaces the suggestion of section 27.3 to start live at a flat $10k a trade: first the frozen rules have to earn
+  money in the mock and paper runs.

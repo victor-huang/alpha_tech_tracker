@@ -6,10 +6,11 @@ dollar volume, price >= --min-price, 60-session average range >= --min-range %),
 bps) and the top --picks are held for the month, --capital split --picks ways a trade, not compounded.
 
 Per-ticker trades are cached under --cache-dir (one CSV per ticker and window), so reruns and other settings are
-quick. The universe is today's listed stocks plus, with --include-delisted, Alpaca's inactive ones (names delisted
-since; some may lack data). The price floor uses the raw (unadjusted) close known at the time, not today's
-split-adjusted one. The ranking leaves out the overnight hold entered on the last session before the month (it exits
-at the month's first open, after the pick). `--rank-shorts gated|all|switched` adds the monitor's drive short + re-entry
+quick; a later --end extends the latest earlier window from 30 sessions before its end (checked against the cache on
+its last 10 sessions, else replayed in full) instead of replaying the year. The universe is today's listed stocks
+plus, with --include-delisted, Alpaca's inactive ones (names delisted since; some may lack data). The price floor
+uses the raw (unadjusted) close known at the time, not today's split-adjusted one. The ranking leaves out the
+overnight hold entered on the last session before the month (it exits at the month's first open, after the pick). `--rank-shorts gated|all|switched` adds the monitor's drive short + re-entry
 (on its gated days, every day, or every day in months that start with QQQ below its 200-day MA) to the ranking; the month's P&L here stays the core setups' (monthly_process_walk_forward
 trades the shorts).
 
@@ -18,6 +19,7 @@ trades the shorts).
 
 import argparse
 import os
+import re
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
@@ -47,6 +49,8 @@ from alpha_tech_tracker.op_momentum_strategy.trend_filters import MARKET_TICKER,
 DEFAULT_CACHE = Path(__file__).resolve().parents[1] / "backtest_result" / "ticker_screen_walk_forward"
 MIN_TRADES = 10
 LEGS_MARGIN_SESSIONS = 5
+EXTEND_REPLAY_SESSIONS = 30
+EXTEND_CHECK_SESSIONS = 10
 
 
 def by_date(daily):
@@ -94,12 +98,104 @@ def cache_path(cache_dir, ticker, start, end, short=False):
     return cache_dir / f"{ticker}_{start}_{end}{'_short' if short else ''}.csv"
 
 
-def cached_legs(tickers, start, end, cache_dir, workers, with_short=False):
+def replay_window(sessions, earlier, start):
+    """(replay start, check sessions) to extend a window cached through `earlier` instead of replaying it from
+    `start`: the replay starts EXTEND_REPLAY_SESSIONS sessions before `earlier` and must reproduce the cached trades
+    on the last EXTEND_CHECK_SESSIONS sessions before it; None when the window is too short to be worth it."""
+    before = [d for d in sessions if start <= d < earlier]
+    if len(before) <= EXTEND_REPLAY_SESSIONS:
+        return None
+    return before[-EXTEND_REPLAY_SESSIONS], set(before[-EXTEND_CHECK_SESSIONS:])
+
+
+def trade_days(column):
+    return pd.Series([date.fromisoformat(str(d)[:10]) for d in column], index=column.index, dtype=object)
+
+
+def _comparable(trades):
+    out = trades.copy()
+    for name in out.columns:
+        out[name] = out[name].round(6) if pd.api.types.is_float_dtype(out[name]) else out[name]
+    out = out.fillna("").astype(str)
+    return out.sort_values(list(out.columns)).reset_index(drop=True)
+
+
+def spliced(old, new, day_column, earlier, check):
+    """old's trades before `earlier` and new's from it on (old's last session can miss an overnight hold that exits
+    after it), or None when the two differ on the check sessions (the later replay start changed the trades)."""
+    old_days, new_days = trade_days(old[day_column]), trade_days(new[day_column])
+    if not _comparable(old[old_days.isin(check)]).equals(_comparable(new[new_days.isin(check)][list(old.columns)])):
+        return None
+    return pd.concat([old[old_days < earlier], new[new_days >= earlier]], ignore_index=True)
+
+
+def latest_earlier_end(names, prefix, end, suffix=""):
+    """The latest end before `end` among cache names `<prefix><YYYY-MM-DD><suffix>`, or None."""
+    pattern = re.compile(re.escape(prefix) + r"(\d{4}-\d{2}-\d{2})" + re.escape(suffix) + "$")
+    ends = [date.fromisoformat(m.group(1)) for m in map(pattern.match, names) if m]
+    earlier = [e for e in ends if e < end]
+    return max(earlier) if earlier else None
+
+
+def extend_legs(earlier, end, sessions, workers, legs):
+    """{ticker: legs over its window through `end`} for the tickers in `earlier` ({ticker: (window start, earlier
+    end, its cached legs)}), each replayed only from shortly before its earlier end (replay_window) and kept to the
+    `legs` kinds; a ticker whose replay differs from its cache, or whose window is too short, is left out (it needs
+    the full replay)."""
+    plans = {t: replay_window(sessions, e, s) for t, (s, e, _) in earlier.items()}
+    plans = {t: p for t, p in plans.items() if p}
+    out = {}
+    if not plans:
+        return out
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for ticker, new in zip(plans, pool.map(legs_job, [(t, plans[t][0], end) for t in plans])):
+            _, before, old = earlier[ticker]
+            joined = spliced(old, new[new.leg.isin(legs)], "day", before, plans[ticker][1])
+            if joined is None:
+                print(f"{ticker}: the replay from {plans[ticker][0]} differs from the cache through {before}; "
+                      f"replaying the whole window")
+            else:
+                out[ticker] = joined
+    return out
+
+
+def _read_legs(path):
+    return pd.read_csv(path) if os.path.getsize(path) > 1 else pd.DataFrame(columns=["ticker", "day", "leg", "pct"])
+
+
+def _extend_cached_legs(tickers, start, end, cache_dir, workers, with_short, sessions):
+    """Writes the start..end cache files of the tickers whose earlier window with the same start extends cleanly
+    (extend_legs)."""
+    kinds = (False, True) if with_short else (False,)
+    names = [p.name for p in cache_dir.glob("*.csv")]
+    earlier = {}
+    for ticker in tickers:
+        found = latest_earlier_end(names, f"{ticker}_{start}_", end, ".csv")
+        if found and all(cache_path(cache_dir, ticker, start, found, k).exists() for k in kinds):
+            old = pd.concat([_read_legs(cache_path(cache_dir, ticker, start, found, k)) for k in kinds],
+                            ignore_index=True)
+            earlier[ticker] = (start, found, old)
+    wanted = list(CORE_LEGS) + ([SHORT_LEG] if with_short else [])
+    for ticker, legs in extend_legs(earlier, end, sessions, workers, wanted).items():
+        legs[legs.leg.isin(CORE_LEGS)].to_csv(cache_path(cache_dir, ticker, start, end), index=False)
+        if with_short:
+            legs[legs.leg == SHORT_LEG].to_csv(cache_path(cache_dir, ticker, start, end, True), index=False)
+
+
+def cached_legs(tickers, start, end, cache_dir, workers, with_short=False, sessions=None):
     """Core-leg trades per ticker over start..end (and the drive short + re-entry's with with_short), from the cache
-    or computed (and cached: the core legs and the short leg in their own files)."""
+    or computed (and cached: the core legs and the short leg in their own files). With `sessions`, a ticker cached
+    through an earlier end with the same start is extended from there (extend_legs) instead of replayed in full."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     kinds = (False, True) if with_short else (False,)
-    missing = [t for t in tickers if not all(cache_path(cache_dir, t, start, end, k).exists() for k in kinds)]
+
+    def missing_now():
+        return [t for t in tickers if not all(cache_path(cache_dir, t, start, end, k).exists() for k in kinds)]
+
+    missing = missing_now()
+    if missing and sessions:
+        _extend_cached_legs(missing, start, end, cache_dir, workers, with_short, sessions)
+        missing = missing_now()
     if missing:
         with ProcessPoolExecutor(max_workers=workers) as pool:
             for ticker, legs in zip(missing, pool.map(legs_job, [(t, start, end) for t in missing])):
@@ -175,7 +271,8 @@ def run_year(year, universe, args):
     candidates = sorted({t for names in passers.values() for t in names})
     legs_start = [d for d in sessions if d < starts[0]][-(args.lookback + LEGS_MARGIN_SESSIONS)]
     print(f"{year}: {len(universe)} stocks, {len(candidates)} pass the screen in some month; trades {legs_start}..{end}")
-    legs = cached_legs(candidates, legs_start, end, Path(args.cache_dir), args.workers, args.rank_shorts != "none")
+    legs = cached_legs(candidates, legs_start, end, Path(args.cache_dir), args.workers, args.rank_shorts != "none",
+                       sessions)
     night_ok = session_flags(market_trend(pd.DataFrame({"close": qqq["Close"].astype(float)}, index=qqq.index)),
                              sorted(set(legs.day)), "overnight_ok")
     year_sessions = [d for d in sessions if d >= legs_start]

@@ -24,6 +24,7 @@ from .config import (
 )
 from .models import SignalEvent, _D, _FiveMinBar
 from .replay import _now_et
+from .wave_strategy.session import regular_bars
 
 logger = logging.getLogger(__name__)
 
@@ -921,8 +922,7 @@ class LiveSignalEngine:
                 self._history[ticker] = pd.DataFrame(columns=empty_cols)
                 logger.warning("No warmup data for %s", ticker)
                 continue
-            df = df.copy()
-            df = df[df.index < cutoff]
+            df = regular_bars(df[df.index < cutoff]).copy()
             if df.empty:
                 self._history[ticker] = pd.DataFrame(columns=empty_cols)
                 logger.warning("No warmup data for %s after date clip", ticker)
@@ -971,7 +971,7 @@ class LiveSignalEngine:
 
         bars_dict = self._market_data_client.warmup(self._tickers, start_dt, end_dt)
         for ticker in self._tickers:
-            df = bars_dict.get(ticker, pd.DataFrame())
+            df = regular_bars(bars_dict.get(ticker, pd.DataFrame()))  # an early close is followed by after-hours bars
             if not df.empty:
                 df = df.copy()
                 df["MA20"] = df["Close"].rolling(20).mean()

@@ -153,7 +153,7 @@ stopout position — before deducting from `_window_returned` or entering the DD
 
 ---
 
-## G41 — Post-RECOVER count-based slot check allows re-entry when DD already consumed all capital
+## ~~G41 — Post-RECOVER count-based slot check allows re-entry when DD already consumed all capital~~ ✓ Fixed
 
 **File:** `trade_engine.py` `_recover_session()` / `_drain_pending_signals_for_window()`
 **Severity:** High — live engine can deploy up to 2× the window budget after a TS stream reconnect
@@ -177,7 +177,10 @@ but has no knowledge of DD add-on capital that was already consumed (the add-on 
 is gone). The effective remaining budget is therefore overstated by the add-on amount (~$8k),
 and the count-based gate is not a safe backup because DD drops count from 2 → 1.
 
-**Fix:** `_rebuild_window_returned()` must account for DD add-on capital. One approach:
+**Fixed (2026-12-30):** `_restore_session()` counts the slots of closed trades and add-ons too, as an uninterrupted
+session does, and a double-down that fired or whose time has passed does not fire again.
+
+**Fix as first proposed:** `_rebuild_window_returned()` must account for DD add-on capital. One approach:
 persist a `window_dd_deployed` field on `_window_state` that is checkpointed to disk and
 restored on RECOVER — so the remaining-budget calculation is:
 `remaining = initial_budget - recovered_slot_capital - window_dd_deployed`.

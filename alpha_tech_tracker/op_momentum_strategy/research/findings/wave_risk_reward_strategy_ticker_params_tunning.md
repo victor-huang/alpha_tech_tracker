@@ -3140,6 +3140,37 @@ Finding 50's (+$49,408).
 brake adds return only by taking a deeper drawdown, at a worse ratio than 2×; there is no evidence that the bad 3×
 years can be seen coming.
 
+## Finding 53 — Intraday trades alone on deployed capital, at 5 to 15 bps (2020–2026): most of the profit is 2026
+
+Run 2026-12-25, 2020-01-02 to 2026-12-24. The monthly plan with the picks-21 gated 2× drive long (Finding 49), no drive short
+re-entry (Finding 48) and tickers ranked with `--rank-shorts none`; $2k slots, $20k, not compounded. **Overnight holds are
+left out,** as in the paper run. Deployed = each trading day's most money open at once, averaged over the year.
+
+| Year | P&L at 5 bps | Avg deployed | 5 bps | 8 bps | 10 bps | 15 bps |
+|---|---|---|---|---|---|---|
+| 2020 | −$1,983 | $9,492 | −20.9% | −29.4% | −35.0% | −49.2% |
+| 2021 | +$1,311 | $9,587 | +13.7% | +5.0% | −0.9% | −15.4% |
+| 2022 | +$2,852 | $12,658 | +22.5% | +14.3% | +8.9% | −4.8% |
+| 2023 | +$4,125 | $10,770 | +38.3% | +30.1% | +24.6% | +11.0% |
+| 2024 | +$1,289 | $10,148 | +12.7% | +4.1% | −1.7% | −16.1% |
+| 2025 | +$1,695 | $10,611 | +16.0% | +7.9% | +2.5% | −11.0% |
+| 2026 to 12-24 | +$10,071 | $12,238 | +82.3% | +74.1% | +68.6% | +54.9% |
+| **Total** | **+$19,362** | **$10,787** | **+179.5%** | **+121.1%** | **+82.1%** | **−15.3%** |
+| **Average a year** | | | **+25.6%** | **+17.3%** | **+11.7%** | **−2.2%** |
+| Average a year, 2020–25 | | | +14.7% | +6.3% | +0.7% | −13.2% |
+| Worst drop, % of deployed | | | −40% | −50% | −56% | −94% |
+
+- **Costs decide it.** The trades make about 14 bps per dollar traded before costs. Going from 5 to 10 bps a round trip takes
+  more than half the profit, and at 10 bps 2020–2025 together made about $460.
+- **2026 carries the result:** half of the P&L at 5 bps, 95% at 10 bps. July to December 2026 made only +$912 at 5 bps.
+- **By setup at 5 bps:** drive long +$14,980, drive short +$3,394, pullback long +$988.
+- **With overnight holds** the plan made +$32,687 at 5 bps, of which overnight +$13,325.
+- **What to measure before real money:** the real cost per trade. Simulated fills can't show it, a small live test can.
+
+The 8, 10 and 15 bps columns take the extra cost off the same trades; they are not new runs. The other two engines on the same
+measure: [`ten_ticker_intraday_rules_dec_2026.md`](ten_ticker_intraday_rules_dec_2026.md), section 24. One-off scripts over
+`load_data` and `run_plan("fixed", True, False, ...)`, sized as in Finding 49; not in the repo.
+
 ## Recommendations
 
 1. **Choose tickers before tuning settings.** The same configuration ranges from +156.66% (SNDK)

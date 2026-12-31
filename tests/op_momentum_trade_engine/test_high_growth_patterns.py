@@ -52,7 +52,7 @@ def _side(key, ctx, own, qqq=None):
 
 
 @pytest.mark.parametrize("key,open_,close,side", [
-    ("BE:gap_fade", 105.1, 106, -1), ("BE:gap_fade", 94.9, 94, 1), ("BE:gap_fade", 105, 106, 0),
+    ("BE:gap_fade", 105.1, 106, 0), ("BE:gap_fade", 94.9, 94, 1), ("BE:gap_fade", 105, 106, 0),
     ("PLTR:gap_fade", 94.9, 94, 1), ("PLTR:gap_fade", 105.1, 106, 0),
     ("CRWD:gap_down_bounce", 94.9, 95, 1), ("CRWD:gap_down_bounce", 94.9, 94.9, 0),
     ("CRWD:gap_down_bounce", 95, 96, 0), ("CRWD:gap_down_bounce", 105.1, 106, 0),
@@ -100,7 +100,8 @@ def test_gap_follow_and_gap_trend_agree(open_, close, ma20, follow, agree):
 def test_entry_price_and_stop():
     signal = evaluate(SPEC["SNDK:gap_follow"], _ctx(), {"SNDK": _bars(98, {"09:30": 97, "09:55": 96})})
     assert (signal.side, signal.entry_price, signal.stop) == (-1, 96, 99)
-    assert evaluate(SPEC["BE:gap_fade"], _ctx(), {"BE": _bars(110, {"09:30": 111})}).stop is None
+    signal = evaluate(replace(SPEC["BE:gap_fade"], side="both"), _ctx(), {"BE": _bars(110, {"09:30": 111})})
+    assert (signal.side, signal.entry_price, signal.stop) == (-1, 111, None)
 
 
 def test_no_signal_without_the_bars_or_on_a_skipped_ticker():

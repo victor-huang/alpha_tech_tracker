@@ -74,6 +74,18 @@ _clicksend_cfg: dict = {}
 _CONFIG_FILE = os.path.join(os.path.dirname(__file__), "config.json")
 
 
+def _alpaca_paper_keys(cfg: dict) -> dict:
+    """The paper account's keys. A section named in ALPACA_PAPER_SECTION must have them: orders never fall back to the
+    account of another engine."""
+    section = os.environ.get("ALPACA_PAPER_SECTION")
+    if not section:
+        return cfg.get("alpaca_paper", {})
+    keys = cfg.get(section) or {}
+    if not (keys.get("api_key") and keys.get("secret_key")):
+        raise ValueError(f"ALPACA_PAPER_SECTION={section}: config.json has no api_key and secret_key in that section")
+    return keys
+
+
 def _load_config(config_file: str = _CONFIG_FILE):
     """
     Load credentials and broker settings from config.json.
@@ -87,7 +99,8 @@ def _load_config(config_file: str = _CONFIG_FILE):
             "api_key": "YOUR_KEY",
             "secret_key": "YOUR_SECRET"
           },
-          "alpaca_paper": {                // optional — used by Alpaca clients without --live
+          "alpaca_paper": {                // optional — used by Alpaca clients without --live; an engine with a
+                                           // paper account of its own names its section in ALPACA_PAPER_SECTION
             "api_key": "YOUR_PAPER_KEY",
             "secret_key": "YOUR_PAPER_SECRET"
           },
@@ -129,7 +142,7 @@ def _load_config(config_file: str = _CONFIG_FILE):
             os.environ[env_key] = alpaca[cfg_key]
 
     _ALPACA_PAPER_KEYS.clear()
-    _ALPACA_PAPER_KEYS.update(cfg.get("alpaca_paper", {}))
+    _ALPACA_PAPER_KEYS.update(_alpaca_paper_keys(cfg))
 
     # ETrade account config
     etrade = cfg.get("etrade", {})

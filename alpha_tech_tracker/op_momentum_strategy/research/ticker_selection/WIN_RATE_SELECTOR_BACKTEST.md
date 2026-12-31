@@ -5,6 +5,10 @@ mode enabled. Results cover 2018–2026 (YTD). Run date: 2026-06-04.
 
 ---
 
+> **Update 2026-12-25: the returns below have no trading costs and no stop.** With costs and the engine's current stop the
+> strategy about breaks even at 8 bps a round trip and loses at 10: see
+> [Costs, the current stop, and return on deployed capital](#costs-the-current-stop-and-return-on-deployed-capital-2026-12-25).
+
 ## Configuration
 
 ```bash
@@ -804,6 +808,42 @@ sustained bull regimes with `EOD` across all months it is a marginal cost, but t
 small (≤−6.9pp in the worst case). Enable it by default and monitor regime assignments.
 
 Replay script: `run_replay_stock_m1_winrate.sh --year YYYY --regime-hold`
+
+---
+
+## Costs, the current stop, and return on deployed capital (2026-12-25)
+
+A replay of every session from 2020-01-02 to 2026-12-24 (1,755) with the engine's current setup: the 19-ticker list picked in
+June 2026, the current stop, a fixed amount per signal, SIP bars, simulated fills. Not compounded.
+**Return on deployed** = the year's P&L ÷ the most money open at once on a trading day, averaged over the days with trades.
+
+| Year | 10 bps a round trip | 8 bps | 5 bps | Trades |
+|---|---|---|---|---|
+| 2020 | −50.4% | −44.8% | −36.4% | 637 |
+| 2021 | −17.6% | −11.1% | −1.5% | 802 |
+| 2022 | −25.2% | −19.3% | −10.4% | 804 |
+| 2023 | +5.7% | +11.8% | +20.9% | 717 |
+| 2024 | +1.8% | +7.9% | +17.1% | 700 |
+| 2025 | +13.5% | +19.2% | +27.9% | 734 |
+| 2026 to 12-24 | +26.6% | +31.9% | +40.2% | 704 |
+| **Total** | **−45.0%** | **−3.8%** | **+58.4%** | 5,098 |
+| **Average a year** | **−6.4%** | **−0.5%** | **+8.3%** | |
+| Worst drop, % of deployed | −121% | −95% | −69% | |
+
+- **The edge is about 8 bps per dollar traded before costs,** so break-even is a round-trip cost of about 7.8 bps.
+- **The earlier +33% to +76% a year does not describe the current engine.** It had no costs, no stop, another ticker list and
+  the whole capital split over each day's signals. Without costs, the current setup still falls far short of it. How much the
+  stop, the list and the sizing each explain has not been measured.
+- **The recent years are flattered:** the ticker list was picked in June 2026. July to December 2026 lost at all three costs.
+- **Several tickers were not listed in the early years,** so those years trade a shorter list.
+- **Next test:** the same replay without the stop, costs included.
+
+Method: `op_momentum_trade_engine run --replay-date` for each session, `--slippage-bps` 5, 4 and 2.5 a side, bars held in
+memory. At 5 a side, 238 of 238 days of 2026 match an earlier replay to the cent. One-off scripts, not in the repo.
+Daily P&L and deployed capital at each cost:
+[`backtest_result/win_rate_selector_costs/`](../../backtest_result/win_rate_selector_costs/README.md).
+Comparison with the wave engine and the high-growth patterns:
+[`ten_ticker_intraday_rules_dec_2026.md`, section 24](../findings/ten_ticker_intraday_rules_dec_2026.md).
 
 ---
 

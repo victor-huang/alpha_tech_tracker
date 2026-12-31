@@ -6,12 +6,15 @@ from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_screen_walk
     cache_path,
     cached_legs,
     core_trades,
+    latest_earlier_end,
     month_starts,
     parse_args,
     passers_by_month,
     ranking_trades,
+    replay_window,
     short_months,
     short_trades,
+    spliced,
     summary,
     walk,
 )
@@ -166,6 +169,92 @@ class TestCachedLegs:
         assert core_only.leg.tolist() == ["drive long"]
         assert both.leg.tolist() == ["drive long", "drive short + re-entry"]
         assert pool.call_count == 1
+
+
+class TestReplayWindow:
+    def test_replays_from_30_sessions_before_the_earlier_end_and_checks_the_last_10(self):
+        sessions = _sessions(JAN, 60)
+
+        replay_start, check = replay_window(sessions, sessions[50], JAN)
+
+        assert replay_start == sessions[20]
+        assert check == set(sessions[40:50])
+
+    def test_a_window_too_short_to_extend_is_replayed_in_full(self):
+        sessions = _sessions(JAN, 40)
+
+        assert replay_window(sessions, sessions[30], JAN) is None
+
+
+class TestSpliced:
+    def test_keeps_the_cached_trades_before_the_earlier_end_and_the_replay_from_it(self):
+        old = _trades([("AMD", JAN, "drive long", 1.0), ("AMD", FEB, "overnight long", 2.0)])
+        new = _trades([("AMD", JAN, "drive long", 1.0), ("AMD", FEB, "overnight long", 3.0),
+                       ("AMD", MAR, "drive long", 4.0)])
+
+        joined = spliced(old, new, "day", FEB, {JAN})
+
+        assert joined.pct.tolist() == [1.0, 3.0, 4.0]
+
+    def test_a_replay_that_differs_on_the_check_sessions_is_refused(self):
+        old = _trades([("AMD", JAN, "drive long", 1.0)])
+        new = _trades([("AMD", JAN, "drive long", 1.5), ("AMD", MAR, "drive long", 4.0)])
+
+        assert spliced(old, new, "day", FEB, {JAN}) is None
+
+    def test_cached_days_read_back_as_text_match_the_replay_dates(self, tmp_path):
+        _trades([("AMD", JAN, "drive long", 1.0)]).to_csv(tmp_path / "old.csv", index=False)
+        new = _trades([("AMD", JAN, "drive long", 1.0), ("AMD", MAR, "drive long", 4.0)])
+
+        joined = spliced(pd.read_csv(tmp_path / "old.csv"), new, "day", FEB, {JAN})
+
+        assert joined.pct.tolist() == [1.0, 4.0]
+
+
+class TestLatestEarlierEnd:
+    def test_picks_the_latest_end_before_the_new_one(self):
+        names = ["AMD_2026-01-02_2026-02-02.csv", "AMD_2026-01-02_2026-03-02.csv", "AMD_2026-01-02_2026-04-01.csv",
+                 "AMD_2026-01-02_2026-03-02_short.csv"]
+
+        assert latest_earlier_end(names, "AMD_2026-01-02_", date(2026, 3, 20), ".csv") == MAR
+
+    def test_none_without_an_earlier_window(self):
+        assert latest_earlier_end(["AMD_2026-01-02_2026-04-01.csv"], "AMD_2026-01-02_", MAR, ".csv") is None
+
+
+class TestCachedLegsExtended:
+    SESSIONS = _sessions(JAN, 60)
+
+    def _cache_earlier(self, tmp_path, rows):
+        earlier = self.SESSIONS[50]
+        _trades(rows).to_csv(cache_path(tmp_path, "AMD", JAN, earlier), index=False)
+        return earlier
+
+    def test_a_later_end_replays_only_from_shortly_before_the_earlier_end(self, tmp_path, mocker):
+        day = self.SESSIONS
+        self._cache_earlier(tmp_path, [("AMD", day[5], "drive long", 1.0), ("AMD", day[45], "drive long", 2.0)])
+        pool = mocker.patch(f"{MODULE}.ProcessPoolExecutor")
+        pool.return_value.__enter__.return_value.map.return_value = [
+            _trades([("AMD", day[45], "drive long", 2.0), ("AMD", day[55], "drive long", 3.0)])]
+
+        legs = cached_legs(["AMD"], JAN, day[59], tmp_path, 1, sessions=day)
+
+        assert pool.return_value.__enter__.return_value.map.call_args[0][1] == [("AMD", day[20], day[59])]
+        assert legs.pct.tolist() == [1.0, 2.0, 3.0]
+        assert cache_path(tmp_path, "AMD", JAN, day[59]).exists()
+
+    def test_a_replay_that_differs_from_the_cache_falls_back_to_the_full_window(self, tmp_path, mocker):
+        day = self.SESSIONS
+        self._cache_earlier(tmp_path, [("AMD", day[45], "drive long", 2.0)])
+        pool = mocker.patch(f"{MODULE}.ProcessPoolExecutor")
+        pool.return_value.__enter__.return_value.map.side_effect = [
+            [_trades([("AMD", day[45], "drive long", 9.0)])],
+            [_trades([("AMD", day[45], "drive long", 9.0), ("AMD", day[55], "drive long", 3.0)])]]
+
+        legs = cached_legs(["AMD"], JAN, day[59], tmp_path, 1, sessions=day)
+
+        assert pool.return_value.__enter__.return_value.map.call_args[0][1] == [("AMD", JAN, day[59])]
+        assert legs.pct.tolist() == [9.0, 3.0]
 
 
 class TestParseArgs:
