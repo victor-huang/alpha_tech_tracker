@@ -8,7 +8,8 @@ everything before that in view, so **the baseline flatters them and only the tra
 1. `python -W ignore alpha_tech_tracker/op_momentum_strategy/analysis_scripts/ten_ticker_intraday_dec_2026/recent_review.py --md --end <last session>` (a few seconds) prints the "since 2026-12-28"
    table: paste it into a new entry. Needs the `ALPACA_*` keys; run from the repo root with the virtualenv active.
 2. The same script with `--start <first day> --end <last day>` gives one stretch in full: quarters, wins and losses, each ticker's daily move, the book by month.
-3. Add the mock engine's own result, what changed in the engine or the rules, and whether a checkpoint below was reached.
+3. `rule_health_book.py --end <last session>` (same folder, seconds): compare its section 6 with the steadiness table below.
+4. Add the mock engine's own result, what changed in the engine or the rules, and whether a checkpoint below was reached.
 
 **How to read it.** $ a trade at $10k, after the study's cost (15 bps, DELL 7), every signal counted, exits at 16:00. The mock exits at 15:55, has 3 slots and adds money to some trades, and its own P&L has
 no cost, so the two never match exactly. "Earlier runs no better" = the share of the rule's earlier runs of as many trades that did as badly or worse: 50% is normal, under 5% is unusual. With 13 rules,
@@ -102,6 +103,34 @@ SNDK, CRWV and QBTS start in 2025, RGTI in late 2024 (listing dates or the $10 f
 | MRNA QQQ catch-up | Its 2026 gain is Q1 and Q4; lost in Q2 and Q3 |
 | ASTS gap + trend | +$54 ±42; negative without its best three days; failed the half-the-days check |
 
+## Steadiness check (added 2026-12-30)
+
+**Does a rule still make money without its best tenth of trades?** Of nine signs tested, this one told best which slumped rules came back ([rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md), section 20).
+At each monthly update run `rule_health_book.py --end <last session>`, compare its section 6 with this table and note big changes.
+
+| Rule, to 2026-12-30 | Trades | $ a trade | Without the best tenth | The same since 2025 | Half-years in profit |
+| --- | --- | --- | --- | --- | --- |
+| BE gap-down after down day | 64 | +$232 | +$130 | +$242 | 9 of 11 |
+| ALAB big-day fade | 44 | +$246 | +$109 | +$161 | 5 of 5 |
+| ALAB weak-close buy | 58 | +$159 | +$64 | +$93 | 6 of 6 |
+| BE downtrend short | 89 | +$118 | +$64 | +$152 | 8 of 9 |
+| RGTI gap + trend | 58 | +$137 | +$51 | +$70 | 3 of 4 |
+| QBTS gap + trend | 67 | +$120 | +$42 | +$42 | 3 of 4 |
+| PLTR gap-down buy | 85 | +$109 | +$19 | +$71 | 7 of 11 |
+| MRNA QQQ catch-up | 183 | +$68 | +$7 | −$7 | 8 of 10 |
+| SNDK gap follow | 145 | +$85 | +$2 | +$2 | 3 of 4 |
+| DELL strong-close short | 268 | +$26 | −$10 | +$23 | 10 of 14 |
+| DELL gap + bar up | 442 | +$23 | −$23 | +$6 | 8 of 14 |
+| APP with QQQ | 452 | +$36 | −$28 | −$16 | 10 of 12 |
+| CRWV gap follow | 138 | +$26 | −$59 | −$59 | 3 of 4 |
+| ASTS gap + trend | 97 | +$39 | −$74 | −$14 | 4 of 8 |
+
+- **Seven rules pass:** both BE rules, both ALAB rules, RGTI, QBTS and, narrowly, PLTR (+$71 since 2025). MRNA and SNDK are near zero. DELL's two rules, APP, CRWV and ASTS need their big days.
+- **It is a warning light, not a switch.** The sign was worth about $13 a trade between the best and worst fifth of a large rule pool (range +4 to +22). Pausing one of our rules after a weak stretch cost money (section 19).
+- **A fail is not proof against a rule.** SNDK, CRWV, QBTS, RGTI and ASTS cut losses at 0.3 ADR and let gains run, so they lean on few big days by design.
+- **The numbers flatter:** the rules were chosen on these same trades, and the ALAB, BE short, RGTI, QBTS, SNDK and CRWV rows have few trades or few years.
+- **Proposed, not decided:** a new rule must pass this check and be in profit in most half-years; and live trading starts with the seven rules that pass, the others join after new trades earn it.
+
 ## Checkpoints
 
 | Checkpoint | Status |
@@ -175,3 +204,10 @@ At each monthly update run `gap_down_prior_day.py <last session>`: it lists the 
 - **Doubts stay:** 2021 and 2026 make 84% of the short's profit, part of 2026 is the stretch it was found on, and borrow fees are not in the numbers. Expect about +$79 a trade, not +$118.
 - **For the next update:** `recent_review.py` still knows only BE's old buy. Take the new rules from the mock's daily report, `gap_down_prior_day.py` and `steady_rule.py`.
 - Engine: `e6317f7` on `hgtp-additions`, config `monitor_configs/2026-12-31_hgtp.json`.
+
+### 2026-12-30: can a rule's decay or cycle be seen in time? (study, no rule changed)
+
+- **No usable cycle or health metric:** for the 14 rules the next three months were about the same after good and bad stretches (+$45 healthy, +$48 fading, +$53 unproven and losing). Pausing a rule on any of six signals cost money.
+- **A dead rule takes long to notice:** 20, 37 or 57 trades for an edge of $114, $60 or $30 a trade.
+- **What changed here:** the steadiness check above, run at each monthly update. All 14 rules stay in the mock.
+- Details: [rule_selection_hindsight_dec_2026.md](rule_selection_hindsight_dec_2026.md), sections 19 and 20.

@@ -20,6 +20,8 @@ Run 2026-12-26 and 27 (sections 9 to 16). Data: SIP 5-min bars, 2020-01-02 to 20
 - **Rule of thumb:** intraday trades against QQQ's direction since the open did $7 a trade worse (range 3 to 11).
 - **BE has a new short on paper** (section 17): downtrend, yesterday up, opens lower, short 09:45 to the close; +$79 a trade before the stretch it was found on, 15 trades a year.
 - **BE's gap-down buy is better after a down day** (section 18): +$232 a trade against +$32 after an up day, and the same way round on all 11 other tickers. Tracked, not yet in the book.
+- **Rule cycles can be measured, but there are hardly any** (section 19): 19 health metrics known at the time are worth −$1 to +$7 a trade over the next three months; a made-up $60 on / off cycle
+  would show as +$17. A dead rule is noticed after about 20 to 60 trades.
 - **So:** no live money on the book from its backtest; the rules stay frozen and the mock run is the test. CRWV and ASTS stay in it (decided 12-26).
 
 ## 1. The search space (`rule_pool.py`)
@@ -388,6 +390,78 @@ $ a trade at $10k, after 15 bps:
 **Runner-up:** weak close yesterday (bottom 30% of the day's range) and a gap down over 0.25 ADR. As much money on more trades and better in 2026, but nearly twice the fall, flat in 2023–24 and only
 +$30 a trade on the other 11.
 
+## 19. Rule health: cycles, fading and strong rules, with the data of the time (`rule_health.py`, 2026-12-30)
+
+1,408 one-sided rules without a stage on 29 tickers (the book's 11 and the 20 of section 10), 10 bps, every month end July 2021 to September 2026. Each rule is scored on its trades until then; the outcome is its
+$ a trade in the next three months. Same test with a made-up cycle, a $60 edge switched on and off for six months on average, to see what a real one would look like.
+
+| Best less worst fifth, $ a trade next 3 months | Real (5–95%) | Made-up $60 cycle |
+| --- | --- | --- |
+| Last 3 months | +3 (0 to +5) | +17 |
+| Last 20 trades | +1 (−1 to +3) | +16 |
+| Decay: last 3 months against the 24 before | +1 (−2 to +3) | +17 |
+| t of the last 24 months | +4 (+1 to +8) | +9 |
+| How far below its best | +6 (+2 to +9) | +17 |
+| Same rule on the other tickers, last month | 0 (−4 to +3) | not in it |
+| Same rule on the other tickers, last 12 months | +7 (0 to +15) | not in it |
+
+| State at a month end | Last 3 months | Next 3 months (5–95%) | With the made-up cycle |
+| --- | --- | --- | --- |
+| Healthy: good 24 months, good last 3 | +$48 | −$2 (−6 to +3) | +$27 |
+| Fading: good 24 months, losing last 3 | −$47 | −$6 (−10 to 0) | +$14 |
+| Emerging: nothing before, strong last 3 | +$92 | −$8 (−11 to −6) | +$28 |
+| Dead: losing before and now | −$35 | −$10 (−11 to −9) | +$12 |
+| All rules | −$9 | −$9 (−9 to −8) | +$21 |
+
+- **No cycle of 1–12 months:** a rule's month and its later months are related no more than with shuffled months. Averaged over all rules, so a few rules with a cycle of their own could hide.
+- **A small slow signal:** a long good record near its best is worth about $5–7 a trade, less than the 10 bps cost; the best fifth still loses. 19 metrics were tried.
+- **Hot rules are no buy:** "emerging" ones do no better than the average.
+- **Noticing a dead rule** (running total of shortfalls; a working rule gives a false alarm within 100 trades half the time; the book's spread of $357 a trade):
+
+| Real edge while working | Trades until half of the dead ones are noticed | At 3.4 trades a month |
+| --- | --- | --- |
+| $114 (the book since 2025, hindsight) | 20 | 6 months |
+| $60 | 37 | 11 months |
+| $30 | 57 | 17 months |
+
+- With 13 rules such an alarm goes off by mistake about once every three months. All rules together make about 44 trades a month, so a fade of the whole book shows much sooner than one of a single rule.
+
+**The engine's current 14 rules** (`rule_health_book.py`; BE's two rules of 12-31 in place of its old buy; the study's costs; 2,190 trades 2020–26). They were chosen with all of this in view, so the levels flatter
+and only the differences are a test.
+
+| State at a month end | Last 3 months | Next 3 months |
+| --- | --- | --- |
+| Healthy | +$115 | +$45 |
+| Fading | −$49 | +$48 |
+| Unproven, winning | +$104 | +$50 |
+| Unproven, losing | −$57 | +$53 |
+
+- **Health didn't tell what came next, and pausing cost money** with all six pause signals, since 2020 and since 2025. Pausing a rule whose last 20 trades lost: $77,588 instead of $89,572 since 2025.
+- **One hint:** since 2025, trades taken while a rule was more than three usual trades below its best made +$35 against +$111, still a profit; over all years the difference is not clear. One of 12 tries.
+- **Cycles:** months 2–12 later inside what shuffled months give; the next month slightly above (0.06, limit 0.04).
+- **Alarm for all rules together:** at the level of a single rule it rang nine times since 2023, and the three months after made +$87 a trade (usual +$69). It needs a much higher level.
+
+## 20. Which rules bounce back? (`rule_bounce.py`, 2026-12-30)
+
+The pool of section 19. Rules with a good record (t over 1.5 in 24 months, +$69 a trade) that then lost for three months (−$58): 26,672 cases, July 2021 to June 2026. The next six months: −$4 a trade, 46% made money
+(all rules: −$8). Signs known at the time, best less worst fifth; nine signs, fixed beforehand. "Made-up" = a fifth of the ideas given a lasting $60 edge.
+
+| Sign | Best fifth | Worst fifth | Difference (5–95%) | 2021–23 / 2024–25 / 2026 | Made-up |
+| --- | --- | --- | --- | --- | --- |
+| $ a trade without its best tenth of trades | +5 | −8 | +13 (+4 to +22) | +11 / +6 / +28 | +44 |
+| t of its whole past | +3 | −6 | +8 (+1 to +17) | +4 / +6 / +28 | +52 |
+| Share of half-years in profit | +1 | −7 | +8 (+3 to +12) | +5 / +7 / +19 | +44 |
+| Same rule on the other tickers | 0 | −7 | +8 (−2 to +20) | −7 / +27 / −3 | – |
+| Odd and even trades both good | +2 | −5 | +7 (−1 to +14) | +2 / +6 / +22 | +43 |
+| Similar settings, $ a trade | −3 | −6 | +3 (−7 to +11) | −10 / +6 / +22 | +45 |
+| Earlier slumps it came back from | −5 | 0 | −5 (−8 to −1) | −2 / −4 / −6 | +5 |
+| All nine together | +2 | −7 | +8 (0 to +15) | 0 / +12 / +19 | +50 |
+
+- **Rules with a lasting edge would be easy to find:** in the made-up data the best fifth by record is 98% real ones and makes +$52. The real best fifth makes +$5: few such rules are in this pool.
+- **The most useful sign is profit without the best tenth of trades.** It held in all three periods, but it is worth about the trading cost, and one sign of nine can look good by chance.
+- It works about the same while a rule is still winning (+11, 0 to +22).
+- **The engine's 14 rules by this sign** (`rule_health_book.py`, section 6): both BE rules, both ALAB rules, RGTI, QBTS and PLTR make money without their best tenth (+$19 to +$130 a trade); MRNA and SNDK are near zero; DELL's two rules, APP, CRWV and ASTS lose (−$10 to −$74). Table in the [evaluation log](high-grow-engine-rules-eval-log.md).
+
 ## Next steps
 
 - [x] Run APP's red-day bounce unchanged on the other 19 tickers (section 15).
@@ -395,7 +469,9 @@ $ a trade at $10k, after 15 bps:
 - [ ] BE's downtrend short: review after 15 paper trades (section 17).
 - [ ] Tag BE's and PLTR's gap-down buys by the day before, then decide on the down-day condition (section 18).
 - [ ] Do the 13 rules do worse against QQQ's direction since the open (section 13)?
-- [ ] Rules working on many tickers at once: do they keep working for the next weeks (section 15)?
+- [x] Rules working on many tickers at once: do they keep working for the next weeks (section 15)? No (section 19).
+- [x] Rule health in the monthly log: only the steadiness check (section 20) was added; the other metrics did not help (section 19).
+- [ ] Decide: must a new rule make money without its best tenth of trades, and does live trading start with the seven rules that do?
 - [ ] Earnings and news days with one rule fixed beforehand; lower costs on the most liquid names.
 - New trades are judged in [high-grow-engine-rules-eval-log.md](high-grow-engine-rules-eval-log.md).
 - [ ] Keep the 13 rules frozen; fix beforehand what the mock and paper runs must show (for example a clear profit after real spreads over about 300 trades).
