@@ -483,7 +483,8 @@ class Strategy(Protocol):
 - **Live: Alpaca, on an account for this strategy only.** The catch: **Alpaca gives each person one live account**
   ([account page](https://alpaca.markets/learn/live-trading-account-us-resident)), or one per type (individual, IRA)
   according to [its staff](https://forum.alpaca.markets/t/feature-request-more-paper-trading-accounts/18125), and the
-  user's is the stock engine's. The ways around it, for the user to choose:
+  user's is the stock engine's. **Decided 2026-12-31 (user): the stock engine moves to TradeStation, and this strategy gets the
+  Alpaca account** ("The live account" under "Rollout"). The ways around it that were looked at:
   - a **sub-account** with its own keys and buying power. In beta and not generally available in October 2026: ask Alpaca;
   - the **existing account,** if the stock engine stops or moves;
   - the **existing account, shared** with the stock engine. Engines read the broker's net shares per ticker, so no ticker
@@ -923,6 +924,22 @@ short makes the difference, the narrower buy alone would cost $2.2k. The engine'
 local server that never answers: placing, status, cancel and lookup each give up after 30 s. The engine then looks for the order
 by its ID before it sends anything else (H0). With Alpaca silent all the time it gives up on an exit order after about 90 s, alerts, and tries the close again later.
 
+**The live account (decided 2026-12-31).** The opening-range stock engine moves to the user's TradeStation margin account; this
+strategy takes over the Alpaca live account when it gets there (step f). The order matters:
+
+1. The user funds TradeStation. `check_tradestation_account.py --account-ending ... --capital ...` (live branch) says READY.
+2. The stock engine's `--execution-broker` and `tradestation.account_key` change after a close, with nothing open at Alpaca. A live
+   TradeStation start without a named account is refused. The first session is checked against the broker's own records.
+3. Alpaca then has no engine on it. This strategy still goes through paper first (step e).
+4. `accounts.json` gets a section `hgtp_live` (`"live": true`) with the Alpaca live account's number and its **existing** keys. Don't
+   make new ones: Alpaca then drops the old pair, which every engine uses for its market data.
+5. A live config of its own, outside git: `"account": "hgtp_live"`, `"max_shares": 1`, both `third_trade` additions in `shadow`.
+   The start needs `--live` and checks the account number and the buying power.
+
+Sharing one account by tags in `client_order_id` was looked at and isn't needed now. Tags tell orders apart, not shares: Alpaca
+nets a ticker's shares. Both engines held the same ticker on 22 of 152 sessions from May 11 to Dec 18, five times on opposite
+sides.
+
 **Known gaps, accepted for mock and paper:**
 
 - No order of this engine has ever gone to a real broker; stage 2 is the first test.
@@ -972,9 +989,8 @@ by its ID before it sends anything else (H0). With Alpaca silent all the time it
    `guides/HGTP_ENGINE_GUIDE.md`, the broadcaster's six tickers.
 2. **A larger machine** for the node, before or soon after that.
 3. **The paper account** (step e).
-4. **Two questions to Alpaca's support,** needed before the live stages, not for mock or paper: is a sub-account possible, since
-   it gives one live account per person and the stock engine uses the user's ("Accounts")? And are closing-auction orders
-   allowed on it? If they are, that exit gets built; until then the timed exit starts 5 minutes before the close.
+4. **A question to Alpaca's support,** needed before the live stages, not for mock or paper: are closing-auction orders
+   allowed on the live account? (A sub-account isn't needed any more, see "The live account".) If they are, that exit gets built; until then the timed exit starts 5 minutes before the close.
 5. **Later, each with its own go-ahead:** the 1-share live test, backup additions on the live account (they double every
    position opened with the third trade, sometimes all three), QQQ overnight, weighted slots, leverage.
 
