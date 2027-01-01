@@ -93,3 +93,16 @@ def missing_live_flag_error(args):
         "Add --live to trade real money, --mock-trade-execution to simulate fills, or "
         "--execution-broker alpaca for the Alpaca paper account."
     )
+
+
+def missing_account_error(args):
+    """Why this start must be refused: it would trade a live TradeStation login without saying which of its accounts.
+    The client would take the first active one, which can be a futures or a cash account. Call _load_config() first."""
+    if not _places_orders(args) or (args.execution_broker or config.EXECUTION_BROKER) != "tradestation":
+        return None
+    if config.TRADESTATION_ENVIRONMENT == "sim" or config.TRADESTATION_ACCOUNT_KEY:
+        return None
+    return (
+        "Refusing to start: tradestation.account_key is not set in config.json, so the account to trade is not known. "
+        "check_tradestation_account.py lists the accounts of this login."
+    )

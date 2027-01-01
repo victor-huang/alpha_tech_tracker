@@ -15,6 +15,7 @@ from alpha_tech_tracker.op_momentum_strategy.op_momentum_trade_engine import (
     _build_option_price_monitor,
     _build_sip_quote_client,
     _resolve_is_paper,
+    missing_account_error,
     missing_live_flag_error,
     parse_args,
 )
@@ -174,6 +175,23 @@ class TestMissingLiveFlagError:
 
 
 @pytest.mark.usefixtures("live_tradestation")
+class TestMissingAccountError:
+    @pytest.mark.parametrize("argv, key, environment, refused", [
+        (["start", "--live"], None, "live", True),
+        (["restart", "--live"], "", "live", True),
+        (["start", "--live"], "123", "live", False),
+        (["start", "--live"], None, "sim", False),
+        (["start", "--live", "--execution-broker", "alpaca"], None, "live", False),
+        (["start", "--mock-trade-execution"], None, "live", False),
+        (["run", "--replay-date", "2026-04-01"], None, "live", False),
+    ])
+    def test_a_live_login_needs_its_account_named(self, monkeypatch, argv, key, environment, refused):
+        monkeypatch.setattr(config, "TRADESTATION_ACCOUNT_KEY", key)
+        monkeypatch.setattr(config, "TRADESTATION_ENVIRONMENT", environment)
+        assert bool(missing_account_error(parse_args(argv))) is refused
+
+
+@pytest.mark.usefixtures("live_tradestation")
 class TestMainLiveGuard:
     @pytest.fixture
     def engine(self, monkeypatch, mocker, tmp_path):
@@ -197,7 +215,15 @@ class TestMainLiveGuard:
         engine_cli._run_daemon.assert_not_called()
         engine_cli._run_foreground.assert_not_called()
 
-    def test_restart_with_live_goes_ahead(self, engine):
+    def test_a_live_restart_without_an_account_touches_nothing(self, engine):
+        with pytest.raises(SystemExit) as exit_info:
+            engine("restart", "--live")
+
+        assert "account_key is not set" in exit_info.value.code
+        engine_cli._daemon_stop.assert_not_called()
+
+    def test_restart_with_live_goes_ahead(self, engine, monkeypatch):
+        monkeypatch.setattr(config, "TRADESTATION_ACCOUNT_KEY", "123")
         engine("restart", "--live")
 
         engine_cli._daemon_stop.assert_called_once()

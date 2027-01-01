@@ -27,6 +27,7 @@ from .cli import (  # noqa: F401  — re-exported for backward compatibility
     _warn_replay_feed_mismatch,
     _write_pid,
     build_engine,
+    missing_account_error,
     missing_live_flag_error,
     parse_args,
 )
@@ -198,7 +199,7 @@ def main():
 
     # before anything else, so that a refused restart leaves the running engine alone
     if args.action in ("run", "start", "restart"):
-        error = missing_live_flag_error(args)
+        error = missing_live_flag_error(args) or missing_account_error(args)
         if error:
             sys.exit(error)
 
