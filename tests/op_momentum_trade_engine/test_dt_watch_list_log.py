@@ -1,5 +1,6 @@
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.dt_watch_list_log import (
     _option_volume_spike_line,
+    write_watchlist,
 )
 
 
@@ -31,3 +32,18 @@ class TestOptionVolumeSpikeLine:
         results = {"MDB": {"option_volume": {"error": "no daily bars"}}}
 
         assert _option_volume_spike_line(results).startswith("No options-volume spikes")
+
+
+class TestWriteWatchlist:
+    CONTEXT = {"end_date": "2026-12-24", "expiry": "2027-01-15", "regime_symbol": "QQQ",
+               "benchmark_allows_longs": True}
+
+    def _text(self, tmp_path, **extra):
+        empty = {"long": [], "short": []}
+        return write_watchlist(tmp_path, empty, empty, {**self.CONTEXT, **extra}, 2).read_text()
+
+    def test_carries_the_pending_close_note(self, tmp_path):
+        assert "NOTE: rerun later" in self._text(tmp_path, pending_close_note="NOTE: rerun later")
+
+    def test_no_note_by_default(self, tmp_path):
+        assert "NOTE" not in self._text(tmp_path)

@@ -27,6 +27,7 @@ from .cli import (  # noqa: F401  — re-exported for backward compatibility
     _warn_replay_feed_mismatch,
     _write_pid,
     build_engine,
+    missing_account_error,
     missing_live_flag_error,
     parse_args,
 )
@@ -107,7 +108,7 @@ def _why_not_start(args):
             hgtp.name_the_account(args)
             hgtp.check_open_rules(args)
             hgtp.market_data(args)  # the engine builds its own; here only to see that it can
-        error = missing_live_flag_error(args)
+        error = missing_live_flag_error(args) or missing_account_error(args)
         if error or args.account is None:
             return error
         args.broker_account = load_account(args.account)

@@ -175,7 +175,8 @@ class TestEngine:
         engine("start", "--account", "real", "--live")
         assert engine_cli._run_daemon.call_args[0][0].broker_account == load_account("real")
 
-    def test_without_the_flag_accounts_json_is_not_read(self, engine, file, broker):
+    def test_without_the_flag_accounts_json_is_not_read(self, engine, file, broker, monkeypatch):
+        monkeypatch.setattr(config, "TRADESTATION_ACCOUNT_KEY", "123")
         file("broken")
         engine("start", "--live")
         assert engine_cli._run_daemon.call_args[0][0].broker_account is None

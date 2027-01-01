@@ -248,10 +248,9 @@ class StrategyRunner:
         options = {} if history_days is None else {"history_days": history_days}
         self.feed = BarFeed(market_data_client, on_bar=self._on_bar, on_backfill=self._merge_backfill,
                             alert=self._system_alert, now=self.now, lock=self.lock, volume=volume, **options)
-        self.position_monitor = PositionMonitor(self.client, _LatestBars(self), mock_trade_execution=self.mock)
-        if self.tracks_orders:
-            self.position_monitor.positions_are_signed = True
-            self.position_monitor._close_callback = self._sold_apart
+        callbacks = ({"close_callback": self._sold_apart} if self.tracks_orders else
+                     {"close_callback": self._on_partial_close, "exit_retry_callback": self._on_partial_close})
+        self.position_monitor = PositionMonitor(self.client, _LatestBars(self), mock_trade_execution=self.mock, **callbacks)
 
     # --- the session's facts ------------------------------------------------
 
@@ -936,6 +935,7 @@ class StrategyRunner:
 
     def _send_close(self, pos, reason, price, order_options=None):
         override = _D(str(price)) if price is not None else None
+        decided = self.now()  # the exit's order is looked for from here on after a restart
         try:
             with self._noted_exit(pos) as noted:
                 self.position_monitor._close_position(pos, reason, exit_stock_price_override=override,
@@ -943,11 +943,13 @@ class StrategyRunner:
         except Exception:
             self.log.exception("%s close failed for %s", self.log_label, pos.ticker)
             pos.is_closed, pos.exit_reason, pos.close_order_failed = True, reason, True
+        pos.exit_time = self.now() if self.tracks_orders else decided
         if self.mock and override is not None and not pos.close_order_failed:
             pos.simulated_exit_mid = override  # PositionMonitor rounds its simulated fill to the cent
 
     def _record_close(self, pos, reason, price, action, order, setup=None):
-        pos.exit_time = self.now()
+        if self.tracks_orders:
+            pos.exit_time = self.now()
         order_from_monitor = order != BY_HAND  # else _sold_by_hand has the right price already
         if self.tracks_orders and pos.exit_reason == MANUAL_CLOSE:
             order = BY_HAND
@@ -987,6 +989,11 @@ class StrategyRunner:
                 continue
             if key in self.left_over or (ticker is not None and pos.ticker != ticker):
                 continue
+            if not self.tracks_orders and self.position_monitor.exit_needs_no_order(pos):  # the old process's order
+                if not (pos.close_order_failed or pos.exit_fill_pending):
+                    self._record_retried_close(key, pos)
+                    self._report_closed(key, pos, pos.exit_fill_price)
+                continue
             if not final and pos.close_retry_count >= MAX_CLOSE_RETRIES:
                 if not pos.close_alert_sent:
                     pos.close_alert_sent = True
@@ -1005,12 +1012,28 @@ class StrategyRunner:
             except Exception:
                 self.log.exception("%s close retry failed for %s", self.log_label, pos.ticker)
                 pos.close_order_failed = True
-            if pos.close_order_failed or (self.tracks_orders and pos.exit_fill_pending):
+            if pos.close_order_failed or pos.exit_fill_pending:  # a working order is recorded when it fills
                 continue
-            exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
-            self._record(pos.ticker, key.split("|")[1], "SELL" if pos.signal == "BULLISH" else "COVER", exit_price,
-                         pos.shares, RETRY, pnl=self._pnl(pos, exit_price))
-            self._report_closed(key, pos, exit_price)
+            self._record_retried_close(key, pos)
+            self._report_closed(key, pos, pos.simulated_exit_mid if self.mock else pos.exit_fill_price)
+
+    def _record_retried_close(self, key, pos):
+        exit_price = pos.simulated_exit_mid if self.mock else pos.exit_fill_price
+        self._record(pos.ticker, key.split("|")[1], _exit_action(pos), exit_price, pos.shares, RETRY,
+                     pnl=self._pnl(pos, exit_price))
+
+    def _on_partial_close(self, part):
+        """Without order tracking: the position monitor split off shares that were sold already (before a restart, or by
+        hand): a closed position of their own, so that their P&L counts. Its other closes are recorded where they are sent."""
+        if not part.is_qty_sync_close:
+            return
+        with self.lock:
+            key = next((k for k, p in self.positions.items() if p.entry_order_id == part.entry_order_id), None)
+            if key is None:
+                return
+            number = sum(k.startswith(f"{key}|part") for k in self.positions) + 1
+            self.positions[f"{key}|part{number}"] = part
+            self._record_retried_close(key, part)
 
     # --- what the broker knows -------------------------------------------------
 
@@ -1170,6 +1193,7 @@ class StrategyRunner:
         if pos is None:
             return
         pos.is_closed, pos.exit_reason, pos.exit_fill_pending = True, out["reason"], False
+        pos.unresolved_order_id = None  # counted here; the next close must not take its price again
         if shares >= pos.shares:
             pos.exit_order_id, pos.exit_fill_price, pos.close_order_failed = order_id, _D(str(price)), False
             self._record_close(pos, out["reason"], None, _exit_action(pos), RETRY)
@@ -1600,6 +1624,7 @@ class StrategyRunner:
         for key, retries in state.get("failed_closes", {}).items():
             if key in positions:
                 positions[key].close_order_failed, positions[key].close_retry_count = True, int(retries)
+                positions[key].exit_unverified = not self.mock and not self.tracks_orders  # those know their orders' IDs
         self.positions = positions
         for pos in positions.values():
             self.position_monitor.add_position(pos)

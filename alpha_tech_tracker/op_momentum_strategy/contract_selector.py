@@ -2,56 +2,19 @@ import logging
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP
 
-import pandas as pd
 import pytz
-from pandas.tseries.holiday import (
-    AbstractHolidayCalendar,
-    GoodFriday,
-    Holiday,
-    USLaborDay,
-    USMemorialDay,
-    USThanksgivingDay,
-    nearest_workday,
-)
 
 from alpha_tech_tracker.trade_api.execution_client import ExecutionClient
 
 from .config import STRIKE_CALL_OFFSET, STRIKE_PUT_OFFSET
+from .market_calendar import is_market_holiday as _is_nyse_holiday
 from .models import _D
 
 logger = logging.getLogger(__name__)
 
 ET = pytz.timezone("America/New_York")
 
-
-class _NYSEHolidayCalendar(AbstractHolidayCalendar):
-    rules = [
-        Holiday("New Year's Day", month=1, day=1, observance=nearest_workday),
-        GoodFriday,
-        USMemorialDay,
-        Holiday("Independence Day", month=7, day=4, observance=nearest_workday),
-        USLaborDay,
-        USThanksgivingDay,
-        Holiday("Christmas Day", month=12, day=25, observance=nearest_workday),
-    ]
-
-
-_NYSE_CAL = _NYSEHolidayCalendar()
-
 _OPTION_CONTRACT_SELECTOR_SEARCH_RADIUS_INCREMENTS = 5
-
-
-def _is_nyse_holiday(d: date) -> bool:
-    holidays = _NYSE_CAL.holidays(start=f"{d.year}-01-01", end=f"{d.year}-12-31")
-    return pd.Timestamp(d) in holidays
-
-
-def _prior_trading_day(d: date) -> date:
-    """Return the nearest past weekday that is not a NYSE holiday."""
-    candidate = d - timedelta(days=1)
-    while candidate.weekday() >= 5 or _is_nyse_holiday(candidate):
-        candidate -= timedelta(days=1)
-    return candidate
 
 
 def _today() -> date:

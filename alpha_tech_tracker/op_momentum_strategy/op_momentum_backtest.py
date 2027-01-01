@@ -17,8 +17,9 @@ from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 TICKERS = ["NVDA", "CRWD", "COIN", "JNJ", "XOM", "CAT"]
 SUCCESS_BARS = 3  # "long enough" = held correct side for >= 3 bars (15 min)
 
-# No new positions (primary or any re-entry) may be opened after this time.
+# No new positions (primary or any re-entry) may be opened after this time; earlier on early-close days.
 NO_MORE_NEW_POSITION_AFTER = _time(15, 48)
+EOD_CUTOFF = _time(15, 55)  # trades use bars that start before this; earlier on early-close days
 
 # OR vol ratio acceleration boost: if every successive OR bar's volume grows by more than
 # this threshold, or_vol_ratio is multiplied by (1 + boost). Validated via 2026 sweep.
@@ -87,7 +88,7 @@ def _evict_contained_cache_pieces(
         rf"^{re.escape(source)}_{re.escape(timeframe)}_{re.escape(ticker)}"
         rf"_(\d{{4}}-\d{{2}}-\d{{2}})_(\d{{4}}-\d{{2}}-\d{{2}})\.json$"
     )
-    for f in list(_CACHE_DIR.iterdir()):
+    for f in list(_CACHE_DIR.glob("*.json")):
         m = pattern.match(f.name)
         if not m:
             continue
@@ -339,6 +340,18 @@ def parse_args():
     return parser.parse_args()
 
 
+def _day_cutoffs(day: date):
+    """(EOD_CUTOFF, NO_MORE_NEW_POSITION_AFTER) on `day`: earlier by as much as the market closes early."""
+    # imported here: wave_strategy.session reaches this module again through contract_selector and config
+    from .wave_strategy.session import REGULAR_CLOSE, session_close
+
+    early_by = datetime.combine(day, REGULAR_CLOSE) - datetime.combine(day, session_close(day))
+    return tuple(
+        (datetime.combine(day, clock) - early_by).time()
+        for clock in (EOD_CUTOFF, NO_MORE_NEW_POSITION_AFTER)
+    )
+
+
 def compute_signals_with_backtest(
     df: pd.DataFrame,
     opening_bars: int,
@@ -377,6 +390,8 @@ def compute_signals_with_backtest(
     ma_momentum_gate: bool = False,
     compute_or_vol_ratio: bool = True,
 ) -> pd.DataFrame:
+    from .wave_strategy.session import regular_bars  # see _day_cutoffs
+
     opening_start_t = datetime.strptime(opening_start_time, "%H:%M").time()
 
     # Suppress signals when the OR close (entry time) falls after 15:48 ET —
@@ -385,9 +400,17 @@ def compute_signals_with_backtest(
     if _or_close_dt.time() > NO_MORE_NEW_POSITION_AFTER:
         return pd.DataFrame()
 
-    df = df.copy()
+    # Only regular-session bars count, for the averages and volume baselines too.
+    session_df = regular_bars(df)
+    if session_df.empty:
+        return pd.DataFrame()
+    bars_dropped = len(session_df) < len(df)
+    df = session_df.copy()
     fast_ma_col = f"MA{trailing_ma_switch_period}"
     _use_ma_switch = trailing_ma_switch != "none"
+    if bars_dropped:
+        # averages the caller computed include the dropped bars
+        df = df.drop(columns=["MA20", "MA50", "MA200", fast_ma_col], errors="ignore")
     if _use_ma_switch and fast_ma_col not in df.columns:
         df[fast_ma_col] = df["Close"].rolling(trailing_ma_switch_period).mean()
     if "MA20" not in df.columns:
@@ -425,6 +448,13 @@ def compute_signals_with_backtest(
         day_from_start = day_df[day_df.index.time >= opening_start_t]
         opening = day_from_start.head(opening_bars)
         if len(opening) < opening_bars:
+            continue
+
+        eod_cutoff, no_new_position_after = _day_cutoffs(date_)
+        # Early close: the entry (the last OR bar's close) needs a later bar to exit on.
+        if eod_cutoff < EOD_CUTOFF and (
+            opening.index[-1] + timedelta(minutes=5)
+        ).time() > no_new_position_after:
             continue
 
         or_high = opening["High"].max()
@@ -561,10 +591,10 @@ def compute_signals_with_backtest(
             hard_stop_price = or_low if signal == "BULLISH" else or_high
             fallback_price = hard_stop_price
 
-        # All bars from entry through EOD — cap at 15:55 (5 min before close).
-        # Trades exit naturally (hard stop, trailing MA, or EOD at 15:55).
+        # All bars from entry through EOD — cap 5 min before the close (15:55, or 12:55 on
+        # early-close days). Trades exit naturally (hard stop, trailing MA, or EOD).
         post_open = day_from_start.iloc[opening_bars:]
-        post_open = post_open[post_open.index.time < _time(15, 55)]
+        post_open = post_open[post_open.index.time < eod_cutoff]
         bars_held = 0
         max_favorable_move = 0.0
         hard_stop_armed = close_top_pct is not None
@@ -791,7 +821,7 @@ def compute_signals_with_backtest(
             reversal_scan = post_open.iloc[exit_bar_idx + 1:]
 
             for scan_idx, (scan_ts, scan_bar) in enumerate(reversal_scan.iterrows()):
-                if scan_ts.time() > NO_MORE_NEW_POSITION_AFTER:
+                if scan_ts.time() > no_new_position_after:
                     break
                 if scan_bar["Close"] > or_high:
                     rev_entry_price = scan_bar["Close"]
@@ -815,7 +845,7 @@ def compute_signals_with_backtest(
             br_scan = post_open.iloc[exit_bar_idx + 1:]
 
             for scan_idx, (scan_ts, scan_bar) in enumerate(br_scan.iterrows()):
-                if scan_ts.time() > NO_MORE_NEW_POSITION_AFTER:
+                if scan_ts.time() > no_new_position_after:
                     break
                 if rev_entry_idx is not None and scan_idx >= rev_entry_idx:
                     break  # reversal fires here or earlier — stop before this bar
@@ -883,7 +913,7 @@ def compute_signals_with_backtest(
                     and rev_bar_close < rev_bar_ma50
                 )
                 rev_ma20_exit_price = (
-                    reversal_hard_stop if rev_hard_stop_hit else rev_bar_close
+                    reversal_hard_stop if rev_hard_stop_hit and not exit_at_bar_close else rev_bar_close
                 )
                 rev_ma20_exit_reason = (
                     "hard_stop" if rev_hard_stop_hit else _rev_eff_reason
@@ -975,7 +1005,9 @@ def compute_signals_with_backtest(
                     and _br_eff_trail < midpoint
                     and br_bar_close > _br_eff_trail
                 )
-                br_exit_price_candidate = br_hard_stop if br_hard_stop_hit else br_bar_close
+                br_exit_price_candidate = (
+                    br_hard_stop if br_hard_stop_hit and not exit_at_bar_close else br_bar_close
+                )
                 br_exit_reason_candidate = "hard_stop" if br_hard_stop_hit else _br_eff_reason
                 br_stop_hit = br_hard_stop_hit or br_ma20_trailing
 
@@ -1040,7 +1072,7 @@ def compute_signals_with_backtest(
             brev_scan = post_open.iloc[exit_bar_idx + 1:]
 
             for scan_idx, (scan_ts, scan_bar) in enumerate(brev_scan.iterrows()):
-                if scan_ts.time() > NO_MORE_NEW_POSITION_AFTER:
+                if scan_ts.time() > no_new_position_after:
                     break
                 if scan_bar["Close"] < or_low:
                     brev_entry_price = scan_bar["Close"]
@@ -1066,7 +1098,7 @@ def compute_signals_with_backtest(
             bru_entry_idx = None
 
             for scan_idx, (scan_ts, scan_bar) in enumerate(bru_scan.iterrows()):
-                if scan_ts.time() > NO_MORE_NEW_POSITION_AFTER:
+                if scan_ts.time() > no_new_position_after:
                     break
                 if brev_entry_idx is not None and scan_idx >= brev_entry_idx:
                     break  # bearish reversal fires here or earlier — stop before this bar
@@ -1126,7 +1158,9 @@ def compute_signals_with_backtest(
                         and _bru_eff_trail > bru_hard_stop
                         and bru_bar_close < _bru_eff_trail
                     )
-                    bru_exit_price_candidate = bru_hard_stop if bru_hard_stop_hit else bru_bar_close
+                    bru_exit_price_candidate = (
+                        bru_hard_stop if bru_hard_stop_hit and not exit_at_bar_close else bru_bar_close
+                    )
                     bru_exit_reason_candidate = "hard_stop" if bru_hard_stop_hit else _bru_eff_reason
                     bru_stop_hit = bru_hard_stop_hit or bru_ma20_trailing
 
@@ -1210,7 +1244,9 @@ def compute_signals_with_backtest(
                     and _brev_eff_trail < midpoint
                     and brev_bar_close > _brev_eff_trail
                 )
-                brev_exit_price_candidate = brev_hard_stop if brev_hard_stop_hit else brev_bar_close
+                brev_exit_price_candidate = (
+                    brev_hard_stop if brev_hard_stop_hit and not exit_at_bar_close else brev_bar_close
+                )
                 brev_exit_reason_candidate = "hard_stop" if brev_hard_stop_hit else _brev_eff_reason
                 brev_stop_hit = brev_hard_stop_hit or brev_ma20_trailing
 
@@ -1647,7 +1683,7 @@ def _stitch_cache(
         rf"^{re.escape(source)}_5min_{re.escape(ticker)}_(\d{{4}}-\d{{2}}-\d{{2}})_(\d{{4}}-\d{{2}}-\d{{2}})\.json$"
     )
     pieces = []
-    for f in _CACHE_DIR.iterdir():
+    for f in _CACHE_DIR.glob("*.json"):
         m = pattern.match(f.name)
         if not m:
             continue
@@ -1696,7 +1732,7 @@ def _partial_stitch_cache(
         rf"^{re.escape(source)}_5min_{re.escape(ticker)}_(\d{{4}}-\d{{2}}-\d{{2}})_(\d{{4}}-\d{{2}}-\d{{2}})\.json$"
     )
     pieces = []
-    for f in _CACHE_DIR.iterdir():
+    for f in _CACHE_DIR.glob("*.json"):
         m = pattern.match(f.name)
         if not m:
             continue
@@ -1989,11 +2025,14 @@ def build_qqq_or_alignment(
     if qqq_bars.empty:
         return set(), set()
 
+    from .wave_strategy.session import regular_session  # see _day_cutoffs
+
     opening_start_t = datetime.strptime(opening_start_time, "%H:%M").time()
     skip_bull = set()
     skip_bear = set()
 
     for date_, day_df in qqq_bars.groupby(qqq_bars.index.date):
+        day_df = regular_session(day_df)
         day_from_start = day_df[day_df.index.time >= opening_start_t]
         opening = day_from_start.head(opening_bars)
         if len(opening) < opening_bars:

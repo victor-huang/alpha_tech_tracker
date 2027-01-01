@@ -86,6 +86,10 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `check_pc.py T1 T2 ...` | The lab's prior close vs the official previous close (Alpaca daily bars) on every traded session (section 19.4). |
 | `corr/wave_daily.py` | The wave prod plan (Finding 46) rebuilt per year 2020–26 → `wave_trades_<year>.csv` (run in `corr/`). |
 | `corr/corr_check.py` | Daily / weekly / monthly correlation of the book and the wave plan, worst days, and both together on $50k (section 20). |
+| `sizing_live.py [--config FILE] [--lab-settings] [--out CSV]` | The book's days by number of trades; the idle slot, the three-trade doubling and other ways to add money at the planned live settings (section 22); `--lab-settings` runs the study's looser settings. Reports in `backtest_result/hgtp_sizing/`. Run from the repo root. |
+| `ionq_rules.py scan\|rules\|book` | IONQ (section 23): the 2026-first scan of its rule pool, the book's rules and its two leads, the first lead on the book's tickers, IONQ in the book, slot conflicts, QBTS below $10. `ionq_book.json` = the book's config plus IONQ's rule (study only). Run from the repo root. |
+| `intraday_capture.py TICKER` | Overnight vs intraday by year and month, the 2026 move by half hour, and a grid of about 20,000 entry x exit rules picked on one period and tested on another, against random day signs (section 23.5). Run from the repo root. |
+| `against_qqq.py [TICKER ...] [--luck N]` | IONQ's second rule (10:00 move against QQQ, followed for two hours): neighbours, sides, months, other tickers; `--luck 40` counts how often random day signs give a rule as steady (section 23.5–23.6). Run from the repo root. |
 | `audit_book.py` | Rebuilds the seven rules from raw bars with its own code and compares trade by trade; 5-min open / close vs the daily bar; trades after a dropped session. |
 | `audit_costs.py` | NBBO quoted spread (Alpaca SIP) the minute after entry and the last minute for book trades; trades on / after early-close days; `audit_costs.csv`. |
 | `top3_addon.py TICKER [MAXPOS]` | The top-3 book's 7 base rules with each candidate rule of a new ticker added: P&L, drawdown, capped days, base trades pushed out, correlation. |
@@ -94,4 +98,41 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `spx_scan.py T1 T2 ...` | Over many tickers' `pattern_persistence` pickles (both pools): earlier tickers' rules unchanged, high-$/trade picks per ticker on 2020–25 → 2026 and on 2026 → 2020–25, cross-ticker rules picked on half the tickers and shown on the other half. |
 | `univ/stage_px.py` | From the ADR-leader study's `bars_v2`: raw and adjusted prior close and the lab's MA stage per ticker-session; `stage_px.pkl`. |
 | `univ/gapdown_univ.py` | The confirmed gap-down buy on the point-in-time universe (`leaders_dt/sessions.pkl`, `universe.pkl`): the rule, ADR bands, walk-forward of the band, neighbours, placebo, concentration, capped books. |
+| `spcx_book.py [--end DATE]` | SPCX's red day + gap up added to the 12-rule book: P&L, drawdown, months, trades pushed out, correlation, idle-slot and doubled sizing (section 17 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
+| `ant_book.py [--end DATE]` | ANT's buy the session added to the 12-rule book: in the 3 slots, at 10:30 on days with free slots or no trades, on a 4th slot; trades pushed out and what a daily slot costs (section 18 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
+| `add_ticker_book.py NAME [--end DATE] [--cost BPS]` | MPC's or FTNT's paper rule added to the 12-rule book: in the 3 slots, on a 4th slot, trades pushed out, correlation (sections 20.7, 21.5, 21.6 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
+| `fourth_slot.py [--end DATE]` | One extra slot shared by SPCX, FTNT and MPC next to the book, every priority order, with fillers (section 22 of the same doc). |
+| `sizing_four_slots.py [--end DATE]` | Idle-slot and doubling plans with the fourth slot: what added money earns by situation, three against four signals, 18 plans by P&L, drawdown, Sharpe and cash (section 22.4). |
+| `dell_book.py [--cost BPS] [--end DATE]` | DELL's rules next to the 12-rule book: in the 3 slots, in the shared fourth slot, in a slot of their own (section 23 of the same doc). |
+| `dell_swap.py [--rules gap short]` | DELL in the 3 slots in place of each of the 11 tickers, and of two. |
+| `dell_crwd_swap.py` | DELL for CRWD, with CRWD at each place in the fourth slot, against the other plans. |
+| `dell_sizing.py` | The same plans with the idle-slot and doubling rules; what added money earns on days with and without DELL (section 23.4). |
+| `doubling_method.py [--end DATE]` | Three-trade days: money added to all three trades, only to those just opened (the mock engine), or to those open before, at several sizes (section 23.5). |
+| `book_by_year.py [--end DATE]` | The current book by year: P&L, average deployed capital and the return on it, with the mock's doubling, the idle split only, and flat $10k (section 27 of the rules doc). |
+| `rule_pool.py` | The search space: about 5,600 rules a ticker with their % a trade by day; the book's 13 are in it. Used by the scripts below, all for `research/findings/rule_selection_hindsight_dec_2026.md`. |
+| `rule_hindsight.py` | Would the 13 rules be found with 0, 1, 3, 6 or 12 months of 2026, what the search's picks made afterwards, a stability score per rule (section 2). |
+| `blind_pick.py`, `intraday_share.py` | Tickers as of 2025-12-31: top 20% of the Nasdaq-100 with five drawn, and the open-to-close share of the 2025 gain. Need the `ALPACA_*` keys; run before the next one. |
+| `blind_2025.py [--bps 7] [--intraday .6]` | Rules chosen on data to 2025-12-31, traded through 2026 (section 3). |
+| `rule_decay.py` | Luck or decay: rules chosen on every other day; warning signs (section 4). |
+| `half_days.py` | The 13 rules on random halves of the days (section 5). |
+| `rule_turns.py [TICKER]`, `rule_turns_chart.py [TICKER]` | A ticker's whole rule universe month by month, 2025–26, and its chart (section 6). |
+| `chart_regime.py [--show DELL]` | Daily and weekly trend as a way to choose rules (section 7). |
+| `why_rules_fade.py [TICKER] [YEAR]` | A ticker's best rules of one year taken apart: days right, best days, quarters, coin-flip check (section 9). |
+| `app_red_day_bounce.py` | APP's red-day bounce by year, next to the book's APP rule (section 9). |
+| `monthly_best.py [YEAR]`, `pick_month.py`, `percentile_bands.py` | Best rules of each month, picks at every month end, and middle-ranked rules, with what they made next (section 10). The first needs the `ALPACA_*` keys, the last the outputs of `blind_pick.py` and `intraday_share.py`. |
+| `rules_to_2024.py`, `top_rules_2024_vs_2025.py` | Rules chosen on 2020–24 in 2025 and 2026; the top 20% of 2024 against that of 2025 (section 11). |
+| `intraday_by_year.py`, `daily_trend_direction.py` | Intraday and overnight gain by year; 30 daily and weekly chart readings as the day's direction (section 12). |
+| `setup_families.py` | Eleven classic setups with fixed definitions, buy and short, with or against QQQ (section 13). |
+| `rule_groups.py`, `group_agreement.py` | The rule pool grouped by idea and likeness; trading when the groups agree (section 14). |
+| `own_rule_and_stage.py` | APP's red-day bounce on the other tickers; each ticker's own rules by stage; what tells a rule's next year (section 15). |
+| `new_rule.py [TICKER] [START] [END] [--bps N]`, `gap_follow_size.py` | A ticker's best rules of a stretch against the days before and after; gap follow by gap size on 30 tickers (sections 16, CRWV, and 17, BE; MP, GS and LABU: sections 24–26 of the discovery doc). `LAB_FILL=1` keeps the days of thinly traded tickers with a 5-min bar without a trade. |
+| `steady_rule.py [TICKER] [START] [END] [LAST] [--bps N]` | Rules good in a stretch and in most half-years before it, whether that way of picking works, and the best one in detail (section 17: BE's downtrend short, on paper). |
+| `midday_rules.py` | Rules that enter every half hour from 12:00 to 14:30 ET, for LABU, MP and GS and for all 15 tickers (section 27 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
+| `midday_dip.py` | The one that held up, the dip under VWAP in an uptrend: by entry time and ticker, the steadiness check, next to the book and in the fourth slot (section 27). |
+| `gap_down_prior_day.py [LAST]` | The gap-down buy after a down day against after an up day, on BE and the 11 other book tickers, and its last trades with their tag (section 18). |
+| `rule_health.py [--plant 60]` | Can a rule's health or a cycle be seen with the data of the time: 19 metrics, states, how long a dead rule goes unnoticed (section 19). |
+| `rule_health_book.py [--end D]` | The same for the engine's current 14 rules: states, pausing a rule, cycles, alarms, today (section 19), and the steadiness table of the monthly log (section 20). |
+| `rule_bounce.py [--plant 60]` | Which rules come back after a slump: nine signs known at the time (section 20). |
+| `recent_review.py [--start D] [--end D] [--md]` | Are the 13 rules fading: a stretch against each rule's own record, and the tables of `research/findings/high-grow-engine-rules-eval-log.md`. |
+| `be_check.py [--end DATE]` | BE's gap fade by side, year and month, its last trades against earlier runs, pause limits per side, and the book with BE both ways, buying only, shorting only or left out (section 25). Counts BE's shorts although the config only buys. Run from the repo root. |
 | `rules_by_year.py [TICKER ...]` | The QBTS rules run on all ten tickers by year (a cross-ticker check; the study itself tests each ticker's rules on its own years). |

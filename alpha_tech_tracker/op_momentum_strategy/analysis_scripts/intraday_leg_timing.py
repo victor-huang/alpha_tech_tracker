@@ -33,6 +33,7 @@ from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_stats_repor
     clamp_end_for_sip,
 )
 from alpha_tech_tracker.op_momentum_strategy.op_momentum_backtest import fetch_bars
+from alpha_tech_tracker.op_momentum_strategy.wave_strategy.session import regular_session
 
 DEFAULT_TICKERS = ["SNDK", "APP", "NVDA", "LLY", "MRNA", "COIN", "HOOD"]
 BAR_MINUTES = 5
@@ -64,7 +65,7 @@ def regular_sessions(bars):
         return []
     sessions = []
     for session, frame in bars.groupby(bars.index.date):
-        regular = frame[frame.index.time >= MARKET_OPEN]
+        regular = regular_session(frame)
         if len(regular) >= 2:
             sessions.append((session, regular))
     return sessions

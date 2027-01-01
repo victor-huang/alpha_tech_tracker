@@ -506,6 +506,35 @@ def test_killed_during_an_exit_that_had_sold_a_part(desk):
     assert [(r[2], r[3]) for r in d.rows() if r[0] == "SELL"][0] == ("30", "part")
 
 
+def test_the_part_an_unanswered_close_had_sold_counts_once_after_a_restart(desk):
+    """The close got no answer, so its order ID is kept; the retry under that ID sells a part, and the engine is killed."""
+    d = desk().bar("09:55")
+    d.ticks("15:54", "15:55")
+    d.broker.always["place"] = DROP
+    d.ticks("15:55", "15:55:02")
+    pos, = d.runner.positions.values()
+    kept = pos.unresolved_order_id
+    assert kept and pos.close_order_failed
+    d.broker.always.clear()
+    d.broker.fill_at_most["AAA"] = 30
+    real = d.broker.order_status
+
+    def status(order_id):
+        if d.broker.positions["AAA"] < 100:
+            raise Killed
+        return real(order_id)
+
+    d.broker.order_status = status
+    assert _survive(d, d.to_the_end)
+    assert next(o for o in d.broker.orders.values() if o["client_order_id"] == kept)["filled_qty"] == 30
+    d.broker.fill_at_most.clear()
+    d.quotes["AAA"] = (97.95, 98.05)  # the rest sells at another price
+    d.broker.order_status = real
+    d.to_the_end()
+    assert d.broker.held() == {} == d.engine_holds() and d.broker.cash == d.pnl()
+    assert sum(int(r[2]) for r in d.rows() if r[0] == "SELL" and r[3] != "FAILED") == 100
+
+
 def test_an_order_id_is_on_the_disk_before_the_order_goes_out(desk):
     d = desk()
     real, seen = d.broker.place_stock_order, []
@@ -708,7 +737,9 @@ def test_a_position_left_over_is_sold_at_the_open(desk):
     assert d.noted("LEFT OVER AAA x100") and not d.noted("BROKER NOT FLAT before")
     d.ticks("09:29", "09:34")
     sold = [o for o in d.broker.orders.values() if o["placed_at"].date() == NEXT_DAY]
-    assert sold[0]["placed_at"].time() == _at("09:30").time() and d.broker.held() == {} == d.engine_holds()
+    # the close that had no answer the evening before is looked up at the broker first, three times in two seconds
+    assert _at("09:30", NEXT_DAY) <= sold[0]["placed_at"] <= _at("09:30:02", NEXT_DAY)
+    assert d.broker.held() == {} == d.engine_holds()
     assert d.rows()[-1][3] == "left_over" and d.strategy.reports == [], "the strategy never heard of it"
     assert d.broker.cash == d.pnl(DAY, NEXT_DAY)
     d.bar("09:55")

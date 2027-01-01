@@ -201,14 +201,29 @@ class TestComputeSignalsBearishReentry:
         assert any(result["is_reversal"])
         assert not any(result["is_bearish_reentry"])
 
-    def test_bre_hard_stop_exits_at_midpoint(self):
-        # BRE entry at 97.5; next bar closes at 100.5 (>= midpoint=100) → hard_stop at 100.
+    def test_bre_hard_stop_exits_at_the_bar_close(self):
+        # BRE entry at 97.5; next bar closes at 100.5 (>= midpoint=100) → hard_stop, filled at that close.
         df = _make_bars("2025-01-02", _BEARISH_OPENING + _BEARISH_POST_HARDSTOP + [
             ("09:55",  97,  98,  96.5,  97.5, _BEAR_MA20, _BEAR_MA50, _MA200),
             ("10:00", 100, 101,  99.5, 100.5, _BEAR_MA20, _BEAR_MA50, _MA200),
         ])
         result = compute_signals_with_backtest(
             df, opening_bars=3, enable_bearish_reentry=True
+        )
+
+        reentry = result[result["is_bearish_reentry"] == True].iloc[0]
+        assert reentry["exit_reason"] == "hard_stop"
+        assert reentry["exit_price"] == pytest.approx(100.5)
+        assert reentry["pnl"] < 0
+
+    def test_bre_hard_stop_exits_at_the_stop_with_exit_at_bar_close_off(self):
+        # BRE entry at 97.5; next bar closes at 100.5 (>= midpoint=100) → hard_stop, filled at the midpoint.
+        df = _make_bars("2025-01-02", _BEARISH_OPENING + _BEARISH_POST_HARDSTOP + [
+            ("09:55",  97,  98,  96.5,  97.5, _BEAR_MA20, _BEAR_MA50, _MA200),
+            ("10:00", 100, 101,  99.5, 100.5, _BEAR_MA20, _BEAR_MA50, _MA200),
+        ])
+        result = compute_signals_with_backtest(
+            df, opening_bars=3, enable_bearish_reentry=True, exit_at_bar_close=False
         )
 
         reentry = result[result["is_bearish_reentry"] == True].iloc[0]
@@ -337,14 +352,29 @@ class TestComputeSignalsBullishReentry:
 
         assert len(result) == 1
 
-    def test_bru_hard_stop_exits_at_midpoint(self):
-        # BRU entry at 102.5; next bar closes at 99.5 (<= midpoint=100) → hard_stop at 100.
+    def test_bru_hard_stop_exits_at_the_bar_close(self):
+        # BRU entry at 102.5; next bar closes at 99.5 (<= midpoint=100) → hard_stop, filled at that close.
         df = _make_bars("2025-01-02", _BULLISH_OPENING + _BULLISH_POST_HARDSTOP + [
             ("09:55", 103, 103, 102, 102.5, _BULL_MA20, _BULL_MA50, _MA200),
             ("10:00",  99, 100,  99,  99.5, _BULL_MA20, _BULL_MA50, _MA200),
         ])
         result = compute_signals_with_backtest(
             df, opening_bars=3, enable_bullish_reentry=True
+        )
+
+        reentry = result[result["is_bullish_reentry"] == True].iloc[0]
+        assert reentry["exit_reason"] == "hard_stop"
+        assert reentry["exit_price"] == pytest.approx(99.5)
+        assert reentry["pnl"] < 0
+
+    def test_bru_hard_stop_exits_at_the_stop_with_exit_at_bar_close_off(self):
+        # BRU entry at 102.5; next bar closes at 99.5 (<= midpoint=100) → hard_stop, filled at the midpoint.
+        df = _make_bars("2025-01-02", _BULLISH_OPENING + _BULLISH_POST_HARDSTOP + [
+            ("09:55", 103, 103, 102, 102.5, _BULL_MA20, _BULL_MA50, _MA200),
+            ("10:00",  99, 100,  99,  99.5, _BULL_MA20, _BULL_MA50, _MA200),
+        ])
+        result = compute_signals_with_backtest(
+            df, opening_bars=3, enable_bullish_reentry=True, exit_at_bar_close=False
         )
 
         reentry = result[result["is_bullish_reentry"] == True].iloc[0]
@@ -424,16 +454,17 @@ class TestComputeSignalsBullishReentry:
 #   Post-open close=99.0 arms (99.0 < 103), close=99.5 does not hit hard_stop (99.5 < 103).
 #   Trade holds to EOD.
 
+# The window starts at 09:45 so the lookback bars are regular-session ones.
 _NARROW_OR_OPENING = [
-    ("09:30", 99.8, 100.0, 99.5, 99.8, 101.0, 101.0, _MA200),
-    ("09:35", 99.5,  99.8, 99.0, 99.4, 101.0, 101.0, _MA200),
-    ("09:40", 99.2,  99.5, 99.0, 99.1, 101.0, 101.0, _MA200),  # close=99.1 ≤ threshold=99.2 → BEARISH
+    ("09:45", 99.8, 100.0, 99.5, 99.8, 101.0, 101.0, _MA200),
+    ("09:50", 99.5,  99.8, 99.0, 99.4, 101.0, 101.0, _MA200),
+    ("09:55", 99.2,  99.5, 99.0, 99.1, 101.0, 101.0, _MA200),  # close=99.1 ≤ threshold=99.2 → BEARISH
 ]
 
 _NARROW_OR_PRE_OPEN = [
-    ("09:15", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
-    ("09:20", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
-    ("09:25", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
+    ("09:30", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
+    ("09:35", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
+    ("09:40", 105, 110, 100, 105, 101.0, 101.0, _MA200),  # range=10
 ]
 
 
@@ -602,11 +633,11 @@ class TestOrVolRatioAccelerationBoost:
 class TestOrBarLookbackEffectiveOrRange:
     def test_narrow_or_range_changes_hard_stop_when_lookback_enabled(self):
         df = _make_bars("2025-01-02", _NARROW_OR_PRE_OPEN + _NARROW_OR_OPENING + [
-            ("09:45",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
-            ("09:50",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
+            ("10:00",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
+            ("10:05",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
         ])
         result = compute_signals_with_backtest(
-            df, opening_bars=3, or_bar_lookback=3
+            df, opening_bars=3, opening_start_time="09:45", or_bar_lookback=3
         )
 
         # With effective_or_range=10, bear_hard_stop=103 — close=99.5 doesn't hit it.
@@ -615,11 +646,11 @@ class TestOrBarLookbackEffectiveOrRange:
 
     def test_narrow_or_range_not_substituted_when_lookback_disabled(self):
         df = _make_bars("2025-01-02", _NARROW_OR_PRE_OPEN + _NARROW_OR_OPENING + [
-            ("09:45",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
-            ("09:50",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
+            ("10:00",  99, 99.5, 98.5,  99.0, 101.0, 101.0, _MA200),
+            ("10:05",  99, 99.8, 99.0,  99.5, 101.0, 101.0, _MA200),
         ])
         result = compute_signals_with_backtest(
-            df, opening_bars=3, or_bar_lookback=0
+            df, opening_bars=3, opening_start_time="09:45", or_bar_lookback=0
         )
 
         # Without substitution, bear_hard_stop=99.4 — close=99.5 hits it.
@@ -2048,6 +2079,23 @@ class TestWindowMaSwitch:
         assert calls_by_start["12:00"].kwargs["trailing_ma_switch"] == "after-arm"
 
 
+class TestBullishReversalHardStop:
+    @pytest.mark.parametrize("exit_at_bar_close, exit_price", [(True, 99.0), (False, 100.0)])
+    def test_exits_at_the_bar_close_unless_switched_off(self, exit_at_bar_close, exit_price):
+        # Reversal entry at 103.5; the next bar closes at 99, below the stop at the midpoint=100.
+        df = _make_bars("2025-01-02", _BEARISH_OPENING + _BEARISH_POST_HARDSTOP + [
+            ("09:55", 103, 104, 102, 103.5, _BEAR_MA20, _BEAR_MA50, _MA200),
+            ("10:00", 101, 101, 98.5, 99.0, _BEAR_MA20, _BEAR_MA50, _MA200),
+        ])
+        result = compute_signals_with_backtest(
+            df, opening_bars=3, enable_reversal=True, exit_at_bar_close=exit_at_bar_close
+        )
+
+        reversal = result[result["is_reversal"] == True].iloc[0]
+        assert reversal["exit_reason"] == "hard_stop"
+        assert reversal["exit_price"] == pytest.approx(exit_price)
+
+
 # ---------------------------------------------------------------------------
 # TestBearishReversal
 # ---------------------------------------------------------------------------
@@ -2122,14 +2170,29 @@ class TestBearishReversal:
 
         assert len(result) == 1
 
-    def test_bearish_reversal_hard_stop_exits_at_midpoint(self):
-        # Entry at 97.5; next bar closes at 100.5 (>= midpoint=100) → hard_stop exit at 100.
+    def test_bearish_reversal_hard_stop_exits_at_the_bar_close(self):
+        # Entry at 97.5; next bar closes at 100.5 (>= midpoint=100) → hard_stop, filled at that close.
         df = _make_bars("2025-01-02", _BULLISH_OPENING + _BULLISH_POST_HARDSTOP + [
             ("09:55",  97.0, 98.0, 96.5,  97.5, _BREV_MA20_ABOVE_MID, _BULL_MA50, _MA200),
             ("10:00", 100.0, 101,  99.5, 100.5, _BREV_MA20_ABOVE_MID, _BULL_MA50, _MA200),
         ])
         result = compute_signals_with_backtest(
             df, opening_bars=3, enable_bearish_reversal=True
+        )
+
+        rev = result[result["is_reversal"] == True].iloc[0]
+        assert rev["exit_reason"] == "hard_stop"
+        assert rev["exit_price"] == pytest.approx(100.5)
+        assert rev["pnl"] < 0
+
+    def test_bearish_reversal_hard_stop_exits_at_the_stop_with_exit_at_bar_close_off(self):
+        # Entry at 97.5; next bar closes at 100.5 (>= midpoint=100) → hard_stop, filled at the midpoint.
+        df = _make_bars("2025-01-02", _BULLISH_OPENING + _BULLISH_POST_HARDSTOP + [
+            ("09:55",  97.0, 98.0, 96.5,  97.5, _BREV_MA20_ABOVE_MID, _BULL_MA50, _MA200),
+            ("10:00", 100.0, 101,  99.5, 100.5, _BREV_MA20_ABOVE_MID, _BULL_MA50, _MA200),
+        ])
+        result = compute_signals_with_backtest(
+            df, opening_bars=3, enable_bearish_reversal=True, exit_at_bar_close=False
         )
 
         rev = result[result["is_reversal"] == True].iloc[0]
@@ -2577,3 +2640,19 @@ class TestRunBacktestBearCtpPassthrough:
             result_baseline[self._TICKER].reset_index(drop=True),
             result_explicit_none[self._TICKER].reset_index(drop=True),
         )
+
+
+# ---------------------------------------------------------------------------
+# Fresh checkout: market_data/cache does not exist yet
+# ---------------------------------------------------------------------------
+
+
+class TestMissingCacheFolder:
+    def test_cache_lookups_find_nothing_instead_of_failing(self, tmp_path):
+        from alpha_tech_tracker.op_momentum_strategy import op_momentum_backtest as m
+
+        start, end = date(2025, 1, 2), date(2025, 1, 31)
+        with patch.object(m, "_CACHE_DIR", tmp_path / "market_data" / "cache"):
+            assert m._stitch_cache("AMD", start, end, "alpaca") is None
+            assert m._partial_stitch_cache("AMD", start, end, "alpaca") == (None, None)
+            m._evict_contained_cache_pieces("AMD", start, end, "alpaca", "5min")

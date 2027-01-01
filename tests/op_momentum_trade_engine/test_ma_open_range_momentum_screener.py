@@ -1401,8 +1401,8 @@ class TestComputeHoldHistory:
     _EXIT_IDX = {15: 5, 30: 8, 60: 14, 120: 26, 300: 62}
 
     def _day_closes(self, entry, exits):
-        """80-element close list (09:30–16:05): entry at index 2, override specific exit indices."""
-        closes = [entry] * 80
+        """78-element close list (09:30–15:55): entry at index 2, override specific exit indices."""
+        closes = [entry] * 78
         for hold_min, exit_close in exits.items():
             if hold_min is None:
                 closes[-1] = exit_close  # EOD → last bar
@@ -1614,7 +1614,7 @@ class TestRankTickersByEodWinRate:
         frames = []
         for i in range(1, n_days + 1):
             d = _TARGET_DATE - timedelta(days=i)
-            closes = [entry] * 80
+            closes = [entry] * 78
             closes[-1] = eod_close
             frames.append(_make_5min_bars(closes, target_date=d))
         combined = pd.concat([f[["Open", "High", "Low", "Close", "Volume"]] for f in frames])
@@ -2073,45 +2073,45 @@ class TestWinrateExitWithFallback:
         )
         assert exit_price == pytest.approx(104.0)
 
-    def test_bullish_hard_stop_exits_at_or_high_when_bar_reached_it(self):
+    def test_bullish_hard_stop_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=106 → arms hard stop (close > 105)
-        # Bar 2 (09:40): close=104, high=107 → hard stop fires; bar_high>=105 → returns 105
+        # Bar 2 (09:40): close=104, high=107 → hard stop fires → returns the close
         bars = [(100.0, 106.0, 94.0), (106.0, 107.0, 105.5), (104.0, 107.0, 103.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BULLISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(105.0)
+        assert exit_price == pytest.approx(104.0)
 
-    def test_bullish_fallback_exits_at_fallback_price_when_bar_reached_it(self):
+    def test_bullish_fallback_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=102, high=104 → not armed, close<=103 → fallback fires
-        # bar_high=104 >= 103 → returns 103
+        # returns the close
         bars = [(100.0, 106.0, 94.0), (102.0, 104.0, 101.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BULLISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(103.0)
+        assert exit_price == pytest.approx(102.0)
 
-    def test_bearish_hard_stop_exits_at_or_low_when_bar_reached_it(self):
+    def test_bearish_hard_stop_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=94 → arms hard stop (close < 95)
-        # Bar 2 (09:40): close=96, low=92 → hard stop fires; bar_low<=95 → returns 95
+        # Bar 2 (09:40): close=96, low=92 → hard stop fires → returns the close
         bars = [(100.0, 106.0, 94.0), (94.0, 94.5, 93.0), (96.0, 97.0, 92.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BEARISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(95.0)
+        assert exit_price == pytest.approx(96.0)
 
-    def test_bearish_fallback_exits_at_fallback_price_when_bar_reached_it(self):
+    def test_bearish_fallback_exits_at_the_bar_close(self):
         # Bar 1 (09:35): close=97.5, low=96 → not armed, close>=97 → fallback fires
-        # bar_low=96 <= 97 → returns 97
+        # returns the close
         bars = [(100.0, 106.0, 94.0), (97.5, 98.0, 96.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BEARISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE, entry_bar_idx=0
         )
-        assert exit_price == pytest.approx(97.0)
+        assert exit_price == pytest.approx(97.5)
 
     def test_timed_exit_fires_at_hold_minutes(self):
         # entry at 09:30 (idx=0), hold_minutes=10 → timed_exit_time=09:40
@@ -2125,18 +2125,16 @@ class TestWinrateExitWithFallback:
         )
         assert exit_price == pytest.approx(104.0)
 
-    def test_hard_stop_takes_precedence_over_timed_exit_on_same_bar(self):
-        # entry at 09:30 (idx=0), hold_minutes=10 → timed_exit_time=09:40
-        # Bar 1 (09:35): close=106 → arms hard stop
-        # Bar 2 (09:40): close=104, high=107 → hard stop fires (bar_high>=105 → returns 105)
-        #   timed exit also fires at 09:40 but stop is checked first
-        bars = [(100.0, 106.0, 94.0), (106.0, 107.0, 105.5), (104.0, 107.0, 103.0)]
+    def test_a_stop_before_the_timed_exit_ends_the_trade(self):
+        # entry at 09:30 (idx=0), hold_minutes=15 → timed exit at 09:45, close=110
+        # Bar 1 (09:35): close=106 → arms hard stop; bar 2 (09:40): close=104 → hard stop fires
+        bars = [(100.0, 106.0, 94.0), (106.0, 107.0, 105.5), (104.0, 107.0, 103.0), (110.0, 111.0, 109.0)]
         day_df = self._make_day(bars)
         exit_price = _winrate_exit_with_fallback(
             day_df, "BULLISH", self._OR_HIGH, self._OR_LOW, self._OR_RANGE,
-            entry_bar_idx=0, hold_minutes=10,
+            entry_bar_idx=0, hold_minutes=15,
         )
-        assert exit_price == pytest.approx(105.0)
+        assert exit_price == pytest.approx(104.0)
 
 
 # ─── day_groups optimization regression ──────────────────────────────────────
@@ -2492,3 +2490,117 @@ class TestComputeHoldHistoryWithAnchorReturns:
             if h in result_dg["win_rates"] and h in result_ar["win_rates"]:
                 assert result_dg["win_rates"][h] == pytest.approx(result_ar["win_rates"][h], abs=1e-6), \
                     f"win_rates[{h}] mismatch"
+
+
+# ─── EOD is the regular close, whatever bars the feed carries ──────────────────
+
+
+class TestEodIsTheRegularClose:
+    FULL_DAY = date(2026, 12, 23)
+    HALF_DAY = date(2026, 12, 24)
+    REGULAR = {
+        FULL_DAY: {"09:30": 100.0, "09:35": 100.0, "09:40": 100.0, "14:40": 102.0, "15:55": 103.0},
+        HALF_DAY: {"09:30": 100.0, "09:35": 100.0, "09:40": 100.0, "12:55": 103.0},
+    }
+    EXTENDED = {
+        FULL_DAY: {"04:00": 50.0, "09:25": 50.0, "16:00": 80.0, "19:55": 80.0},
+        HALF_DAY: {"04:00": 50.0, "09:25": 50.0, "13:00": 80.0, "14:40": 80.0, "15:55": 80.0},
+    }
+
+    def _bars(self, day, prices):
+        index = pd.DatetimeIndex(
+            [pd.Timestamp(f"{day} {clock}", tz="America/New_York") for clock in sorted(prices)]
+        )
+        closes = [prices[clock] for clock in sorted(prices)]
+        return pd.DataFrame(
+            {"Open": closes, "High": closes, "Low": closes, "Close": closes, "Volume": 1000}, index=index
+        )
+
+    def _extended(self, day):
+        return self._bars(day, {**self.REGULAR[day], **self.EXTENDED[day]})
+
+    @pytest.mark.parametrize("day", [FULL_DAY, HALF_DAY])
+    def test_forward_pct_exits_at_the_close(self, day):
+        assert _forward_pct(self._extended(day), dtime(9, 40), day, None) == pytest.approx(3.0)
+
+    def test_forward_pct_past_an_early_close_uses_the_close(self):
+        result = _forward_pct(self._extended(self.HALF_DAY), dtime(9, 40), self.HALF_DAY, 300)
+
+        assert result == pytest.approx(3.0)
+
+    @pytest.mark.parametrize("day", [FULL_DAY, HALF_DAY])
+    def test_anchor_returns_match_a_feed_without_extended_hours(self, day):
+        def anchor(bars):
+            return _precompute_or_anchor_returns({"AAA": {day: bars}}, "09:30", 3)["AAA"][day]
+
+        with_extended = anchor(self._extended(day))
+
+        assert with_extended == anchor(self._bars(day, self.REGULAR[day]))
+        assert with_extended[None] == pytest.approx(3.0)
+        assert with_extended["daily_move"] == pytest.approx(3.0)
+
+    @pytest.mark.parametrize("day", [FULL_DAY, HALF_DAY])
+    def test_hold_history_matches_a_feed_without_extended_hours(self, day):
+        target = date(2026, 12, 28)
+
+        with_extended = _compute_hold_history(self._extended(day), target, "09:30", 3)
+
+        assert with_extended == _compute_hold_history(self._bars(day, self.REGULAR[day]), target, "09:30", 3)
+        assert with_extended["holds"][None] == pytest.approx(3.0)
+        assert with_extended["daily_move"] == pytest.approx(3.0)
+
+    def test_hold_window_past_an_early_close_is_left_out(self):
+        result = _compute_hold_history(self._extended(self.HALF_DAY), date(2026, 12, 28), "09:30", 3)
+
+        assert 300 not in result["holds"]
+
+    def test_winrate_backtest_exits_five_minutes_before_an_early_close(self):
+        prices = {"09:30": 100.0, "12:50": 104.0, "12:55": 104.5, "13:00": 104.8, "15:50": 104.2}
+
+        result = _winrate_exit_with_fallback(self._bars(self.HALF_DAY, prices), "BULLISH", 105.0, 95.0, 10.0, 0)
+
+        assert result == pytest.approx(104.0)
+
+    def _late_session(self, day, first_bar, n_bars):
+        """Rising bars from `first_bar`, each closing above its middle, in a range wide enough to hold the MAs."""
+        index = pd.date_range(f"{day} {first_bar}", periods=n_bars, freq="5min", tz="America/New_York")
+        close = pd.Series([100.0 + i for i in range(n_bars)], index=index)
+        return pd.DataFrame({"Open": close, "High": close + 40, "Low": 50.0, "Close": close,
+                             "Volume": 2000, "MA20": 99.0, "MA50": 99.0, "MA200": 99.0})
+
+    @pytest.mark.parametrize("day, first_bar, or_start", [
+        (HALF_DAY, "12:00", "13:15"),
+        (HALF_DAY, "12:00", "12:45"),
+        (FULL_DAY, "15:00", "15:45"),
+    ])
+    def test_winrate_backtest_skips_entries_with_no_exit_bar(self, mocker, day, first_bar, or_start):
+        n_bars = 36 if day == self.HALF_DAY else 12
+        prior = self._late_session(date(2026, 12, 22), first_bar, n_bars).assign(Volume=1000)
+        bars = pd.concat([prior, self._late_session(day, first_bar, n_bars)])
+        mocker.patch(
+            "alpha_tech_tracker.op_momentum_strategy.ma_open_range_momentum_screener.fetch_bars",
+            return_value={"APP": bars, "QQQ": bars},
+        )
+
+        result = run_winrate_selector_backtest(
+            ["APP"], day, day, or_start=or_start, top_n=1, use_regime_engine=False
+        )
+
+        assert result["daily"][0]["trades"] == []
+
+    @pytest.mark.parametrize("day, expected", [(FULL_DAY, 1), (HALF_DAY, 0)])
+    def test_afternoon_signals_need_an_open_market(self, day, expected):
+        prior = self._late_session(date(2026, 12, 22), "12:00", 36).assign(Volume=1000)
+        bars = pd.concat([prior, self._late_session(day, "12:00", 36)])
+
+        signals = compute_or_ma_signals({"APP": bars}, pd.DataFrame(), "13:15", 3, day)
+
+        assert len(signals) == expected
+
+    def test_presession_picks_skip_a_window_after_an_early_close(self):
+        prior = self._late_session(self.FULL_DAY, "12:00", 36)
+        bars = pd.concat([prior, self._late_session(self.HALF_DAY, "12:00", 36)])
+
+        rows = _build_presession_picks_rows({"APP": bars}, [self.HALF_DAY], "13:15", 3)
+
+        assert rows == []

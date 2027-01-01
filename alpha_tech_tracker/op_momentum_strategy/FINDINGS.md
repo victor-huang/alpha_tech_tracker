@@ -5,6 +5,11 @@
 > for the 2019–2026 OR-direction + trailing-win-rate stock study (marginal after costs;
 > the QQQ prior-close regime gate on longs is the finding most likely to transfer here).
 >
+> **The three intraday engines compared (2026-12-25),** average a year on deployed capital, 2020–2026, 8 bps a round trip:
+> high-growth patterns +97% (flattered by hindsight; 2020–23 +48%), wave intraday +17% (2020–25 only +6%), win-rate −0.5%.
+> The win-rate selector's June returns had no costs and no stop.
+> [`ten_ticker_intraday_rules_dec_2026.md`](research/findings/ten_ticker_intraday_rules_dec_2026.md), section 24.
+>
 > See [`research/findings/WAVE_RISK_REWARD_FINDINGS.md`](research/findings/WAVE_RISK_REWARD_FINDINGS.md)
 > for the wave-count / consolidation-box signal study behind `analysis_scripts/wave_risk_reward.py`
 > (no reliable edge yet; box breakouts don't predict direction, wide-box fades are
@@ -33,7 +38,8 @@
 > rule shaped on QBTS made money on RGTI 2025–26 and ASTS 2024–26 (lost ASTS 2021–22). Sessions below $10 are skipped.
 > Stage and monthly re-picking schemes (section 5–6): the ASTS-best MA-stage scheme made ≈ $0 across ASTS, QBTS, RGTI;
 > dropped. The agree rule was positive on all three (+$4.9k / +$7.7k / +$9.3k).
-> BE (section 8): the frozen momentum rules lost; BE's rule is gap fade at 09:35 (+$17.2k 2020–26, 6 of 7 years).
+> BE (section 8): the frozen momentum rules lost; BE's rule is gap fade at 09:35 (+$17.2k 2020–26, 6 of 7 years);
+> buys only since 2026-12-26 (section 25: buys +$15.5k, shorts −$1.1k).
 > Top-2 ticker book (section 9): monthly re-picking of the best recent rules lost (−$5.6k to −$18.1k); each ticker's own
 > rule, top 2 by last 12 months, +$23.2k 2020–26 (partly hindsight).
 > ALAB (section 10): standard run lost; default = prior-big-day fade on MA-down days (+$10.8k / 46 trades 2024–26,
@@ -61,6 +67,12 @@
 > Leverage (section 21): 3× (whole account a trade, intraday only) $10k → $64.5M, −36.6% drawdown, worst day −28.6%;
 > 2× −24.1%; not tradable at the compounded sizes.
 >
+> See [`research/findings/adr_leader_orb_day_trading_dec_2026.md`](research/findings/adr_leader_orb_day_trading_dec_2026.md)
+> for the Dec 2026 no-hindsight day-trading search on leaders: top performers / momentum leaders have no intraday edge;
+> the edge is the stock's daily range. Monthly top-15 by ADR% (point-in-time universe), trade only a narrow first 5-min bar
+> (≤ 0.2 ADR) breaking out on its colour side, stop at the other side, MOC exit: +$79k at $10k a trade 2017–2026 after real
+> quoted-spread costs, 9/10 years positive, 2025 +$9.2k, 2026 +$7.2k; walk-forward 7/8 years positive.
+>
 > See [`research/findings/intra_day_stock_pattern_discovery_dec_2026.md`](research/findings/intra_day_stock_pattern_discovery_dec_2026.md)
 > for the Dec 2026 follow-ups: `ticker_lifecycle.py` phases don't predict win-rate engine P&L (and its top 8 matches the
 > engine's picks only 62%); win-rate ≥ 70%, low-win-rate shorts and open-to-close longs on the 19-ticker pool don't hold
@@ -84,6 +96,32 @@
 > −$2.9k vs hindsight +$11.3k); buy the open, sell the close made +81% after the gap (all by Oct 30) but lost in 2020 / 2023 /
 > 2024 / 2025; entries, stops and earlier exits don't improve it; gap-up days only held up on MRNA (6 of 8 periods) but
 > not on SNDK / CRWV, so MRNA-specific. LLY has no intraday edge.
+> APP (section 16): its own patterns, the 15-min opening range, the M1 rule and a walk-forward model (AUC 0.506) have no
+> edge; trading APP at 10:00 the way QQQ moved since the open made +131% (2022–2026, long side +140%, shorts −8%), and
+> "09:45 APP and QQQ agree, else 10:00 QQQ's way" made +103% in 2026 (APP −33%), picked after seeing results.
+> Both legs lose on 50+ other tickers, so APP-only; the 09:45 long is kept in the ten-ticker book.
+> SPCX (section 17, listed 2026-06-12): default = red day + gap up, buy 09:35, sell 12:00: +$3.2k on 32 trades (+$100 a trade after
+> 15 bps, both halves positive), paper only: none of ~3,500 rules beat luck and it loses −$12 a trade on 52 other tickers.
+> Quiet-day and small-candle QQQ fades are logged; the 5-min MA200 adds nothing.
+> In the 12-rule ten-ticker book it would have lifted Jun 23 – Dec 23 from +52.0% to +63.7% on $30k, drawdown no deeper; hindsight, so not added.
+> ANT (section 18, listed 2026-11-19): default = buy 09:35, sell the close, every session: +$5.7k on 20 trades (80% won, 15 bps), paper only:
+> five weeks of a rising stock; stops and filters make it worse, and it loses −$11 a trade on 53 other tickers and −$706 a month on 18 other listings.
+> In the ten-ticker book it would have added +$4.3k in those 20 sessions (hindsight) but takes a slot every day; no live money until ANT has consolidated.
+> VLO (section 19): +124.5% in 2026 (open to close +62%, overnight +39%, ADR 3.55%) but no intraday rule: recent rules lose earlier in the year,
+> switching at the daily MA20 / MA50 does no better than random dates, and the best fifth of January – June rules averaged −$12 a trade after.
+> MPC (section 20): +125.2% in 2026, moves with VLO (correlation 0.89), and picking or switching rules fails the same way. One rule for paper: yesterday closed
+> below its MA8 and today gaps down, buy 09:35, sell 14:00: +$49 a trade in 2026, +$22 over 2020–25 after 5 bps, luck not excluded. Measured cost 5–8 bps, not 15.
+> FTNT (section 21): +154.7% in 2026, almost all of it open to close (+134.6%). Default, on paper: opens over 0.25 ADR below yesterday's close, buy 09:35,
+> sell the close: +$77 a trade in 2026 after 8 bps, +$26 over 2020–25, +$14 over 2016–19, 8 of 11 years up; cutoffs from 0.15 to 0.5 all work; FTNT-only.
+> In the ten-ticker book FTNT and MPC push out better 10:00 trades (FTNT −$183, MPC +$683 in 2026 sharing 3 slots; +$3,549 / +$2,040 on a 4th slot). FTNT bought
+> after 10:30 below its MA20 fits in free slots (+$1,703 in 2026, up every year 2020–26, down over 2016–19): second paper rule.
+> One extra slot shared by SPCX, FTNT and MPC (section 22): +$7,221 on 105 trades in 2026, +$11,152 over 2020–25 (FTNT and MPC), up every year, book drawdown
+> no deeper in 2026; paper as one unit, decide after Feb 9 2027.
+> Idle slot and doubling with that fourth slot (ten-ticker doc, 22.4): 18 plans, none improves the return for the risk; the rules stay on the book's own trades.
+> Three book trades with a trade in the shared slot too earned twice as much per added dollar (+$175 against +$80 per $10k, 74 and 55 days): track it on paper, not a rule.
+> DELL (section 23): +193.4% in 2026. Gap over 0.25 ADR either way + first bar up, buy 09:35, sell 14:00: +$125 a trade in 2026 but +$4 over 2020–25; and a 10:00 short
+> after a strong close (+$80 / +$12). Adopted 2026-12-26 in place of CRWD in the ten-ticker book, CRWD to the fourth slot (SPCX > CRWD > FTNT > MPC): four slots without
+> additions +$48,366 in 2026 against +$40,314, +$80,244 against +$76,661 over 2020–25; with idle money and doubling +$78,573 against +$64,358, worst day −$2,598.
 >
 > See [`research/findings/drive_daily_wave_setups_2026.md`](research/findings/drive_daily_wave_setups_2026.md) for the
 > opening drive × daily wave model on the Nasdaq-100: a 3-month drive screen's list rotates (a January run shares 2–3 of 10 names with December's) and only the long top 10 re-picked monthly beat the average (+35 vs +10 bps a trade, 7 of 12 months),

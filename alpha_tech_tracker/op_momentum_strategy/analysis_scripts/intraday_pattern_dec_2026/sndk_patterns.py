@@ -18,6 +18,7 @@ BARS = os.environ.get("BARS_DIR", "/Users/victorhuang/work/alpha_tech_tracker/lo
 # splits the 5-min cache is not adjusted for: ticker -> [(first post-split session, ratio)]
 # Splits (and a special dividend / spin-off, neutralized at the observed gap) in the unadjusted 5-min cache, 2016-2026.
 SPLITS = {
+    "LABU": [("2023-12-04", 1 / 20)],
     "SNDK": [("2026-11-20", 8.0)], "FTNT": [("2022-06-23", 5.0)], "AAPL": [("2020-08-31", 4.0)],
     "AMZN": [("2022-06-06", 20.0)], "AVGO": [("2024-07-15", 10.0)], "BKNG": [("2026-04-06", 25.0)],
     "CMCSA": [("2017-02-21", 2.0)], "CPRT": [("2017-04-11", 2.0), ("2022-11-04", 2.0), ("2023-08-22", 2.0)],

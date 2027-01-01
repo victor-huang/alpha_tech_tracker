@@ -5,7 +5,8 @@ Split out of the former single-file op_momentum_trade_engine.py:
   args.py            argparse definition (`parse_args`)
   strategies.py      table of the other engines (`--strategy`): files, flags, how long `stop` waits
   wave.py, hgtp.py   build and run the wave / high-growth ticker patterns engine
-  windows.py         `_parse_windows`, `_resolve_is_paper`, `missing_live_flag_error`
+  windows.py         `_parse_windows`, `_resolve_is_paper`, `missing_live_flag_error`,
+                     `missing_account_error`
   clients.py         market-data / quote / contract-selector construction
   daemon.py          daemonize, PID file, log rotation
   engine_builder.py  the single `build_engine(args, ...)` call site
@@ -31,13 +32,14 @@ from .daemon import (
     _write_pid,
 )
 from .engine_builder import build_engine
-from .windows import _parse_windows, _resolve_is_paper, missing_live_flag_error
+from .windows import _parse_windows, _resolve_is_paper, missing_account_error, missing_live_flag_error
 
 __all__ = [
     "parse_args",
     "build_engine",
     "_parse_windows",
     "_resolve_is_paper",
+    "missing_account_error",
     "missing_live_flag_error",
     "_build_contract_selector",
     "_build_market_data_client",

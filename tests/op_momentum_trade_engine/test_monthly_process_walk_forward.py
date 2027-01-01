@@ -171,6 +171,24 @@ class TestCachedShortLegs:
 
         assert pool.call_count == 2
 
+    def test_a_later_end_extends_the_earlier_window_given_the_sessions(self, tmp_path, mocker):
+        day = [JAN + timedelta(days=i) for i in range(60)]
+        old = window_folder(tmp_path, JAN, day[50])
+        old.mkdir()
+        _legs([("AMD", day[45], "drive short + re-entry", 1.0)]).to_csv(old / "AMD.csv", index=False)
+        pool = mocker.patch(f"{MODULE}.ProcessPoolExecutor")
+        pool.return_value.__enter__.return_value.map.return_value = []
+        replay = mocker.patch("alpha_tech_tracker.op_momentum_strategy.analysis_scripts.ticker_screen_walk_forward."
+                              "ProcessPoolExecutor")
+        replay.return_value.__enter__.return_value.map.return_value = [
+            _legs([("AMD", day[45], "drive short + re-entry", 1.0), ("AMD", day[55], "drive long", 5.0),
+                   ("AMD", day[55], "drive short + re-entry", 2.0)])]
+
+        legs = cached_short_legs(["AMD"], JAN, day[59], window_folder(tmp_path, JAN, day[59]), 1, day)
+
+        assert legs.pct.tolist() == [1.0, 2.0]
+        assert pool.call_count == 0
+
 
 class TestParseArgs:
     def test_default_cap_is_twice_the_picks_and_costs_are_off(self):

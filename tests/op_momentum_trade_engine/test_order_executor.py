@@ -1,6 +1,6 @@
 import pytest
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from alpha_tech_tracker.op_momentum_strategy import order_executor
 from alpha_tech_tracker.op_momentum_strategy.order_executor import (
@@ -3571,3 +3571,43 @@ class TestRefusedOptionOrder:
         client.order_status.side_effect = lambda order_id: {"status": "canceled", "filled_qty": int(order_id == "1")}
         order, filled = self._escalate(client)
         assert (order["order_id"], filled) == ("1", 1) and client.place_option_order.call_count > 2
+
+
+def test_tranches_report_what_each_order_filled(monkeypatch):
+    client, placed = Mock(), []
+
+    def place(**order):
+        placed.append(order["quantity"])
+        return {"order_id": f"e{len(placed)}"}
+
+    client.place_option_order.side_effect = place
+    client.get_option_quote_by_occ.return_value = {"bid": 1.0, "ask": 1.1, "mid": 1.05}
+    client.order_status.side_effect = lambda order_id: (  # the first order fills one of its two contracts
+        {"status": "open", "filled_qty": 1} if order_id == "e1" else {"status": "filled", "filled_qty": 1})
+    monkeypatch.setattr("alpha_tech_tracker.op_momentum_strategy.order_executor.time.sleep", lambda s: None)
+    fills = {}
+
+    _, filled = place_option_order_in_tranches(client=client, ticker="AMD", option_symbol="AMD270115C00100000",
+                                               option_type="CALL", contracts=3, order_action="SELL_CLOSE",
+                                               fills_by_order=fills)
+
+    assert (filled, placed, fills) == (3, [2, 1, 1], {"e1": 1, "e2": 1, "e3": 1})
+
+
+def test_a_stock_order_names_every_order_it_sent(monkeypatch):
+    client, placed = Mock(), []
+
+    def place(**order):
+        placed.append(f"s{len(placed) + 1}")
+        return {"order_id": placed[-1]}
+
+    client.place_stock_order.side_effect = place
+    client.get_stock_quote.return_value = {"QuoteResponse": {"QuoteData": [{"All": {"bid": 100.0, "ask": 100.1}}]}}
+    client.order_status.side_effect = lambda order_id: {
+        "status": "canceled" if order_id == "s1" else "filled", "filled_qty": 4 if order_id == "s1" else 6,
+        "filled_avg_price": 100.0}
+    monkeypatch.setattr("alpha_tech_tracker.op_momentum_strategy.order_executor.time.sleep", lambda s: None)
+
+    order = order_executor.place_stock_order(client, "AMD", 10, "SELL_CLOSE")
+
+    assert (order["total_filled_qty"], order["order_ids"]) == (10, ["s1", "s2"])
