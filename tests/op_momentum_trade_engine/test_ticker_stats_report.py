@@ -464,7 +464,7 @@ class TestWithNextSession:
     def test_gate_uses_the_last_completed_close(self):
         daily = _ohlc([100.0] * 29 + [120.0])
 
-        gate = gate_state(with_next_session(daily, _et("2026-12-27 21:00")), True)
+        gate = gate_state(with_next_session(daily, _et("2026-12-27 21:00")))
 
         assert gate["ma20_distance_pct"] == pytest.approx((120 / 101 - 1) * 100)
         assert gate["long_blocked"]
@@ -512,15 +512,15 @@ class TestCollectResultsEntryState:
             ))
         return run
 
-    def test_last_close_above_ma20_allows_longs(self, collected):
+    def test_benchmark_last_close_above_ma20(self, collected):
         _, context = collected([100.0] * 259 + [120.0])
 
-        assert context["benchmark_allows_longs"] is True
+        assert context["benchmark_above_ma"] is True
 
-    def test_last_close_below_ma20_blocks_longs(self, collected):
+    def test_benchmark_last_close_below_ma20(self, collected):
         _, context = collected([100.0] * 258 + [101.0, 80.0])
 
-        assert context["benchmark_allows_longs"] is False
+        assert context["benchmark_above_ma"] is False
 
     def test_last_close_past_the_cap_blocks_the_ticker(self, collected):
         results, _ = collected([100.0] * 259 + [120.0])

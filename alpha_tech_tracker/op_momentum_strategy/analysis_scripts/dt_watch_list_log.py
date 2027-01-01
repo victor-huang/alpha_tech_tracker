@@ -91,7 +91,7 @@ def write_hold_window_winrate(out_dir, tickers, end_date, wr_lookback):
     return target, completed.returncode
 
 
-def build_shortlist(results, week_count, benchmark_allows_longs):
+def build_shortlist(results, week_count):
     """Mechanically rank the enterable candidates on each side.
 
     Only the ranking is automated. The bias label has no demonstrated forecasting
@@ -103,9 +103,7 @@ def build_shortlist(results, week_count, benchmark_allows_longs):
         if row["bucket"] not in ("long-bias", "short-bias"):
             continue
         side = "long" if row["bucket"] == "long-bias" else "short"
-        if side == "long" and benchmark_allows_longs is False:
-            blocked[side].append((row, "benchmark regime"))
-        elif row["gate"] != "ok":
+        if row["gate"] != "ok":
             blocked[side].append((row, "MA20 extension"))
         else:
             enterable[side].append(row)
@@ -235,13 +233,7 @@ def dump_option_volume(out_dir, results, context):
 
 
 def write_watchlist(out_dir, enterable, blocked, context, week_count, results=None):
-    allows = context["benchmark_allows_longs"]
-    gate_line = (
-        f"{context['regime_symbol']} regime unavailable" if allows is None
-        else f"{context['regime_symbol']} closed "
-             f"{'ABOVE' if allows else 'BELOW'} its daily MA20 -> longs "
-             f"{'allowed' if allows else 'BLOCKED'}"
-    )
+    gate_line = R.benchmark_note(context["regime_symbol"], context["benchmark_above_ma"])
     if context.get("pending_close_note"):
         gate_line += f". {context['pending_close_note']}"
     body = f"""# Watch list — as of {context['end_date']}
@@ -330,9 +322,7 @@ def main():
     if code != 0:
         print(f"WARNING: report exited {code}; see {stats_path}")
 
-    enterable, blocked = build_shortlist(
-        results, rank_weeks, context["benchmark_allows_longs"]
-    )
+    enterable, blocked = build_shortlist(results, rank_weeks)
     watchlist_path = write_watchlist(out_dir, enterable, blocked, context, rank_weeks, results)
     option_volume_path = dump_option_volume(out_dir, results, context)
     oi_path = (

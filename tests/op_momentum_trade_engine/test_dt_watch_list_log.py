@@ -1,5 +1,6 @@
 from alpha_tech_tracker.op_momentum_strategy.analysis_scripts.dt_watch_list_log import (
     _option_volume_spike_line,
+    build_shortlist,
     write_watchlist,
 )
 
@@ -34,9 +35,39 @@ class TestOptionVolumeSpikeLine:
         assert _option_volume_spike_line(results).startswith("No options-volume spikes")
 
 
+def _long_bias(long_blocked=False):
+    side = {"days": 3, "avg_eod_pct": 1.0, "followed_through": 2, "eod_wins": 2, "eod_scored": 3,
+            "worst_eod_pct": -0.5}
+    return {
+        "or_direction": {2: {"bull": side, "bear": {"days": 0, "avg_eod_pct": None}}},
+        "gate": {"long_blocked": long_blocked, "short_blocked": False},
+        "option_skew": {"error": "skipped"}, "trend": {}, "volume": None,
+    }
+
+
+class TestBenchmarkIsContextOnly:
+    """QQQ below its MA20 is reported but no longer blocks longs."""
+
+    def test_long_stays_a_candidate_when_benchmark_is_below_its_ma20(self, tmp_path):
+        enterable, blocked = build_shortlist({"INTC": _long_bias()}, 2)
+        context = {**TestWriteWatchlist.CONTEXT, "benchmark_above_ma": False}
+
+        text = write_watchlist(tmp_path, enterable, blocked, context, 2).read_text()
+
+        assert "| INTC |" in text
+        assert "QQQ closed BELOW its daily MA20" in text
+        assert "BLOCKED" not in text
+
+    def test_ma20_extension_still_blocks(self):
+        enterable, blocked = build_shortlist({"PLTR": _long_bias(long_blocked=True)}, 2)
+
+        assert not enterable["long"]
+        assert [row["ticker"] for row, _ in blocked["long"]] == ["PLTR"]
+
+
 class TestWriteWatchlist:
     CONTEXT = {"end_date": "2026-12-24", "expiry": "2027-01-15", "regime_symbol": "QQQ",
-               "benchmark_allows_longs": True}
+               "benchmark_above_ma": True}
 
     def _text(self, tmp_path, **extra):
         empty = {"long": [], "short": []}

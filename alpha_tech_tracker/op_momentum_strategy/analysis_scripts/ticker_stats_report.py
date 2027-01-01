@@ -110,6 +110,13 @@ def with_next_session(daily: pd.DataFrame, now_et=None):
     return pd.concat([daily, placeholder])
 
 
+def benchmark_note(symbol, above_ma):
+    """Describe the benchmark's trend. Context only: it does not block either side."""
+    if above_ma is None:
+        return f"{symbol} trend unavailable"
+    return f"{symbol} closed {'ABOVE' if above_ma else 'BELOW'} its daily MA20 (context only, blocks nothing)"
+
+
 def pending_close_note(entering, now_et=None):
     """Warn when the gates are for today although today's session is already over.
 
@@ -301,12 +308,12 @@ def classify_daily_trend(daily: pd.DataFrame, lookback=TREND_SLOPE_LOOKBACK,
     return states
 
 
-def gate_state(daily: pd.DataFrame, longs_allowed):
-    """Latest entry-gate state: MA20 extension per side, plus the benchmark verdict."""
+def gate_state(daily: pd.DataFrame):
+    """Latest entry-gate state: MA20 extension per side."""
     distances = build_ma20_distance(daily)
     caps = build_extension_caps(daily, EXTENSION_ADR_FACTOR, None)
     if not distances or not caps:
-        return {"longs_allowed": longs_allowed}
+        return {}
     session = max(distances)
     distance = distances[session]
     cap = caps.get(session)
@@ -316,7 +323,6 @@ def gate_state(daily: pd.DataFrame, longs_allowed):
         "cap_pct": cap,
         "long_blocked": extension_blocks_entry("bull", distance, cap),
         "short_blocked": extension_blocks_entry("bear", distance, cap),
-        "longs_allowed": longs_allowed,
     }
 
 
@@ -348,7 +354,6 @@ def build_watchlist(results, week_count, min_sessions=2):
         edge, side, key, row = max(sides)
         gate = stats.get("gate", {})
         blocked = gate.get("long_blocked") if key == "bull" else gate.get("short_blocked")
-        regime_blocked = key == "bull" and gate.get("longs_allowed") is False
         skew = stats["option_skew"]
         band = skew["bands"][0] if "error" not in skew and skew.get("bands") else None
         trend = stats["trend"]
@@ -367,7 +372,7 @@ def build_watchlist(results, week_count, min_sessions=2):
                 "call_put": band["call_put"] if band else None,
                 "vol_ratio": (stats["volume"] or {}).get("ratio"),
                 "option_volume_ratio": (stats.get("option_volume") or {}).get("total_ratio"),
-                "gate": "EXT" if blocked else ("REGIME" if regime_blocked else "ok"),
+                "gate": "EXT" if blocked else "ok",
             }
         )
     return rows
@@ -402,8 +407,7 @@ def _print_watchlist(rows, week_count, regime_note):
           " follow-through bar (default 0.25xADR)")
     print("EOD hit      = share of sessions still profitable in that direction at 15:50"
           " (12:50 on early-close days)")
-    print("gate: EXT = too far from the daily MA20 to enter that side;"
-          " REGIME = benchmark below its MA20 blocks longs")
+    print("gate: EXT = too far from the daily MA20 to enter that side")
     print("bias labels describe the trailing window only — a 73-session walk-forward"
           " found no forecasting edge over taking every signal")
 
@@ -1235,7 +1239,7 @@ def parse_args():
     )
     parser.add_argument(
         "--regime-symbol", default="QQQ",
-        help="Benchmark whose prior close vs daily MA20 gates long entries",
+        help="Benchmark whose prior close vs daily MA20 is shown as context",
     )
     parser.add_argument("--chart-out", help="Path for the range%% distribution chart")
     parser.add_argument(
@@ -1298,7 +1302,7 @@ def collect_results(args):
         [args.regime_symbol], daily_start, end_date, feed=feed
     ).get(args.regime_symbol, pd.DataFrame())
     benchmark_regime = build_regime_state(with_next_session(benchmark), DAILY_MA_PERIOD)
-    benchmark_allows_longs = (
+    benchmark_above_ma = (
         benchmark_regime[max(benchmark_regime)] if benchmark_regime else None
     )
     intraday = fetch_bars(args.tickers, intraday_start, end_date, allow_intraday=True, feed=feed)
@@ -1339,7 +1343,7 @@ def collect_results(args):
                 bars, args.or_bars, end_date, checkpoints
             ) if snapshot_enabled and not bars.empty else None,
             "movement": movement,
-            "gate": gate_state(entry_daily, benchmark_allows_longs),
+            "gate": gate_state(entry_daily),
             "trend": classify_daily_trend(
                 entry_daily, args.trend_slope_lookback, args.trend_flat_pct,
                 args.trend_cross_lookback, args.trend_thrust_vol,
@@ -1372,7 +1376,7 @@ def collect_results(args):
         "requested_end": requested_end,
         "expiry": expiry,
         "feed": args.feed,
-        "benchmark_allows_longs": benchmark_allows_longs,
+        "benchmark_above_ma": benchmark_above_ma,
         "pending_close_note": pending_close_note(max(benchmark_regime, default=None)),
         "regime_symbol": args.regime_symbol,
         "snapshot_checkpoint_labels": [label for label, _ in checkpoints],
@@ -1385,19 +1389,11 @@ def main():
     end_date = context["end_date"]
     requested_end = context["requested_end"]
     expiry = context["expiry"]
-    benchmark_allows_longs = context["benchmark_allows_longs"]
 
     clamp_note = f" (clamped from {requested_end} for {args.feed})" if end_date != requested_end else ""
     print(f"\nReport through {end_date}{clamp_note} | feed={args.feed} | option expiry {expiry}")
     longest = max(args.weeks)
-    if benchmark_allows_longs is None:
-        regime_note = f"{args.regime_symbol} regime unavailable"
-    else:
-        regime_note = (
-            f"{args.regime_symbol} closed"
-            f" {'ABOVE' if benchmark_allows_longs else 'BELOW'} its daily MA20"
-            f" -> longs {'allowed' if benchmark_allows_longs else 'BLOCKED'}"
-        )
+    regime_note = benchmark_note(args.regime_symbol, context["benchmark_above_ma"])
     if context["pending_close_note"]:
         regime_note += f"\n{context['pending_close_note']}"
     _print_watchlist(build_watchlist(results, longest), longest, regime_note)

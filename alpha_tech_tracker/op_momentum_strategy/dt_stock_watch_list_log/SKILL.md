@@ -68,8 +68,11 @@ candidate using the other columns, and say why. Check each against:
 - **worst** — the worst session on that side. A positive `worst` means no losing
   session in the window.
 
-`Blocked:` names are right-direction-but-unenterable (too far from the daily MA20, or
-longs blocked by the benchmark regime). Report them; do not silently drop them.
+`Blocked:` names are right-direction-but-unenterable (too far from the daily MA20).
+Report them; do not silently drop them.
+
+The QQQ line is context only. QQQ below its MA20 no longer blocks longs (rule removed
+2026-12-31).
 
 ## Pitfalls
 
@@ -99,7 +102,8 @@ This is a screen of recent behaviour and current structure, not a forecast. A
 walk-forward across 2023-2026 (4,293 trades) put ranking-based selection at +3.5bp
 per trade against taking every signal — inside noise — and the `no-bias` group beat
 the recommended names. The two filters that did survive testing are the MA20
-extension gate and the benchmark regime gate on longs, both already applied.
+extension gate, which is applied, and blocking longs while QQQ is below its MA20,
+which was removed on 2026-12-31 and is now shown as context only.
 
 The one relationship that replicated in all four years: average favourable excursion
 runs 1.5-2.2% per trade while holding to 15:50 captures near zero. Any edge is in the
