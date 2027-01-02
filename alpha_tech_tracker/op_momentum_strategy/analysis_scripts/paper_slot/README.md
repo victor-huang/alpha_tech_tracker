@@ -18,7 +18,8 @@ From the repo root, with the virtualenv and the `ALPACA_*` keys set:
 **Scheduled on the trading node** since 2026-12-28: cron runs `~/paper_slot.sh log` at 16:45 ET on weekdays (output in `~/paper_slot_cron.log`). The wrapper takes the data keys
 from the node's `config.json` and passes every command on, e.g. `ssh trade-node '~/paper_slot.sh report'`. The node's ledger is the one to use: note `fill`s there too.
 
-**Alerts** (cron lines on the node, New York time): `36 9` and `52 9` run `signal --notify`, `45 16` runs `log --notify`. The first run uses IEX's early prices, the second the
+**Alerts are off** since 2026-12-31: the paper engine trades the fourth slot itself and alerts the same trades. The cron lines still run on the node (New York time), without `--notify`: `signal` at `36 9`, `52 9` and `31 12`, `log` at `45 16`.
+Add `--notify` to turn them back on. The first run uses IEX's early prices, the second the
 full market's. A day without a slot trade sends nothing. What was sent is in `logs/paper_slot/alerted.json`.
 
 **The midday dip** is the slot's fifth and last user:
@@ -30,7 +31,7 @@ full market's. A day without a slot trade sends nothing. What was sent is in `lo
 - **Checked** against `midday_dip.py` from 2025-01-01 to 2026-12-30: the same 42 trades, each to the cent, and 5 more (−$612) in a ticker the book held. A 12:31 run would have decided the same
   on 1,478 of 1,482 ticker days.
 - Sessions already in the ledger are not filled in for it: it starts with the first session logged after the update.
-- **Alert:** cron runs `signal --notify` at 12:31 ET too (`31 12`, since 2026-12-31), on full-market bars to 12:15 and IEX's for the last three. The 16:45 run logs the trade and sends its result.
+- **Signal:** cron runs `signal` at 12:31 ET too (`31 12`), on full-market bars to 12:15 and IEX's for the last three. The 16:45 run logs the trade.
 
 **FTNT after a 200-day retake** (section 21.8) is only watched: it never takes the slot and sends no alert.
 
