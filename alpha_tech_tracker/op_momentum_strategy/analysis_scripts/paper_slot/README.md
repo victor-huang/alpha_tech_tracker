@@ -1,7 +1,7 @@
 # Paper log of the shared fourth slot
 
 `paper_log.py` logs the paper trades of the extra slot shared by SPCX, CRWD, FTNT, MPC and, from 12:30 ET, the midday dip in ALAB, APP or BE, and the rules that are only
-watched (DELL's two rules, which belong in the book's 3 slots, ANT every session, FTNT after 10:30). Rules, backtests and the plan: sections 18, 20–23 and 27 of
+watched (DELL's two rules, which belong in the book's 3 slots, ANT every session, FTNT after 10:30, FTNT after a 200-day retake). Rules, backtests and the plan: sections 18, 20–23 and 27 of
 [`intra_day_stock_pattern_discovery_dec_2026.md`](../../research/findings/intra_day_stock_pattern_discovery_dec_2026.md).
 It reads market data only and places no orders.
 
@@ -31,6 +31,13 @@ full market's. A day without a slot trade sends nothing. What was sent is in `lo
   on 1,478 of 1,482 ticker days.
 - Sessions already in the ledger are not filled in for it: it starts with the first session logged after the update.
 - **Alert:** cron runs `signal --notify` at 12:31 ET too (`31 12`, since 2026-12-31), on full-market bars to 12:15 and IEX's for the last three. The 16:45 run logs the trade and sends its result.
+
+**FTNT after a 200-day retake** (section 21.8) is only watched: it never takes the slot and sends no alert.
+
+- **Rule:** back above the 200-day average within 40 sessions, yesterday's close above the 20, 50 and 200-day averages, no gap down over 0.25 ADR, first bar up: buy 09:35, sell the close. 8 bps.
+- **Two lines in the report:** `FTNT retook MA200, 1-20` and `21-40`, the sessions since the retake. Together they are the 40-session rule.
+- **Checked** against `ftnt_up_waves.py` from October 2020 to 2026-12-30: the same 97 trades, each to the cent. It needs 261 sessions, so FTNT alone is loaded 420 days back.
+- It starts with the first session logged after the update, like the midday dip.
 
 - Ledger: `logs/paper_slot/ledger.csv` (untracked), one row per rule and session, signals that lost the slot included.
 - `net` = bar closes less the study's cost; `quotes` = bought at the ask at the entry time, sold at the bid at the exit (a short the other way round), no other cost.

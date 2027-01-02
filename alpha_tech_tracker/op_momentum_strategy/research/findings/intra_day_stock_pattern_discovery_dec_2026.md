@@ -101,6 +101,7 @@ short availability before sizing.
 - **FTNT: buy a gap down of over 0.25 ADR at 09:35, sell the close, is the default, on paper** (section 21). +$77 a trade in 2026 after 8 bps,
   +$26 over 2020–25, +$14 over 2016–19. It rides FTNT's intraday drift and does not carry over to other stocks.
   Sharing the book's three slots costs money (−$183 in 2026); a buy after 10:30 below the MA20 fits in free slots (+$1,703) but lost in 2016–19.
+  Watched on paper beside it: first bar up within 40 sessions of a 200-day retake (21.8).
 - **MPC: one dip rule for paper** (section 20). It moves with VLO (correlation 0.89) and picking recent rules fails the same way. Buying a gap down
   at 09:35 after a close below the MA8 and selling 14:00 made +$49 a trade in 2026 and +$22 over 2020–25 after 5 bps; luck not excluded. Its real
   cost is about 5–8 bps, not 15.
@@ -1719,6 +1720,55 @@ Buy 09:35, sell the close, after 8 bps:
   2025 +$1,881, 2026 +$3,549. Won 65% in 2026, 59% over 2020–25; since Sep 25 +$1,148 / 12; 2026 without its 5 best days +$1,310.
 - On an idle slot of its own the any-gap version makes more in total (+$4,398 against +$3,549 in 2026).
 
+### 21.8 The up waves: first bar up after a 200-day retake
+
+Asked 2027-01-01: a better intraday or dip rule for FTNT's two up waves, May 7 – Oct 16 (+88%) and Nov 26 – Dec 30 2026 (+59%). `ten_ticker_intraday_dec_2026/ftnt_up_waves.py` (output
+`logs/stock_pattern_20261212/ftnt_up_waves_out.txt`), $ a trade at $10k after 8 bps, trades in brackets. The waves were picked with hindsight.
+
+**Decision: the gap down stays the default. "First bar up within 40 sessions of a 200-day retake" is logged on paper beside it, outside the fourth slot.**
+
+The watched rule: FTNT closed back above its 200-day average in the last 40 sessions (after 5+ of the 20 closes before were below it), yesterday's close is above the 20, 50 and 200-day averages, no gap down
+over 0.25 ADR, the first 5-min bar is up: buy 09:35, sell the close.
+
+| Rule | 2020–25 | Jan 1 – May 6 | Wave 1 | Between | Wave 2 |
+| --- | --- | --- | --- | --- | --- |
+| Buy every day | +$4 (1,495) | −$7 (86) | +$46 (113) | +$14 (28) | +$50 (21) |
+| Default: gap down over 0.25 ADR | +$21 (265) | +$16 (16) | +$82 (23) | +$268 (5) | +$31 (2) |
+| First bar up | +$11 (756) | −$18 (52) | +$86 (50) | +$72 (15) | +$89 (12) |
+| First bar up, no gap down | +$4 (618) | −$17 (43) | +$93 (31) | −$23 (11) | +$89 (12) |
+| … retake in the last 20 sessions | +$54 (54) | +$109 (3) | +$217 (4) | −$442 (1) | +$83 (10) |
+| … retake in the last 20, above all three averages | +$60 (46) | +$109 (3) | +$217 (4) | none | +$79 (8) |
+| **… retake in the last 40, above all three averages** | +$30 (74) | +$109 (3) | +$175 (10) | none | +$88 (10) |
+| … above all three averages, no retake | +$3 (242) | +$109 (3) | +$73 (26) | none | +$88 (10) |
+| … gap up over 1 ADR, today or in the last 5 sessions | +$60 (46) | −$129 (5) | +$243 (5) | none | +$280 (4) |
+| … retake or gap up over 1 ADR, last 20 | +$29 (163) | −$7 (17) | +$215 (12) | −$442 (1) | +$89 (12) |
+
+| All years | Trades | Total | A trade | Without the best tenth | With the default: total | 2026 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Default alone | 311 | +$9,156 | +$29 | −$18 (since 2025 +$20) | +$9,156 | +$3,549 |
+| First bar up, no gap down | 715 | +$5,476 | +$8 | −$33 | +$14,631 | +$6,527 |
+| Retake 20, above all three | 61 | +$4,574 | +$75 ± 25 | +$31 | +$13,730 | +$5,378 |
+| **Retake 40, above all three** | 97 | +$5,180 | +$53 ± 21 | +$14 | +$14,336 | +$6,498 |
+| Gap up over 1 ADR, last 5 | 60 | +$4,430 | +$74 ± 37 | +$7 | +$13,586 | +$5,239 |
+| Retake or gap up, last 20 | 205 | +$7,797 | +$38 ± 16 | −$11 | +$16,953 | +$6,626 |
+
+- **Dips don't work:** 10:00 to 13:30, under yesterday's close or 0.3 ADR under VWAP, are about zero or lose over 2020–25. The best in wave 1, 0.3 ADR under VWAP at 12:30 in an uptrend, made +$103 there (11 trades) and −$18 over 2020–25.
+- **Over half of wave 2 came overnight** (+$2,583, against +$2,234 during the day), out of reach of any intraday rule.
+- **The gap down rule earned its 2020–25 profit on days when the first bar was up too** (+$42, 138 trades; −$1 on the other 127), but in 2026 the other 14 days made +$985. Not added as a filter.
+- **Luck is not excluded.** The best of these conditions comes up by chance in about 2% of time shifts, but some 35 were tried over three rounds on the same data; for the conditions of the first round it was 14%.
+- **Only FTNT so far.** On 14 other tickers the retake rules made −$2 (20 sessions) and +$8 (40). The big gap up did better there: +$58 a trade (722), positive in 2020–24, 2025 and 2026, though most of it from 2026.
+
+**In the book** (`ftnt_retake_book.py`, flat $10k, to Dec 30, without the midday dip; BE with its old rule in both lines):
+
+| 3 slots + fourth slot | 2020–25 | 2026 | Total | Deepest drop 2020–25 | 2026 |
+| --- | --- | --- | --- | --- | --- |
+| Now | +$80,244 | +$47,904 | +$128,148 | −$3,885 | −$1,723 |
+| FTNT with both rules in the fourth slot | +$81,538 | +$49,466 | +$131,004 | −$4,683 | −$1,723 |
+
+- **+$2,856 in 7 years**, −$480 to +$6,100 when the days are resampled; about +$2,150 after the midday dips it blocks. Its 2026 gain came in May and June; −$245 since Jun 23, when SPCX joined the slot.
+- In the 3 main slots: +$115 to +$828 in 2026 and −$1,888 to +$342 over 2020–25 by priority, with a deeper drop. Not worth it.
+- **Next:** the logger has it as two watched lines, sessions 1–20 and 21–40 after the retake, so both windows are tested. Look at it with the fourth slot after Feb 9 2027. The window of the Nov 24 retake runs to about Jan 25.
+
 ## 22. One shared fourth slot for SPCX, FTNT and MPC
 
 Asked 2026-12-26. Each of the three paper rules costs or adds little inside the ten-ticker book's three slots (sections 17, 20.7, 21.5) and would leave a slot of
@@ -1986,6 +2036,26 @@ Flat $10k a trade, 2020 to 2026-12-30:
 - **Its results are counted apart,** so the February decision on the first four rules (section 22) is not mixed up with a new rule.
 - Review after 30 trades. In the fourth slot that is about two years at 2026's pace, so don't expect an early answer.
 
+### 27.4 Shorts from 13:00 to 14:45 ET: nothing (2026-12-31)
+
+About 2,500 short rules, entered every 15 minutes from 13:00 to 14:45 ET (10:00–11:45 Pacific), on the same 15 tickers, 2020 to 2026-12-30, without shorts under the short-sale restriction. Same costs, no borrow
+fee. Script `midday_shorts.py`.
+
+**No short here is worth trading.** Before costs, shorting at these hours makes about zero; the best rule of the search is matched by random data in 44% of runs.
+
+| $ a trade | 2020–24 | 2025 | 2026 |
+| --- | --- | --- | --- |
+| Short every day at 13:00, to the close | −$8 | −$15 | −$17 |
+| All short rules | −$10 | −$10 | −$11 |
+| Top 5% of rules, picked on 2020–24 | +$2 | $0 | −$12 |
+| Each ticker's five best rules to 2025 | | | −$9 |
+| Downtrend, ticker and QQQ both down on the day, 13:45 to the close | +$6 | +$28 | +$2 |
+| Downtrend, over 0.3 ADR below VWAP, 13:45 to the close | −$14 | +$92 | +$22 |
+
+- **The dip buy has no mirror:** shorting a downtrend ticker over 0.3 ADR above VWAP lost $3 to $21 a trade at every entry time.
+- The last two rows, shorting weakness in a downtrend, come closest: both +$8 a trade over all years (1,381 and 407 trades), 1.3 and 0.7 errors from zero.
+- **Don't short an uptrend ticker far below VWAP:** −$78 a trade at 13:00 in 2026. That is the setup the dip rule buys.
+
 ## Caveats
 
 - Fills at exact 5-min closes. Market orders at 09:35 and stops on SNDK / CRWV / MRNA will slip; the 20 bps rows are the
@@ -2019,6 +2089,7 @@ Flat $10k a trade, 2020 to 2026-12-30:
 - [ ] Optional: does a daily trend rule (hold VLO above its MA50) keep most of its 2026 gain with a smaller drop (section 19)?
 - [ ] Paper-trade MPC's gap down below the MA8 (09:35–14:00, section 20) and log fills against the bar closes.
 - [ ] Paper-trade FTNT's default (gap down over 0.25 ADR, 09:35 to the close; section 21) and, next to it, the 10:35 buy below the MA20 (21.6).
+- [ ] Paper-log FTNT's first bar up after a 200-day retake beside the fourth slot (sessions 1–20 and 21–40 apart); decide with the slot after Feb 9 2027 (section 21.8).
 - [x] One shared 4th slot for FTNT, MPC and SPCX: better than any alone (section 22).
 - [ ] Paper-trade that slot as one unit and decide after SPCX's Feb 9 2027 report (section 22).
 - [x] DELL in the book: takes CRWD's place, CRWD goes to the fourth slot (section 23).

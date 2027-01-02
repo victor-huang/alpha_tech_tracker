@@ -129,6 +129,9 @@ prior close (unadjusted for splits) is below `LAB_MIN_PX` (default $10) are skip
 | `steady_rule.py [TICKER] [START] [END] [LAST] [--bps N]` | Rules good in a stretch and in most half-years before it, whether that way of picking works, and the best one in detail (section 17: BE's downtrend short, on paper). |
 | `midday_rules.py` | Rules that enter every half hour from 12:00 to 14:30 ET, for LABU, MP and GS and for all 15 tickers (section 27 of `intra_day_stock_pattern_discovery_dec_2026.md`). |
 | `midday_dip.py` | The one that held up, the dip under VWAP in an uptrend: by entry time and ticker, the steadiness check, next to the book and in the fourth slot (section 27). |
+| `midday_shorts.py` | Shorts entered every 15 minutes from 13:00 to 14:45 ET: nothing worth trading (section 27.4). |
+| `ftnt_up_waves.py` | FTNT in its two 2026 up waves: first bar up, dips, and conditions that an up wave has started (big gap up, 200-day retake, above the 20 / 50 / 200-day averages); luck check, 14 other tickers (section 21.8). |
+| `ftnt_retake_book.py` | FTNT's default plus the 200-day retake rule in the fourth slot and in the 3 slots (section 21.8). |
 | `gap_down_prior_day.py [LAST]` | The gap-down buy after a down day against after an up day, on BE and the 11 other book tickers, and its last trades with their tag (section 18). |
 | `rule_health.py [--plant 60]` | Can a rule's health or a cycle be seen with the data of the time: 19 metrics, states, how long a dead rule goes unnoticed (section 19). |
 | `rule_health_book.py [--end D]` | The same for the engine's current 14 rules: states, pausing a rule, cycles, alarms, today (section 19), and the steadiness table of the monthly log (section 20). |

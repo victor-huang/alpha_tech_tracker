@@ -1,5 +1,5 @@
 """Paper log of the shared fourth slot (SPCX, CRWD, FTNT, MPC, and from 12:30 the midday dip in ALAB, APP or BE, counted apart) and of the
-rules only watched (ANT, FTNT after 10:30, and DELL, which belongs in the book's three slots).
+rules only watched (ANT, FTNT after 10:30 and after a 200-day retake, and DELL, which belongs in the book's three slots).
 
 It places no orders. Everything is worked out from Alpaca's SIP bars and quotes, so `log` can run any time after the close
 and fills in every session it has missed. Rules and priority: sections 18, 20-23 and 27 of
@@ -38,6 +38,7 @@ FIRST_DAY = date(2026, 12, 28)
 NY = "America/New_York"
 DOLLARS = 10_000
 WARM_UP_DAYS = 100  # calendar days before the first session: 60 sessions for the MA50 now and 10 sessions earlier
+LONG_WARM_UP = {"FTNT": 420}  # the 200-day average, 40 sessions of retakes and the 20 closes before each: 261 sessions
 SIP_DELAY = timedelta(minutes=16)  # the account's data plan serves full-market data 15 minutes late
 SETTLED = timedelta(minutes=20)  # after the close, until the last bars and quotes are served
 OPEN, FULL_CLOSE = time(9, 30), time(16, 0)
@@ -46,7 +47,7 @@ MIDDAY = time(12, 30)
 # side: 1 buys, -1 shorts; dip: the midday dip uses the slot too, but its trades have their own total
 Rule = namedtuple("Rule", "name ticker leave cost_bps in_slot find side dip", defaults=(1, False))
 # facts of a day that are known at the open; None until there is enough history
-Facts = namedtuple("Facts", "open prev_open prev_high prev_low prev_close close_before adr ma8 ma20 ma50 ma50_before")  # ma50_before: 10 sessions earlier
+Facts = namedtuple("Facts", "open prev_open prev_high prev_low prev_close close_before adr ma8 ma20 ma50 ma50_before closes")  # ma50_before: 10 sessions earlier; closes: all before today
 COLUMNS = ["day", "rule", "ticker", "status", "why", "entry_time", "exit_time", "shares", "entry_bar", "exit_bar", "entry_quote",
            "exit_quote", "net", "quotes", "my_entry", "my_exit"]
 
@@ -113,6 +114,37 @@ def dip_below_ma20(f, bars):
     return None, text + f", no 0.3 ADR dip from 10:35 to {min(bar_end(bars.index[-1]), time(14, 30)):%H:%M}"
 
 
+def sessions_since_retake(closes):
+    """1 when yesterday closed back above the 200-day average after 5+ of the 20 closes before it were below; None without one in 40 sessions."""
+    if len(closes) < 261:
+        raise TypeError("not enough history")
+    c = pd.Series(closes)
+    average = c.rolling(200).mean()
+    above = c > average
+    retake = above & ~above.shift(fill_value=False) & ((c < average).rolling(20).sum().shift() >= 5)
+    hits = np.flatnonzero(retake.values[-40:])
+    return 40 - int(hits[-1]) if len(hits) else None
+
+
+def retake_first_bar_up(first, last):
+    """Sessions `first` to `last` after the retake, yesterday's close above the 20, 50 and 200-day averages, no gap down for the default rule."""
+    def find(f, bars):
+        since = sessions_since_retake(f.closes)
+        if since is None:
+            return None, "no 200-day retake in the last 40 sessions"
+        text = f"session {since} after the 200-day retake"
+        ma200 = float(np.mean(f.closes[-200:]))
+        if not f.prev_close > max(f.ma20, f.ma50, ma200):
+            return None, f"{text}, yesterday's close {f.prev_close:.2f} not above MA20 {f.ma20:.2f}, MA50 {f.ma50:.2f} and MA200 {ma200:.2f}"
+        if not first <= since <= last:
+            return None, text
+        if gap_down_quarter_adr(f, bars)[0]:
+            return None, text + ", the gap down rule has the day"
+        bar = bars.close[OPEN]
+        return OPEN if bar > f.open else None, f"{text}, first bar {f.open:.2f} -> {bar:.2f}"
+    return find
+
+
 def midday_dip(f, bars):
     """Uptrend, and over 0.3 ADR under the day's VWAP at 12:30."""
     text = f"yesterday's close {f.prev_close:.2f}, MA20 {f.ma20:.2f}, MA50 {f.ma50:.2f} (10 sessions ago {f.ma50_before:.2f})"
@@ -137,6 +169,7 @@ RULES = [  # the slot's rules come first, in its order of priority
     Rule("DELL short after strong close", "DELL", FULL_CLOSE, 7, False, strong_close_then_down, -1),
     Rule("ANT every session", "ANT", FULL_CLOSE, 15, False, every_day),
     Rule("FTNT after 10:30", "FTNT", FULL_CLOSE, 5, False, dip_below_ma20),
+    *(Rule(f"FTNT retook MA200, {a}-{b}", "FTNT", FULL_CLOSE, 8, False, retake_first_bar_up(a, b)) for a, b in ((1, 20), (21, 40))),
 ]
 SIDE = {r.name: r.side for r in RULES}
 DIPS = [r.name for r in RULES if r.dip]
@@ -156,7 +189,7 @@ def facts_of(sessions, day):
     mean = lambda values, n: float(np.mean(values[-n:])) if len(values) >= n else None
     last = past[-1]
     return Facts(sessions[day].open.iloc[0], last.open.iloc[0], last.high.max(), last.low.min(), closes[-1], closes[-2] if len(closes) > 1 else None,
-                 mean(ranges, 20), mean(closes, 8), mean(closes, 20), mean(closes, 50), mean(closes[:-10], 50))
+                 mean(ranges, 20), mean(closes, 8), mean(closes, 20), mean(closes, 50), mean(closes[:-10], 50), closes)
 
 
 def day_rows(day, sessions, quote):
@@ -213,15 +246,16 @@ class Market:
         from alpaca.data.historical import StockHistoricalDataClient
         self.client = StockHistoricalDataClient(os.environ["ALPACA_API_KEY"], os.environ["ALPACA_SECRET_KEY"])
 
-    def sessions(self, start, end, feed="sip"):
-        """{ticker: {date: 5-min bars of the session by start time}}, split-adjusted; finished bars only."""
+    def sessions(self, start, end, feed="sip", tickers=None):
+        """{ticker: {date: 5-min bars of the session by start time}}, split-adjusted; finished bars only. tickers: all the rules' by default."""
         from alpaca.data.enums import Adjustment, DataFeed
         from alpaca.data.requests import StockBarsRequest
         from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
+        tickers = tickers or sorted({r.ticker for r in RULES})
         frame = self.client.get_stock_bars(StockBarsRequest(
-            symbol_or_symbols=sorted({r.ticker for r in RULES}), timeframe=TimeFrame(5, TimeFrameUnit.Minute), feed=DataFeed(feed),
+            symbol_or_symbols=tickers, timeframe=TimeFrame(5, TimeFrameUnit.Minute), feed=DataFeed(feed),
             adjustment=Adjustment.SPLIT, start=pd.Timestamp(start, tz=NY).to_pydatetime(), end=end.to_pydatetime())).df
-        out = {r.ticker: {} for r in RULES}
+        out = {t: {} for t in tickers}
         if not len(frame):
             return out
         for ticker, bars in frame.groupby(level=0):
@@ -257,6 +291,14 @@ class Market:
 
 
 # --- commands ---
+def with_history(market, first, end):
+    """The full market's sessions from `first` on and the ones before it that the rules look back on."""
+    sessions = market.sessions(first - timedelta(days=WARM_UP_DAYS), end)
+    for ticker, days in LONG_WARM_UP.items():
+        sessions.update(market.sessions(first - timedelta(days=days), end, tickers=[ticker]))
+    return sessions
+
+
 def read(path):
     return pd.read_csv(path, dtype={"day": str}) if path.exists() else pd.DataFrame(columns=COLUMNS)
 
@@ -277,7 +319,7 @@ def log(path, first, now, market):
     ledger = read(path)
     done = set(ledger.day)
     incomplete = set(ledger.day[(ledger.status == "NO DATA") | (ledger.net.notna() & ledger.quotes.isna())])  # tried again
-    sessions = market.sessions(first - timedelta(days=WARM_UP_DAYS), now - SIP_DELAY)
+    sessions = with_history(market, first, now - SIP_DELAY)
     days = sorted({d for own in sessions.values() for d in own if d >= first})
     new = [d for d in finished(days, now) if d.isoformat() not in done or d.isoformat() in incomplete]
     for day in new:
@@ -306,7 +348,7 @@ def signal(now, market):
     day = now.date()
     if now.time() < time(9, 35):
         sys.exit("run it from 09:35 ET on: the entry is the close of the first 5-min bar")
-    sessions, feed = market.sessions(day - timedelta(days=WARM_UP_DAYS), now - SIP_DELAY), "full market"
+    sessions, feed = with_history(market, day, now - SIP_DELAY), "full market"
     if not all(day in own for own in sessions.values()):
         feed = "IEX only, preliminary"
         for ticker, own in market.sessions(day, now, feed="iex").items():

@@ -34,7 +34,7 @@ def history(until, count=65, level=100.0):
 @pytest.fixture
 def sessions():
     """Flat at 100 with a range of 2 for every ticker, and flat today: nothing signals but ANT."""
-    out = {t: history(DAY) for t in sorted({r.ticker for r in pl.RULES})}
+    out = {t: history(DAY, 290 if t == "FTNT" else 65) for t in sorted({r.ticker for r in pl.RULES})}
     for own in out.values():
         own[DAY] = bars(100, 100)
     return out
@@ -45,7 +45,7 @@ def quote(ticker, day, at):
 
 
 def rows(sessions, day=DAY):
-    return {r["rule"].split()[0] + ("*" if " after " in r["rule"] else " dip" if "dip" in r["rule"] else ""): r for r in pl.day_rows(day, sessions, quote)}
+    return {r["rule"].split()[0] + (" retake" + r["rule"].split(",")[1] if "MA200" in r["rule"] else "*" if " after " in r["rule"] else " dip" if "dip" in r["rule"] else ""): r for r in pl.day_rows(day, sessions, quote)}
 
 
 def red_yesterday(own):
@@ -162,8 +162,8 @@ class FakeMarket:
     def __init__(self, sessions):
         self.data = sessions
 
-    def sessions(self, start, end, feed="sip"):
-        return {t: {d: b for d, b in own.items() if d <= end.date()} for t, own in self.data.items()}
+    def sessions(self, start, end, feed="sip", tickers=None):
+        return {t: {d: b for d, b in own.items() if d <= end.date()} for t, own in self.data.items() if t in (tickers or self.data)}
 
 
 def test_log_catches_up_once_and_keeps_own_fills(sessions, tmp_path):
@@ -258,8 +258,8 @@ class LiveMarket:
     def __init__(self, sessions):
         self.all = sessions
 
-    def sessions(self, start, end, feed="sip"):
-        return {t: {d: b.iloc[:1] if d == DAY else b for d, b in own.items() if (d == DAY) == (feed == "iex")} for t, own in self.all.items()}
+    def sessions(self, start, end, feed="sip", tickers=None):
+        return {t: {d: b.iloc[:1] if d == DAY else b for d, b in own.items() if (d == DAY) == (feed == "iex")} for t, own in self.all.items() if t in (tickers or self.all)}
 
 
 def test_signal_returns_the_trade_of_the_slot(sessions):
@@ -393,10 +393,10 @@ def test_the_totals_stay_apart(spcx_and_dip, sent, tmp_path, capsys):
 class MiddayMarket(FakeMarket):
     """12:31: the full market to 12:15, IEX for the whole morning at other prices."""
 
-    def sessions(self, start, end, feed="sip"):
+    def sessions(self, start, end, feed="sip", tickers=None):
         shift = 0.05 if feed == "iex" else 0
         last = time(12, 25) if feed == "iex" else time(12, 10)
-        return {t: {d: (b[b.index <= last] + shift if d == DAY else b) for d, b in own.items() if feed == "sip" or d == DAY} for t, own in self.data.items()}
+        return {t: {d: (b[b.index <= last] + shift if d == DAY else b) for d, b in own.items() if feed == "sip" or d == DAY} for t, own in self.data.items() if t in (tickers or self.data)}
 
 
 def test_the_dip_is_seen_on_time_with_the_last_bars_of_iex(spcx_and_dip, sent, tmp_path):
@@ -410,3 +410,69 @@ def test_the_dip_is_seen_on_time_with_the_last_bars_of_iex(spcx_and_dip, sent, t
     assert [x.split()[2] for x in sent] == ["SPCX", "BE"]
     pl.alert_signal(path, DAY, None, "full market", key="dip")
     assert sent[2] == "CORRECTION, not BE: no midday dip today after all (full market)"
+
+
+# --- FTNT after it retook its 200-day average, only watched ---
+def retaken(own, ago, last=104.0):
+    """Closes at 100, ten at 95, then 103 from the retake on, `ago` sessions before DAY, and `last` yesterday; today opens there and rises."""
+    past = sorted(d for d in own if d < DAY)
+    for i, d in enumerate(past):
+        back = len(past) - i  # 1: yesterday
+        own[d] = bars(*[103.0 if back <= ago else 95.0 if back <= ago + 10 else 100.0] * 2)
+    own[past[-1]] = bars(last, last)
+    own[DAY] = bars(last, last + 2)
+
+
+def retake_status(sessions):
+    got = rows(sessions)
+    return got["FTNT retake 1-20"]["status"], got["FTNT retake 21-40"]["status"]
+
+
+@pytest.mark.parametrize("ago,expected", [(1, ("watched", "no signal")), (20, ("watched", "no signal")),
+                                          (21, ("no signal", "watched")), (40, ("no signal", "watched")), (41, ("no signal", "no signal"))])
+def test_the_retake_counts_its_sessions(sessions, ago, expected):
+    retaken(sessions["FTNT"], ago)
+    sessions["FTNT"][DAY].loc[time(9, 30), "close"] += 0.1
+    assert retake_status(sessions) == expected
+    assert rows(sessions)["FTNT"]["status"] == "no signal"
+
+
+def test_the_retake_needs_a_first_bar_up_and_the_three_averages(sessions):
+    retaken(sessions["FTNT"], 10)
+    assert retake_status(sessions)[0] == "no signal", "the first bar closed at the open"
+    sessions["FTNT"][DAY].loc[time(9, 30), "close"] += 0.1
+    got = rows(sessions)["FTNT retake 1-20"]
+    assert got["status"] == "watched" and got["why"].startswith("session 10 after") and got["exit_time"] == "16:00"
+    assert got["net"] == pytest.approx(1e4 * (106 / 104.1 - 1) - 8, abs=0.01)
+    retaken(sessions["FTNT"], 30, last=100.5)  # above the 50 and 200-day averages, under the 20-day one
+    sessions["FTNT"][DAY].loc[time(9, 30), "close"] += 0.1
+    assert "not above MA20" in rows(sessions)["FTNT retake 21-40"]["why"]
+
+
+def test_the_gap_down_rule_goes_first_and_the_retake_never_takes_the_slot(sessions):
+    retaken(sessions["FTNT"], 10)
+    sessions["FTNT"][DAY] = bars(103, 105)
+    sessions["FTNT"][DAY].loc[time(9, 30), "close"] += 0.1
+    got = rows(sessions)
+    assert got["FTNT"]["status"] == "TRADE" and "gap down rule" in got["FTNT retake 1-20"]["why"]
+    sessions["FTNT"][DAY] = bars(104, 106)
+    sessions["FTNT"][DAY].loc[time(9, 30), "close"] += 0.1
+    red_yesterday(sessions["MPC"])
+    sessions["MPC"][DAY] = bars(96, 98)
+    got = rows(sessions)
+    assert (got["FTNT retake 1-20"]["status"], got["MPC"]["status"]) == ("watched", "TRADE")
+
+
+def test_the_retake_needs_261_sessions_and_only_ftnt_gets_them(sessions):
+    closes = pl.facts_of(sessions["FTNT"], DAY).closes
+    assert pl.sessions_since_retake(closes[-261:]) is None
+    with pytest.raises(TypeError):
+        pl.sessions_since_retake(closes[-260:])
+    asked = []
+
+    class Asked(FakeMarket):
+        def sessions(self, start, end, feed="sip", tickers=None):
+            asked.append((start, tickers))
+            return super().sessions(start, end, feed, tickers)
+    assert set(pl.with_history(Asked(sessions), DAY, pd.Timestamp(f"{DAY} 17:00", tz=pl.NY))) == set(sessions)
+    assert asked == [(DAY - timedelta(days=100), None), (DAY - timedelta(days=420), ["FTNT"])]
